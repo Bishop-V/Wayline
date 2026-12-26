@@ -28,10 +28,13 @@ use wayline_kit::{
 };
 use wayline_model::{
     Departure, DeparturesResponse, Problem, ProblemKind, Source, TransitMode, TransitSource,
-    TransitStopResponse, TransitTiming, TransitTripResponse, TripRequest, TripsResponse,
+    TransitStopMatch, TransitStopResponse, TransitStopSearchResponse, TransitTiming,
+    TransitTripResponse, TripRequest, TripsResponse,
 };
 
-use crate::engine::{BoardQuery, BoardStops, MotisPlace, MotisStopTimesResponse, lat_lon};
+use crate::engine::{
+    BoardQuery, BoardStops, MotisMatch, MotisPlace, MotisStopTimesResponse, lat_lon,
+};
 
 pub use budget::{BudgetRefusal, TransitousBudget};
 pub use config::{Config, TransitRoutingMode};
@@ -50,6 +53,12 @@ pub const NEAR_RADIUS_M: u32 = 100;
 const MAX_NEAR_RADIUS_M: u32 = 500;
 /// The most stops one board may ask for.
 const MAX_BOARD_STOPS: usize = 24;
+
+/// The longest stop name asked for, in characters.
+const LONGEST_STOP_QUERY: usize = 200;
+/// Stops a search returns when it doesn't ask, and the most it may ask for.
+const DEFAULT_STOP_LIMIT: u32 = 10;
+const MAX_STOP_LIMIT: u32 = 20;
 
 /// Default maximum trips returned by `POST /trips`.
 const DEFAULT_TRIP_LIMIT: u32 = 6;
@@ -103,6 +112,7 @@ impl Module for Transit {
         Router::new()
             .route("/trips", post(plan_trips))
             .route("/transit/departures", get(get_board))
+            .route("/transit/stops", get(search_stops))
             .route("/transit/stops/{id}", get(get_stop))
             .route("/transit/stops/{id}/departures", get(get_departures))
             .route("/transit/trips/{id}", get(get_trip))
@@ -254,6 +264,110 @@ async fn plan_trips(
         providers: planned.providers,
         trips,
     })))
+}
+
+/// Which stops a `/transit/stops` query looks for.
+#[derive(Debug, Default, Deserialize)]
+struct StopSearchQuery {
+    q: Option<String>,
+    lat: Option<f64>,
+    lon: Option<f64>,
+    lang: Option<String>,
+    limit: Option<u32>,
+}
+
+/// Find transit stops by name
+///
+/// Stops and stations of the server's own timetables whose names match `q`, best first, with the
+/// stop ids departure boards take. With `lat` and `lon`, nearer stops rank higher. It asks the
+/// local MOTIS in every mode, so what someone types is never sent to Transitous.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/transit/stops",
+    tag = "transit",
+    params(
+        ("q" = String, Query, description = "The name to look for, 1 to 200 characters"),
+        ("lat" = Option<f64>, Query, description = "Latitude to prefer stops near, with `lon`"),
+        ("lon" = Option<f64>, Query, description = "Longitude to prefer stops near, with `lat`"),
+        ("lang" = Option<String>, Query, description = "Language tag for names, such as `fr`"),
+        ("limit" = Option<u32>, Query, description = "Most stops, 1 to 20; 10 when missing"),
+    ),
+    responses(
+        (status = 200, description = "The stops, best first", body = TransitStopSearchResponse),
+        (status = 400, description = "A missing query or an invalid parameter", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The transit planner didn't answer", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn search_stops(
+    State(transit): State<Arc<Transit>>,
+    Query(query): Query<StopSearchQuery>,
+) -> Result<Response, ApiProblem> {
+    let text = query.q.as_deref().unwrap_or_default().trim();
+    if text.is_empty() || text.chars().count() > LONGEST_STOP_QUERY {
+        return Err(invalid(format!(
+            "`q` must be 1 to {LONGEST_STOP_QUERY} characters."
+        )));
+    }
+    let near = match (query.lat, query.lon) {
+        (None, None) => None,
+        (Some(lat), Some(lon)) if valid_point([lon, lat]) => Some([lon, lat]),
+        _ => return Err(invalid("`lat` and `lon` must be a position on Earth.")),
+    };
+    let language = query.lang.as_deref().filter(|lang| !lang.is_empty());
+    if language.is_some_and(|lang| {
+        lang.len() > 35 || !lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    }) {
+        return Err(invalid("`lang` must be a language tag, such as `fr`."));
+    }
+    let limit = query.limit.unwrap_or(DEFAULT_STOP_LIMIT);
+    if !(1..=MAX_STOP_LIMIT).contains(&limit) {
+        return Err(invalid(format!(
+            "`limit` must be between 1 and {MAX_STOP_LIMIT}."
+        )));
+    }
+    let engine = transit.gateway.local();
+    let stops = engine
+        .find_stops(text, near, language, limit)
+        .await?
+        .into_iter()
+        .filter_map(stop_match)
+        .collect();
+    Ok(no_store(Json(TransitStopSearchResponse {
+        source: transit.source.clone(),
+        providers: engine.providers(),
+        stops,
+    })))
+}
+
+/// A MOTIS match as a stop, or nothing when it isn't a stop that can be shown and asked about.
+fn stop_match(found: MotisMatch) -> Option<TransitStopMatch> {
+    let location = [found.lon, found.lat];
+    if found.kind != "STOP"
+        || found.id.is_empty()
+        || found.name.is_empty()
+        || !valid_point(location)
+    {
+        return None;
+    }
+    let mut modes: Vec<TransitMode> = found
+        .modes
+        .iter()
+        .map(|mode| lines::service_kind(mode, None))
+        .collect();
+    modes.sort_unstable();
+    modes.dedup();
+    Some(TransitStopMatch {
+        id: found.id,
+        name: found.name,
+        location,
+        modes,
+        areas: found
+            .areas
+            .into_iter()
+            .map(|area| area.name)
+            .filter(|name| !name.is_empty())
+            .collect(),
+    })
 }
 
 /// Get a transit stop
@@ -652,7 +766,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
     #[derive(utoipa::OpenApi)]
     #[openapi(
-        paths(plan_trips, get_board, get_stop, get_departures, get_trip),
+        paths(plan_trips, get_board, search_stops, get_stop, get_departures, get_trip),
         components(schemas(
             wayline_model::TransitSource,
             wayline_model::TransitMode,
@@ -670,6 +784,8 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::DeparturePlatform,
             wayline_model::Departure,
             wayline_model::TransitStopResponse,
+            wayline_model::TransitStopMatch,
+            wayline_model::TransitStopSearchResponse,
             wayline_model::DeparturesResponse,
             wayline_model::TransitTripResponse,
         )),

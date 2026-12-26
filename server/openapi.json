@@ -3022,6 +3022,99 @@
         }
       }
     },
+    "/api/wayline/v1/transit/stops": {
+      "get": {
+        "tags": [
+          "transit"
+        ],
+        "summary": "Find transit stops by name",
+        "description": "Stops and stations of the server's own timetables whose names match `q`, best first, with the\nstop ids departure boards take. With `lat` and `lon`, nearer stops rank higher. It asks the\nlocal MOTIS in every mode, so what someone types is never sent to Transitous.",
+        "operationId": "search_stops",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "The name to look for, 1 to 200 characters",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "description": "Latitude to prefer stops near, with `lon`",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "description": "Longitude to prefer stops near, with `lat`",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Language tag for names, such as `fr`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most stops, 1 to 20; 10 when missing",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stops, best first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransitStopSearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A missing query or an invalid parameter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The transit planner didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/transit/stops/{id}": {
       "get": {
         "tags": [
@@ -6938,6 +7031,49 @@
           "transitous"
         ]
       },
+      "TransitStopMatch": {
+        "type": "object",
+        "description": "One stop found by name.",
+        "required": [
+          "id",
+          "name",
+          "location",
+          "modes",
+          "areas"
+        ],
+        "properties": {
+          "areas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The areas the stop is in, as the transit engine names them, the most telling first."
+          },
+          "id": {
+            "type": "string",
+            "description": "The feed stop ID, as `/transit/stops/{id}` and `/transit/departures` take it."
+          },
+          "location": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Stop position as `[longitude, latitude]`."
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransitMode"
+            },
+            "description": "The kinds of service the stop has, when known."
+          },
+          "name": {
+            "type": "string",
+            "description": "Stop name."
+          }
+        }
+      },
       "TransitStopResponse": {
         "type": "object",
         "description": "The answer to `GET /api/wayline/v1/transit/stops/{id}`.",
@@ -7001,6 +7137,35 @@
               "null"
             ],
             "description": "IANA time zone for the stop, when known."
+          }
+        }
+      },
+      "TransitStopSearchResponse": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/transit/stops`.",
+        "required": [
+          "source",
+          "providers",
+          "stops"
+        ],
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Data sources and engines to credit."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The Wayline server that answered."
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransitStopMatch"
+            },
+            "description": "The stops, best first."
           }
         }
       },

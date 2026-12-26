@@ -375,6 +375,32 @@ pub struct Departure {
     pub platform: Option<DeparturePlatform>,
 }
 
+/// One stop found by name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct TransitStopMatch {
+    /// The feed stop ID, as `/transit/stops/{id}` and `/transit/departures` take it.
+    pub id: String,
+    /// Stop name.
+    pub name: String,
+    /// Stop position as `[longitude, latitude]`.
+    pub location: [f64; 2],
+    /// The kinds of service the stop has, when known.
+    pub modes: Vec<TransitMode>,
+    /// The areas the stop is in, as the transit engine names them, the most telling first.
+    pub areas: Vec<String>,
+}
+
+/// The answer to `GET /api/wayline/v1/transit/stops`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct TransitStopSearchResponse {
+    /// The Wayline server that answered.
+    pub source: Source,
+    /// Data sources and engines to credit.
+    pub providers: Vec<Provider>,
+    /// The stops, best first.
+    pub stops: Vec<TransitStopMatch>,
+}
+
 /// The answer to `GET /api/wayline/v1/transit/stops/{id}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct TransitStopResponse {

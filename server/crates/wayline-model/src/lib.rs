@@ -52,7 +52,7 @@ pub use server::{
 };
 pub use transit::{
     Departure, DeparturePlatform, DeparturesResponse, TransitLine, TransitLineColors,
-    TransitLineGroup, TransitMode, TransitSource, TransitStopResponse, TransitTiming,
-    TransitTripResponse, Trip, TripLeg, TripPreference, TripRequest, TripStep, TripStop,
-    TripsResponse,
+    TransitLineGroup, TransitMode, TransitSource, TransitStopMatch, TransitStopResponse,
+    TransitStopSearchResponse, TransitTiming, TransitTripResponse, Trip, TripLeg, TripPreference,
+    TripRequest, TripStep, TripStop, TripsResponse,
 };
