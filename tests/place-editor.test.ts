@@ -234,6 +234,36 @@ test('people who are not signed in can send the new place as a note instead', as
   assert.equal(params.get('lat'), '51.0447000');
 });
 
+test('going back to the kind of place keeps what was filled in, and a failed check for places nearby is tried again', async () => {
+  let fails = true;
+  routes = [[/^GET .*\/map\.json/, () => fails ? new Response('', { status: 503 }) : new Response(JSON.stringify({ elements: [] }))]];
+  editor.openAddDialog({ map: () => undefined, openFeature: () => {} }, [-114.0719, 51.0447]);
+  await until(() => Boolean(document.querySelector('.place-editor-search')), 'the type search');
+  const pickCafe = () => {
+    const search = document.querySelector<HTMLInputElement>('.place-editor-search')!;
+    search.value = 'cafe';
+    search.dispatchEvent(new Event('input'));
+    document.querySelector<HTMLButtonElement>('.place-editor-type')!.click();
+  };
+  pickCafe();
+  const form = () => document.querySelector<HTMLFormElement>('.place-editor-dialog form')!;
+  const survey = () => [...form().querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].at(-1)!;
+  form().querySelector<HTMLInputElement>('input')!.value = 'Moonbeam';
+  survey().checked = true;
+  buttonNamed('Back')!.click();
+  pickCafe();
+  assert.equal(form().querySelector<HTMLInputElement>('input')!.value, 'Moonbeam');
+  assert.equal(survey().checked, true);
+
+  form().requestSubmit();
+  await until(() => /couldn’t check OpenStreetMap/.test(document.body.textContent ?? ''), 'the warning');
+  fails = false;
+  buttonNamed('Back')!.click();
+  form().requestSubmit();
+  await until(() => /Here’s what you’re adding/.test(document.body.textContent ?? ''), 'the review');
+  assert.doesNotMatch(document.body.textContent!, /couldn’t check OpenStreetMap/);
+});
+
 test('choosing a place that is already there opens it instead of adding a second one', async () => {
   routes = [[/^GET .*\/map\.json/, () => Response.json({ elements: [
     { type: 'node', id: 11, lat: 51.04471, lon: -114.07191, tags: { amenity: 'cafe', name: 'Old Bean' } },
