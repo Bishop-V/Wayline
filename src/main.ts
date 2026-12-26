@@ -1521,7 +1521,8 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   else kind.append(poiIcon(place), kindLabel(place));
   if (place.network) kind.append(' · ' + place.network);
   heading.append(title);
-  const transit = place.stopIds?.length || (categories.transit.kinds as readonly string[]).includes(place.kind) ? stationDepartures(place, routeTime, beginSearchLoading) : undefined;
+  const transit = place.stopIds?.length || (categories.transit.kinds as readonly string[]).includes(place.kind) ? stationDepartures(place, routeTime, beginSearchLoading,
+    (departure) => void vehicleTrips.open(departure)) : undefined;
   if (transit) heading.append(transit.stopCodes);
   heading.append(kind);
   // Closed for now is said under the kind of place too, where it's seen before the details.

@@ -318,6 +318,20 @@ test('a station page in any city groups its lines by kind, with tabs and platfor
   assert.ok(order.indexOf('departure-alerts') < order.indexOf('departure-kinds'));
 });
 
+test('a departure with a trip can be picked for its route', async () => {
+  routes.push([boardPath, boardOf([departure('bus', '3', 2, { trip_id: 'trip-3' }), departure('bus', '7', 4, { trip_id: null })])]);
+  const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });
+  const picked: unknown[] = [];
+  const board = departureBoard.stationDepartures({ id: 'stop', name: 'Main St', point: seattle, kind: 'bus_stop' },
+    time, () => () => {}, (choice) => picked.push(choice));
+  document.body.append(board.summary, board.panel);
+  await board.showBoard();
+  const choices = board.panel.querySelectorAll<HTMLButtonElement>('.departure-choose');
+  assert.equal(choices.length, 1);
+  choices[0].click();
+  assert.deepEqual(picked, [{ route: '3', headsign: 'Towards 3', trip: 'trip-3' }]);
+});
+
 test('a station with one kind of service gets no tabs', async () => {
   routes.push([boardPath, boardOf([departure('bus', '3', 2, { real_time: true })])]);
   const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });

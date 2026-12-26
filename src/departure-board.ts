@@ -42,6 +42,8 @@ export function stationDepartures(
   place: Place,
   routeTime: RenderTime,
   beginLoading: () => () => void,
+  /** Shows a departure's route and stops. A departure without a trip can't be picked. */
+  pick?: (departure: { route: string; headsign?: string; trip: string }) => void,
 ) {
   const stopCodes = element('p', 'station-stop-codes');
   stopCodes.hidden = true;
@@ -166,7 +168,16 @@ export function stationDepartures(
     service.append(icon(serviceKindLabels[row.kind].icon));
     if (row.line_name) service.append(transitRouteBadge({ name: row.line_name, longName: row.route_long_name, colors: row.colors, kind: row.kind }));
     const heading = element('div', 'departure-heading');
-    heading.append(element('span', 'departure-destination', row.headsign || row.route_long_name || row.stop_name));
+    const destination = row.headsign || row.route_long_name || row.stop_name;
+    const trip = row.trip_id;
+    if (trip && pick) {
+      // The button stretches over the whole row.
+      const choose = element('button', 'departure-destination departure-choose', destination);
+      choose.type = 'button';
+      choose.addEventListener('click', () => pick({ route: row.line_name ?? '', headsign: row.headsign || undefined, trip }));
+      heading.append(choose);
+      item.classList.add('departure-pickable');
+    } else heading.append(element('span', 'departure-destination', destination));
     const { platform } = row;
     if (platform) {
       const label = element('small', 'departure-platform', platform.label);

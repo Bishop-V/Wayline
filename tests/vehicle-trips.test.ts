@@ -13,7 +13,9 @@ const originals = globals.map((name) => [name, Object.getOwnPropertyDescriptor(g
 
 class QuietSocket extends EventTarget {
   static readonly OPEN = 1;
+  static last: QuietSocket;
   readyState = 0;
+  constructor() { super(); QuietSocket.last = this; }
   send() {}
   close() { this.readyState = 3; }
 }
@@ -72,4 +74,31 @@ test('a picked vehicle shows its stops and route, and closing removes both', asy
   picker.stop();
   assert.equal(panel.textContent, '');
   assert.equal(rings.at(-1), undefined);
+});
+
+test('a departure shows its trip, and its vehicle once that reports', async () => {
+  const panel = document.createElement('section');
+  const shown: unknown[] = [];
+  const picker = trips.setupVehicleTrips(() => ({
+    setRoute: () => {},
+    setSelectedVehicle: (vehicle?: { id: string }) => shown.push(vehicle?.id),
+  } as unknown as MapView), {
+    panel, show: () => {}, close: () => {},
+    routeTime: (value) => Object.assign(document.createElement('time'), { textContent: value }),
+  });
+  await picker.open({ route: '1', headsign: 'Harbour', trip: '20261214_18:00_city_9' });
+  assert.equal(panel.querySelector('h1')!.textContent, 'Line 1 to Harbour');
+  assert.equal(panel.querySelectorAll('li').length, 3);
+  const report = (vehicles: object[]) => QuietSocket.last.dispatchEvent(Object.assign(new Event('message'),
+    { data: JSON.stringify({ type: 'vehicles', feeds: [], vehicles, more: false }) }));
+  const vehicle = (id: string, trip: string) => ({ id, feed: 'f', location: [5.302, 60.39], timetable_trip_id: trip });
+  // Another trip's vehicle is left alone, and nothing is said to have stopped.
+  report([vehicle('other', 'x')]);
+  assert.equal(shown.at(-1), undefined);
+  assert.equal(panel.querySelector('[role="status"]')!.textContent, '');
+  report([vehicle('mine', '20261214_18:00_city_9')]);
+  assert.equal(shown.at(-1), 'mine');
+  report([]);
+  assert.match(panel.querySelector('[role="status"]')!.textContent!, /stopped reporting/);
+  picker.stop();
 });
