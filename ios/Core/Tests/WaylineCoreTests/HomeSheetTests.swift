@@ -98,4 +98,98 @@ final class HomeSheetTests: XCTestCase {
         let r7 = r6.state.back()
         XCTAssertEqual(HomeBackAction.exitApp, r7.action)
     }
+
+    func testChromeVisibilityFollowsActiveSheetDetent() {
+        let home = HomeNavigationState()
+        XCTAssertEqual(SheetDetent.small, home.activeSheetDetent)
+        XCTAssertTrue(home.showsMapFabs)
+        XCTAssertTrue(home.showsTopSearchChrome)
+        XCTAssertTrue(home.showsCategoryChips)
+        XCTAssertFalse(home.searchBarShowsBack)
+
+        var homeFull = home
+        homeFull.detent = .full
+        XCTAssertFalse(homeFull.showsMapFabs)
+        XCTAssertFalse(homeFull.showsTopSearchChrome)
+        XCTAssertFalse(homeFull.showsCategoryChips)
+
+        var resultsHalf = home
+        resultsHalf.hasSearchResults = true
+        resultsHalf.resultsDetent = .half
+        XCTAssertEqual(SheetDetent.half, resultsHalf.activeSheetDetent)
+        XCTAssertTrue(resultsHalf.showsMapFabs)
+        XCTAssertTrue(resultsHalf.showsTopSearchChrome)
+        XCTAssertFalse(resultsHalf.showsCategoryChips)
+        XCTAssertTrue(resultsHalf.searchBarShowsBack)
+
+        var resultsFull = resultsHalf
+        resultsFull.resultsDetent = .full
+        XCTAssertFalse(resultsFull.showsMapFabs)
+        XCTAssertFalse(resultsFull.showsTopSearchChrome)
+
+        var placeHalf = home
+        placeHalf.hasPlace = true
+        placeHalf.placeDetent = .half
+        XCTAssertEqual(SheetDetent.half, placeHalf.activeSheetDetent)
+        XCTAssertTrue(placeHalf.showsMapFabs)
+        XCTAssertTrue(placeHalf.showsTopSearchChrome)
+        XCTAssertFalse(placeHalf.showsCategoryChips)
+        XCTAssertFalse(placeHalf.searchBarShowsBack)
+
+        var placeFull = placeHalf
+        placeFull.placeDetent = .full
+        XCTAssertFalse(placeFull.showsMapFabs)
+        XCTAssertFalse(placeFull.showsTopSearchChrome)
+
+        var directionsFull = home
+        directionsFull.hasDirections = true
+        directionsFull.directionsDetent = .full
+        XCTAssertEqual(SheetDetent.full, directionsFull.activeSheetDetent)
+        XCTAssertFalse(directionsFull.showsMapFabs)
+        XCTAssertFalse(directionsFull.showsTopSearchChrome)
+        XCTAssertFalse(directionsFull.showsCategoryChips)
+    }
+
+    func testBackCollapsesFullOverlaySheetsBeforeDismissing() {
+        let fullPlace = HomeNavigationState(hasPlace: true, placeDetent: .full)
+        let p1 = fullPlace.back()
+        XCTAssertEqual(HomeBackAction.collapseOverlaySheet, p1.action)
+        XCTAssertEqual(SheetDetent.half, p1.state.placeDetent)
+        XCTAssertTrue(p1.state.hasPlace)
+        let p2 = p1.state.back()
+        XCTAssertEqual(HomeBackAction.dismissPlace, p2.action)
+        XCTAssertFalse(p2.state.hasPlace)
+
+        let fullResults = HomeNavigationState(hasSearchResults: true, resultsDetent: .full)
+        let s1 = fullResults.back()
+        XCTAssertEqual(HomeBackAction.collapseOverlaySheet, s1.action)
+        XCTAssertEqual(SheetDetent.half, s1.state.resultsDetent)
+        let s2 = s1.state.back()
+        XCTAssertEqual(HomeBackAction.clearSearchResults, s2.action)
+
+        let fullDirections = HomeNavigationState(hasDirections: true, directionsDetent: .full)
+        let d1 = fullDirections.back()
+        XCTAssertEqual(HomeBackAction.collapseOverlaySheet, d1.action)
+        XCTAssertEqual(SheetDetent.half, d1.state.directionsDetent)
+        let d2 = d1.state.back()
+        XCTAssertEqual(HomeBackAction.closeDirections, d2.action)
+    }
+
+    func testPinFrameBoundsScalesWithLatitudeAndClamps() {
+        let equator = PlaceFrame.pinFrameBounds(point: LonLat(0.0, 0.0), halfSpanDegrees: 0.01)
+        XCTAssertEqual(equator.south, -0.01, accuracy: 1e-6)
+        XCTAssertEqual(equator.north, 0.01, accuracy: 1e-6)
+        XCTAssertEqual(equator.west, -0.01, accuracy: 1e-6)
+        XCTAssertEqual(equator.east, 0.01, accuracy: 1e-6)
+
+        let highLat = PlaceFrame.pinFrameBounds(point: LonLat(10.0, 60.0), halfSpanDegrees: 0.01)
+        XCTAssertEqual(highLat.south, 59.99, accuracy: 1e-6)
+        XCTAssertEqual(highLat.north, 60.01, accuracy: 1e-6)
+        XCTAssertEqual(highLat.west, 9.98, accuracy: 1e-4)
+        XCTAssertEqual(highLat.east, 10.02, accuracy: 1e-4)
+
+        let edge = PlaceFrame.pinFrameBounds(point: LonLat(179.999, 84.999), halfSpanDegrees: 0.01)
+        XCTAssertEqual(edge.east, 180.0, accuracy: 1e-6)
+        XCTAssertEqual(edge.north, 85.0, accuracy: 1e-6)
+    }
 }

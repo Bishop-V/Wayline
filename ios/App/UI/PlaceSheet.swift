@@ -19,10 +19,13 @@ private enum PlaceTab: String, CaseIterable {
     case overview = "Overview", reviews = "Reviews", about = "About"
 }
 
-/// A place's sheet, laid out like the web place page: Overview, Reviews and About tabs, with the main actions docked
-/// at the bottom while the sheet scrolls.
+/// A place's sheet, laid out like the web place page: draggable between small, half and full height, with
+/// Overview, Reviews and About tabs above photos and pill-shaped main actions docked at the bottom.
 struct PlaceSheet: View {
     let place: Place
+    var detent: SheetDetent = .half
+    var availableHeight: CGFloat = 640
+    var onDetentChange: (SheetDetent) -> Void = { _ in }
     var detailsLoading = false
     var departures: [Departure] = []
     var departuresLoading = false
@@ -43,71 +46,101 @@ struct PlaceSheet: View {
     @Environment(\.openURL) private var openURL
     @State private var hoursExpanded = false
     @State private var tab = PlaceTab.overview
+    @State private var quickStarted = false
 
     var body: some View {
         let wheelchairKey = place.wheelchair?.trimmingCharacters(in: .whitespaces).lowercased()
         let wheelchairLabel = wheelchairKey.flatMap { GoodToKnow.wheelchairLabels[$0] }
         let wheelchairBadge = wheelchairKey == "yes" || wheelchairKey == "designated" || wheelchairKey == "limited"
+        let evaluatedHours = place.openingHours.flatMap { PlaceHours.evaluate($0, clock24h: use24Hour, zone: hourZone) }
 
-        VStack(alignment: .leading, spacing: 0) {
-            SheetHandle()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let cover = photos.first {
-                        PhotoTile(photo: cover, height: 150)
-                    }
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(place.name).font(.title2).foregroundStyle(WaylineColors.onSurface)
-                            if !place.subtitle.isEmpty || wheelchairBadge {
-                                HStack(spacing: 6) {
-                                    if !place.subtitle.isEmpty {
-                                        Text(place.subtitle).font(.subheadline).foregroundStyle(WaylineColors.onSurfaceVariant)
+        DraggableSheetContainer(
+            detent: detent,
+            availableHeight: availableHeight,
+            minHeight: 176,
+            ignoresBottomSafeArea: true,
+            onDetentChange: onDetentChange,
+            header: {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(place.name).font(.title2).foregroundStyle(WaylineColors.onSurface)
+                        if !place.subtitle.isEmpty || wheelchairBadge {
+                            HStack(spacing: 6) {
+                                if !place.subtitle.isEmpty {
+                                    Text(place.subtitle).font(.subheadline).foregroundStyle(WaylineColors.onSurfaceVariant)
+                                }
+                                if wheelchairBadge {
+                                    Button { tab = .about } label: {
+                                        Image(systemName: "figure.roll").font(.system(size: 13))
                                     }
-                                    if wheelchairBadge {
-                                        Button { tab = .about } label: {
-                                            Image(systemName: "figure.roll").font(.system(size: 13))
-                                        }
-                                        .foregroundStyle(WaylineColors.onSurfaceVariant)
-                                        .accessibilityLabel(wheelchairLabel ?? "")
-                                    }
+                                    .foregroundStyle(WaylineColors.onSurfaceVariant)
+                                    .accessibilityLabel(wheelchairLabel ?? "")
                                 }
                             }
-                            if let summary = reviews?.summary, let average = summary.average, summary.count > 0 {
-                                Text(String(format: "%.1f ★ · %ld review%@", average, summary.count, summary.count == 1 ? "" : "s"))
-                                    .font(.subheadline)
-                                    .foregroundStyle(WaylineColors.onSurfaceVariant)
+                        }
+                        if let evaluatedHours {
+                            HStack(spacing: 0) {
+                                Text(evaluatedHours.open ? "Open" : "Closed")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(evaluatedHours.open ? WaylineColors.primary : WaylineColors.error)
+                                if !evaluatedHours.transition.isEmpty {
+                                    Text(" · " + evaluatedHours.transition)
+                                        .font(.caption)
+                                        .foregroundStyle(WaylineColors.onSurfaceVariant)
+                                }
                             }
                         }
-                        .padding(.top, 4)
-                        Spacer()
-                        Button(action: onClose) {
-                            Image(systemName: "xmark").frame(width: 44, height: 44)
+                        if let summary = reviews?.summary, let average = summary.average, summary.count > 0 {
+                            Text(String(format: "%.1f ★ · %ld review%@", average, summary.count, summary.count == 1 ? "" : "s"))
+                                .font(.subheadline)
+                                .foregroundStyle(WaylineColors.onSurfaceVariant)
                         }
-                        .accessibilityLabel("Close")
-                        .foregroundStyle(WaylineColors.onSurfaceVariant)
                     }
+                    .padding(.top, 2)
+                    Spacer()
+                    Button(action: onClose) {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Close")
+                    .foregroundStyle(WaylineColors.onSurfaceVariant)
+                }
+                .padding(.leading, 20)
+                .padding(.trailing, 8)
+                .padding(.bottom, 6)
+            },
+            content: {
+                if detent != .small {
                     Picker("Place details", selection: $tab) {
                         ForEach(PlaceTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    if detailsLoading { ProgressView().progressViewStyle(.linear) }
-                    switch tab {
-                    case .overview: overview
-                    case .reviews: ReviewsTab(reviews: reviews, error: reviewsError, available: serverPlaceId(place) != nil)
-                    case .about: about(wheelchairLabel: wheelchairLabel)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 4)
+                    if detailsLoading {
+                        ProgressView().progressViewStyle(.linear).padding(.horizontal, 20)
                     }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            switch tab {
+                            case .overview: overview(evaluatedHours: evaluatedHours)
+                            case .reviews: ReviewsTab(reviews: reviews, error: reviewsError, available: serverPlaceId(place) != nil)
+                            case .about: about(wheelchairLabel: wheelchairLabel)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                    }
+                    .frame(maxHeight: .infinity)
+                } else {
+                    Spacer(minLength: 0)
                 }
-                .padding(.bottom, 12)
+                Divider()
+                actionBar
+                    .padding(.horizontal, 20)
+                    .padding(.top, 10)
+                    .padding(.bottom, 12)
             }
-            .frame(maxHeight: UIScreen.main.bounds.height * 0.5)
-            .fixedSize(horizontal: false, vertical: true)
-            Divider()
-            actionBar
-                .padding(.top, 10)
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
+        )
         .onChange(of: place.id) { _, _ in
             hoursExpanded = false
             tab = .overview
@@ -118,33 +151,62 @@ struct PlaceSheet: View {
     private var actionBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Button(action: onDirections) {
+                Button {
+                    if quickStarted {
+                        quickStarted = false
+                        return
+                    }
+                    onDirections()
+                } label: {
                     Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond")
                 }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                        if canStart {
+                            quickStarted = true
+                            onStart()
+                        }
+                    }
+                )
                 if canStart {
                     Button(action: onStart) { Label("Start", systemImage: "location.north.fill") }
                         .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
                 }
                 Button(action: onSave) {
                     Label(savedIn.isEmpty ? "Save" : "Saved", systemImage: savedIn.isEmpty ? "bookmark" : "bookmark.fill")
                 }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
                 .accessibilityLabel(savedIn.isEmpty ? "Save to a list" : "Saved in " + savedIn.joined(separator: ", "))
                 if let phone = place.phone, let url = phoneURL(phone) {
                     Button { openURL(url) } label: { Label("Call", systemImage: "phone") }
                         .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
                 }
                 ShareLink(item: shareText(place)) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
             }
         }
     }
 
-    @ViewBuilder private var overview: some View {
-        let evaluatedHours = place.openingHours.flatMap { PlaceHours.evaluate($0, clock24h: use24Hour, zone: hourZone) }
+    @ViewBuilder private func overview(evaluatedHours: EvaluatedHours?) -> some View {
+        if photos.count == 1, let single = photos.first {
+            PhotoTile(photo: single, height: 150)
+        } else if photos.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(photos) { photo in
+                        PhotoTile(photo: photo, height: 148).frame(width: 220)
+                    }
+                }
+            }
+        }
         let facts = GoodToKnow.goodToKnowFacts(place)
         let hasContact = (place.address != nil) || place.openingHours != nil || place.website != nil || place.phone != nil
         if hasContact {
@@ -182,18 +244,6 @@ struct PlaceSheet: View {
                             .foregroundStyle(WaylineColors.onSurfaceVariant)
                             .accessibilityHidden(true)
                         Text(fact.text).font(.subheadline).foregroundStyle(WaylineColors.onSurface)
-                    }
-                }
-            }
-        }
-        if photos.count > 1 {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Photos").font(.subheadline.weight(.semibold)).foregroundStyle(WaylineColors.onSurface)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(photos.dropFirst()) { photo in
-                            PhotoTile(photo: photo, height: 120).frame(width: 160)
-                        }
                     }
                 }
             }

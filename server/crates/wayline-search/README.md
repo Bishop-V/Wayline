@@ -1,6 +1,6 @@
 # wayline-search
 
-The `search` module: Wayline's place search. Layer 2. It holds the search index, which `wayline-build` writes, the v1 endpoints that read it, and the Photon fallback for places outside the index, which also answers the web app's old `/api/geocode` path. The [port plan](../../../docs/backend/port-plan.md) sets out the rest of phase 4: categories, place details, and moving the apps over.
+The `search` module: Wayline's place search. Layer 2. It holds the search index, which `wayline-build` writes, the v1 endpoints that read it, and the Photon fallback for places outside the index. The [port plan](../../../docs/backend/port-plan.md) sets out the rest of phase 4: categories, place details, and moving the apps over.
 
 ## Endpoints
 
@@ -34,7 +34,7 @@ Off unless `wayline.toml` has a `[modules.search]` section. Every key has a defa
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `index` | empty | The search index folder (`work/search` in the build's work folder). Opened when the server starts, which fails if it can't be read or has another schema version. A new build takes effect after SIGHUP. Empty means no index |
-| `photon_url` | Photon's public server | A Photon-compatible geocoder's `/api/` address. Empty turns the fallback off, and `/api/geocode` is then not served |
+| `photon_url` | Photon's public server | A Photon-compatible geocoder's `/api/` address. Empty turns the fallback off |
 | `photon_spacing_ms` | 1000 for the public server, 0 for any other | The least time between two calls to the geocoder |
 | `photon_max_waiting` | 4 | Searches that may wait for their turn; more are answered 429 |
 | `cache_entries` | 500 | Geocoder answers kept |
@@ -43,14 +43,13 @@ Off unless `wayline.toml` has a `[modules.search]` section. Every key has a defa
 
 ## The Photon fallback
 
-`GET /api/geocode` is a port of the web app's old Node geocoder middleware, rule for rule, so it stopped with no change in the browser. It's a compatibility route: it answers in the old shape, not as a problem, and isn't in the OpenAPI description.
+When the index has nothing, or only a word of what was typed, `/search` asks a Photon-compatible geocoder. `/search/suggest` never does.
 
-- **The search.** `q` with its spaces tidied, at most 200 characters, `lang=en`, and `limit` from 1 to 10 (8 when not given). A missing or empty `q` is a bare 400.
-- **The position.** `lat` and `lon` are passed on only together, rounded to a tenth of a degree (about 11 km), with `zoom` rounded and held to 0 to 18.
+- **The search.** `q` with its spaces tidied, at most 200 characters, `lang=en`, and `limit` from 1 to 10.
+- **The position.** `lat` and `lon` are passed on only together, rounded to a tenth of a degree (about 11 km).
 - **Nothing of the visitor's** is passed on: no address, cookies or headers. The geocoder sees Wayline's own `User-Agent`.
-- **Taking turns.** Calls are spaced by `photon_spacing_ms`. A search that would wait behind `photon_max_waiting` others is a bare 429, as is a 429 from the geocoder. Anything else that goes wrong, including an answer that isn't JSON, is a bare 503.
+- **Taking turns.** Calls are spaced by `photon_spacing_ms`. A search that would wait behind `photon_max_waiting` others gives up on the geocoder, as does a 429 from it, or anything else that goes wrong, including an answer that isn't JSON. A search with nothing else to answer with is then an `upstream-unavailable` problem.
 - **The cache.** Answers are kept by their tidied query for `cache_hours`, the least recently used going first when full. The same search asked twice at once goes to the geocoder once. A failure is never kept.
-- Answers go back as the geocoder sent them, with `Cache-Control: public, max-age=3600`.
 
 ## The index
 
@@ -67,7 +66,7 @@ A [tantivy](https://github.com/quickwit-oss/tantivy) index in one folder, opened
 
 ## Searching
 
-Every word of a query must match a name, a kind or an area, with names counting the most. With `prefix` set, as while someone is typing, the last word also matches the start of a longer word. Words of five letters or more also match with one letter wrong, added, missing or swapped, except words that are all digits, since a postcode or house number one digit off is somewhere else.
+Every word of a query must match a name, a kind or an area, with names counting the most. With `prefix` set, as while someone is typing, the last word also matches the start of a longer word. A common short form also matches the word written out, so "40 main st" finds "40 Main Street" and "n birch ave" finds "North Birch Avenue"; [`abbreviations.rs`](src/abbreviations.rs) lists them. Words of five letters or more also match with one letter wrong, added, missing or swapped, except words that are all digits, since a postcode or house number one digit off is somewhere else.
 
 A query's `kinds` keeps only entries of those kinds. With kinds and no words, every entry of those kinds matches equally, and importance and distance alone rank them.
 
@@ -83,7 +82,7 @@ Given a position, a search by name or kind also finds the places of [the basemap
 
 ## Where things are
 
-- `lib.rs`: the module, its settings, its OpenAPI description and the `/api/geocode` handler
+- `lib.rs`: the module, its settings, its OpenAPI description
 - `api.rs`: the `/search`, `/search/suggest`, `/search/categories` and `/reverse` handlers
 - `area.rs`: telling what is looked for from where
 - `categories.rs`: the category chips and the everyday words for kinds of place. The web app keeps the same lists in `src/places.ts` and `src/place-search.ts` until its search moves to the server; change both together until then
@@ -99,4 +98,4 @@ tantivy (no zstd, so no C code), axum, tokio, serde, utoipa, tracing and anyhow,
 
 `cargo test -p wayline-build --test search_quality` asks for real places in Osaka, Lisbon, Nairobi and Bogotá, with and without accents, in Japanese and English, misspelt and half typed, and checks what comes first. Add a search that went wrong to `wayline-build/tests/fixtures/cities.json`. `cargo xtask compare search` asks the web app's own ranking the same.
 
-`cargo test -p wayline-search` builds small indexes in the system's temporary folder: names with accents and in other scripts, areas, kinds, addresses, typing, typos, ranking by distance and importance, and refusing an index with another schema version. `tests/photon.rs` runs `/api/geocode` against a fake geocoder on this machine: the tidied query, nothing of the visitor's passed on, the cache, failures, spacing and the waiting limit. `tests/api.rs` runs the v1 endpoints over a small index with a fake geocoder: the fallback asked only when the index has nothing, kinds of place by word and by category, the category chips, suggestions, `/reverse`, no index, and bad parameters. No test reaches the network.
+`cargo test -p wayline-search` builds small indexes in the system's temporary folder: names with accents and in other scripts, areas, kinds, addresses, typing, typos, ranking by distance and importance, and refusing an index with another schema version. `tests/photon.rs` runs `/search` against a fake geocoder on this machine: the tidied query, nothing of the visitor's passed on, the cache, failures, spacing and the waiting limit. `tests/api.rs` runs the v1 endpoints over a small index with a fake geocoder: the fallback asked only when the index has nothing, kinds of place by word and by category, the category chips, suggestions, `/reverse`, no index, and bad parameters. No test reaches the network.

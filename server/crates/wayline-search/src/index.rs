@@ -14,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::abbreviations::{also_written, same_word};
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use tantivy::{
@@ -379,6 +380,11 @@ impl SearchIndex {
     /// version. Nothing is written to the folder, so it may be read-only.
     pub fn open(folder: &Path) -> anyhow::Result<Self> {
         let version_path = folder.join(VERSION_FILE);
+        anyhow::ensure!(
+            version_path.exists(),
+            "there's no search index in {}; `wayline data sync` builds it",
+            folder.display()
+        );
         let version: VersionRecord = serde_json::from_slice(
             &fs::read(&version_path)
                 .with_context(|| format!("reading {}", version_path.display()))?,
@@ -455,7 +461,7 @@ impl SearchIndex {
             ])),
             (_, None) => Box::new(self.text_query(&typed, query.prefix)),
         };
-        let near = query.near;
+        let near = query.near.map(NearPoint::new);
         let collector =
             TopDocs::with_limit(query.limit + SPARE).tweak_score(move |segment: &SegmentReader| {
                 let columns = segment.fast_fields();
@@ -473,7 +479,7 @@ impl SearchIndex {
                     let words = score;
                     let mut score = f64::from(score) * (1.0 + importance);
                     if let (Some(near), Ok(lon), Ok(lat)) = (near, lon.as_ref(), lat.as_ref()) {
-                        score *= closeness(near, [lon.get_val(doc), lat.get_val(doc)]);
+                        score *= near.closeness([lon.get_val(doc), lat.get_val(doc)]);
                     }
                     (score as f32, words)
                 }
@@ -546,6 +552,7 @@ impl SearchIndex {
             (Occur::Must, range(self.fields.lon, lon, lon_span)),
             (Occur::Must, Box::new(BooleanQuery::new(kinds))),
         ]);
+        let origin = NearPoint::new(point);
         let collector = TopDocs::with_limit(limit).tweak_score(move |segment: &SegmentReader| {
             let columns = segment.fast_fields();
             let lons = columns
@@ -555,8 +562,9 @@ impl SearchIndex {
                 .f64("lat")
                 .map(|column| column.first_or_default_col(0.0));
             move |doc: DocId, _score: Score| match (lons.as_ref(), lats.as_ref()) {
-                // Nearest first: the larger the score, the smaller the distance.
-                (Ok(lons), Ok(lats)) => -kilometres(point, [lons.get_val(doc), lats.get_val(doc)]),
+                // Nearest first: haversine_a grows strictly with great-circle distance, so
+                // negating it ranks identically without sqrt() or asin() per candidate.
+                (Ok(lons), Ok(lats)) => -origin.haversine_a([lons.get_val(doc), lats.get_val(doc)]),
                 _ => f64::NEG_INFINITY,
             }
         });
@@ -566,7 +574,7 @@ impl SearchIndex {
         for (_, address) in found {
             let document: TantivyDocument = searcher.doc(address)?;
             let hit = self.hit(&document, 0.0)?;
-            let metres = kilometres(point, hit.point) * 1000.0;
+            let metres = origin.kilometres(hit.point) * 1000.0;
             if metres <= within_m {
                 nearest.push((hit, metres));
             }
@@ -574,8 +582,9 @@ impl SearchIndex {
         Ok(nearest)
     }
 
-    /// Every word must match a name, a kind or an area. The last word may also be the start
-    /// of a word, and longer words may have one letter wrong.
+    /// Every word must match a name, a kind or an area. A short form such as "rd" also matches
+    /// the word written out, the last word may also be the start of a word, and longer words
+    /// may have one letter wrong.
     fn text_query(&self, words: &[String], prefix: bool) -> BooleanQuery {
         let fields = self.fields;
         let weighted = [
@@ -586,7 +595,8 @@ impl SearchIndex {
         let mut all = Vec::with_capacity(words.len());
         for (position, word) in words.iter().enumerate() {
             let last = position + 1 == words.len();
-            let mut any: Vec<(Occur, Box<dyn TantivyQuery>)> = Vec::new();
+            let mut any: Vec<(Occur, Box<dyn TantivyQuery>)> =
+                Vec::with_capacity(weighted.len() * 3);
             for (field, weight) in weighted {
                 let term = Term::from_field_text(field, word);
                 any.push((
@@ -596,6 +606,16 @@ impl SearchIndex {
                         weight,
                     )),
                 ));
+                for long in also_written(word) {
+                    let term = Term::from_field_text(field, long);
+                    any.push((
+                        Occur::Should,
+                        Box::new(BoostQuery::new(
+                            Box::new(TermQuery::new(term, IndexRecordOption::WithFreqs)),
+                            weight,
+                        )),
+                    ));
+                }
                 if last && prefix {
                     any.push((
                         Occur::Should,
@@ -712,7 +732,7 @@ fn whole_name(typed: &[String], prefix: bool, name: &[String]) -> Option<usize> 
     let mut mistakes = 0;
     for (index, (word, meant)) in typed.iter().zip(name).enumerate() {
         let unfinished = prefix && index + 1 == typed.len();
-        if word == meant || (unfinished && meant.starts_with(word.as_str())) {
+        if same_word(word, meant) || (unfinished && meant.starts_with(word.as_str())) {
             continue;
         }
         if !can_be_misspelt(word) || !one_mistake(word, meant) {
@@ -731,41 +751,82 @@ fn can_be_misspelt(word: &str) -> bool {
 
 /// Whether one letter was missed, added or changed, or two neighbours swapped.
 pub(crate) fn one_mistake(typed: &str, meant: &str) -> bool {
-    let (typed, meant): (Vec<char>, Vec<char>) = (typed.chars().collect(), meant.chars().collect());
-    let same_start = typed.iter().zip(&meant).take_while(|(a, b)| a == b).count();
-    let (typed, meant) = (&typed[same_start..], &meant[same_start..]);
-    let same_end = typed
-        .iter()
+    let mut t_start = 0;
+    let mut m_start = 0;
+    for (a, b) in typed.chars().zip(meant.chars()) {
+        if a != b {
+            break;
+        }
+        t_start += a.len_utf8();
+        m_start += b.len_utf8();
+    }
+    let mut t_end = typed.len();
+    let mut m_end = meant.len();
+    for (a, b) in typed[t_start..]
+        .chars()
         .rev()
-        .zip(meant.iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let (typed, meant) = (
-        &typed[..typed.len() - same_end],
-        &meant[..meant.len() - same_end],
-    );
-    match (typed, meant) {
-        (&[a, b], &[c, d]) => a == d && b == c,
-        _ => typed.len() <= 1 && meant.len() <= 1,
+        .zip(meant[m_start..].chars().rev())
+    {
+        if a != b {
+            break;
+        }
+        t_end -= a.len_utf8();
+        m_end -= b.len_utf8();
+    }
+    let mut t_rem = typed[t_start..t_end].chars();
+    let mut m_rem = meant[m_start..m_end].chars();
+    match (
+        (t_rem.next(), t_rem.next(), t_rem.next()),
+        (m_rem.next(), m_rem.next(), m_rem.next()),
+    ) {
+        ((_, _, Some(_)), _) | (_, (_, _, Some(_))) => false,
+        ((Some(a), Some(b), None), (Some(c), Some(d), None)) => a == d && b == c,
+        ((Some(_), Some(_), None), _) | (_, (Some(_), Some(_), None)) => false,
+        _ => true,
     }
 }
 
 /// Metres in a degree of latitude, near enough everywhere.
 const METRES_PER_DEGREE: f64 = 111_320.0;
 
-/// From 1.5 at the query's position down towards 0.5 far away: 1.0 at 10 km.
-fn closeness(near: [f64; 2], point: [f64; 2]) -> f64 {
-    0.5 + 1.0 / (1.0 + kilometres(near, point) / 10.0)
+/// A query origin with its latitude trigonometry precomputed once instead of per scored hit.
+#[derive(Clone, Copy)]
+struct NearPoint {
+    lon: f64,
+    lat_rad: f64,
+    cos_lat: f64,
 }
 
-/// The great-circle distance between two points.
-fn kilometres([lon1, lat1]: [f64; 2], [lon2, lat2]: [f64; 2]) -> f64 {
-    const EARTH_RADIUS_KM: f64 = 6371.0;
-    let (lat1, lat2) = (lat1.to_radians(), lat2.to_radians());
-    let half_lat = (lat2 - lat1) / 2.0;
-    let half_lon = (lon2 - lon1).to_radians() / 2.0;
-    let a = half_lat.sin().powi(2) + lat1.cos() * lat2.cos() * half_lon.sin().powi(2);
-    2.0 * EARTH_RADIUS_KM * a.sqrt().min(1.0).asin()
+impl NearPoint {
+    fn new([lon, lat]: [f64; 2]) -> Self {
+        let lat_rad = lat.to_radians();
+        Self {
+            lon,
+            lat_rad,
+            cos_lat: lat_rad.cos(),
+        }
+    }
+
+    /// The squared half-chord term `a` of the haversine formula, strictly monotonic in distance.
+    fn haversine_a(self, [lon, lat]: [f64; 2]) -> f64 {
+        let lat2 = lat.to_radians();
+        let half_lat = (lat2 - self.lat_rad) * 0.5;
+        let half_lon = (lon - self.lon).to_radians() * 0.5;
+        let sin_lat = half_lat.sin();
+        let sin_lon = half_lon.sin();
+        sin_lat * sin_lat + self.cos_lat * lat2.cos() * sin_lon * sin_lon
+    }
+
+    /// The great-circle distance to `point` in kilometres.
+    fn kilometres(self, point: [f64; 2]) -> f64 {
+        const EARTH_RADIUS_KM: f64 = 6371.0;
+        2.0 * EARTH_RADIUS_KM * self.haversine_a(point).sqrt().min(1.0).asin()
+    }
+
+    /// From 1.5 at the query's position down towards 0.5 far away: 1.0 at 10 km.
+    fn closeness(self, point: [f64; 2]) -> f64 {
+        0.5 + 1.0 / (1.0 + self.kilometres(point) / 10.0)
+    }
 }
 
 #[cfg(test)]
@@ -810,18 +871,47 @@ mod tests {
     }
 
     #[test]
+    fn one_mistake_handles_edits_swaps_and_multibyte_utf8() {
+        for (typed, meant) in [
+            ("castle", "castle"),
+            ("castel", "castle"),
+            ("castl", "castle"),
+            ("casttle", "castle"),
+            ("cattle", "castle"),
+            ("café", "caff"),
+            ("café", "caéf"),
+        ] {
+            assert!(one_mistake(typed, meant), "{typed} vs {meant}");
+        }
+        for (typed, meant) in [
+            ("cattel", "castle"),
+            ("cast", "castle"),
+            ("castless", "castle"),
+            ("café", "cbff"),
+            ("café", "cféa"),
+        ] {
+            assert!(!one_mistake(typed, meant), "{typed} vs {meant}");
+        }
+    }
+
+    #[test]
     fn closer_results_count_for_more() {
-        let here = [13.4, 52.5];
-        assert!((closeness(here, here) - 1.5).abs() < 1e-9);
-        assert!(closeness(here, [13.5, 52.5]) > closeness(here, [14.4, 52.5]));
-        assert!(closeness(here, [-120.0, 50.0]) > 0.5);
+        let here = NearPoint::new([13.4, 52.5]);
+        assert!((here.closeness([13.4, 52.5]) - 1.5).abs() < 1e-9);
+        assert!(here.closeness([13.5, 52.5]) > here.closeness([14.4, 52.5]));
+        assert!(here.closeness([-120.0, 50.0]) > 0.5);
+        assert!(here.haversine_a([13.4, 52.5]) < here.haversine_a([13.5, 52.5]));
+        assert!(here.haversine_a([13.5, 52.5]) < here.haversine_a([14.4, 52.5]));
     }
 
     #[test]
     fn distances_are_great_circle() {
-        let berlin = [13.405, 52.52];
+        let berlin = NearPoint::new([13.405, 52.52]);
         let paris = [2.352, 48.857];
-        let km = kilometres(berlin, paris);
+        assert!(berlin.kilometres([13.405, 52.52]) < 1e-9);
+        let km = berlin.kilometres(paris);
         assert!((870.0..890.0).contains(&km), "{km}");
+        let one_degree = NearPoint::new([0.0, 0.0]).kilometres([0.0, 1.0]);
+        assert!((one_degree - 111.195).abs() < 0.01, "{one_degree}");
     }
 }

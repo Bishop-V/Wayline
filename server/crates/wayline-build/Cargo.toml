@@ -32,6 +32,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 tzf-rs.workspace = true
 url.workspace = true
+wayline-basemap.workspace = true
 wayline-model.workspace = true
 wayline-packs.workspace = true
 wayline-places.workspace = true

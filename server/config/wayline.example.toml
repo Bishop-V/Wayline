@@ -68,8 +68,8 @@ follows_wayline_privacy_rules = false
 #
 # The data folder. Empty means `data sync` can't run.
 folder = ""
-# What to build from, one of three. `areas` names Canadian provinces, territories or cities, such
-# as ["alberta", "british columbia"] or ["toronto"]: sync downloads and joins them, and the server
+# What to build from, one of three. `areas` names provinces, states, countries or cities, such
+# as ["alberta", "british columbia"] or ["vermont"]: sync downloads and joins them, and the server
 # states their coverage unless server.identity.coverage is set. The names are in
 # crates/wayline-kit/areas.toml. It needs osmium (osmium-tool) on PATH.
 areas = []
@@ -87,6 +87,10 @@ keep_releases = 2
 restart = []
 # Build only these stages, in the build's order. Empty means every stage.
 stages = []
+
+# With the basemap, also build its side streets for city zoom (the `side-streets` stage), a
+# small archive beside it, under a hundredth of the basemap's size. false leaves it out.
+side_streets = true
 
 [data.basemap]
 # The basemap the web app draws, cut out of a larger PMTiles archive by the `basemap` stage
@@ -219,8 +223,7 @@ fallback = []
 #
 # The search module: /search, /search/suggest and /reverse read the search index the data
 # build writes (the `search` folder in its work folder). With no index, or when the index finds
-# nothing, /search asks a Photon-compatible geocoder, which also answers the web app's old
-# /api/geocode path. Calls to Photon's public server are spaced a second apart, answers are
+# nothing, /search asks a Photon-compatible geocoder. Calls to Photon's public server are spaced a second apart, answers are
 # kept for six hours, positions are rounded to a tenth of a degree, and nothing of the
 # visitor's is passed on. Point photon_url at a self-hosted Photon's /api/ address to search it
 # instead, or set it to "" to turn the fallback off. These are its defaults.

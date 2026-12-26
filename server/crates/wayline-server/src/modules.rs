@@ -241,12 +241,9 @@ pub async fn build_modules(
     {
         modules.add_legacy(crate::legacy::accounts(&accounts));
     }
-    if let Some(search) = modules
+    modules
         .add::<wayline_search::Search>(settings, shared)
-        .await?
-    {
-        modules.add_legacy(crate::legacy::search(&search));
-    }
+        .await?;
     modules
         .add::<wayline_places::Places>(settings, shared)
         .await?;

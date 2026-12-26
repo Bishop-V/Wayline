@@ -3,7 +3,7 @@
 import { parseDriveAvoid } from './drive-options';
 import type { MapView } from './map-renderer';
 import { createModeTimes, noTripReason, showModeTime, travelModes } from './mode-times';
-import { geocode as motisGeocode, hasRouteElevation } from './motis';
+import { geocodeTrip, hasRouteElevation } from './motis';
 import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
 import { canNavigate, startNavigation, stopNavigation } from './navigation-start';
 import { parseCoordinates } from './places';
@@ -62,7 +62,7 @@ export type DirectionsPanelHost = {
   rememberPlace: (place: Place) => void;
   /** Searches local/world places matching a query near a point. */
   searchPlaces: (query: string, center: [number, number], matches: Place[], limit: number) => Promise<Place[]>;
-  /** Geocodes an address string near a point; defaults to the MOTIS geocoder. */
+  /** Geocodes an address string near a point; defaults to `geocodeTrip`. */
   geocode?: (query: string, center: [number, number], signal: AbortSignal) => Promise<Place[]>;
   /** Checks whether Valhalla serves a street mode; defaults to the app's Valhalla check. */
   valhallaServes?: (travelMode: Mode) => Promise<boolean>;
@@ -99,7 +99,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   const along = part('route-along');
   const results = part('route-results');
   const detail = part('route-details');
-  const geocode = host.geocode ?? motisGeocode;
+  const geocode = host.geocode ?? geocodeTrip;
   const valhallaServes = host.valhallaServes ?? ((travelMode: Mode) => defaultValhallaServes(travelMode as 'WALK' | 'BIKE' | 'CAR'));
 
   /** Travel times on the mode tabs for the trip in the form. */

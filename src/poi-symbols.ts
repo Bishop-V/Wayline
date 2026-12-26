@@ -257,7 +257,8 @@ category(Siren, colors.civic, 15, ['police', 'fire_station']);
 category(Gavel, colors.civic, 15, ['courthouse']);
 category(Shield, colors.civic, 16, ['ranger_station']);
 category(HandHeart, colors.civic, 16, ['social_facility', 'social_centre', 'animal_shelter']);
-category(Info, colors.sights, 16, ['information']);
+// Signs, boards and information points: a small round badge close in, not a pin.
+category(Info, colors.sights, 17, ['information']);
 category(venueSign, colors.attractions, 15, ['conference_centre', 'events_venue', 'exhibition_centre'], 13.5);
 category(Building2, colors.services, 16, ['studio', 'research_institute']);
 
@@ -349,7 +350,7 @@ function sizeMinZoom(place: Place) {
 
 // Small outdoor spots and places of worship make way for businesses when pins compete for room,
 // as on Google Maps. Big gardens and parks still come first, because their size gives them an early zoom.
-const yieldingKinds = new Set(['garden', 'dog_park', 'playground', 'place_of_worship']);
+const yieldingKinds = new Set(['garden', 'dog_park', 'playground', 'place_of_worship', 'information']);
 
 export function poiPriority(place: Pick<Place, 'kind' | 'campus'>, minZoom: number) {
   // An off-leash area or playground is placed after the park it sits in, so the park's name wins any overlap.
@@ -373,6 +374,9 @@ export const vehicleStandKinds = new Set(['bicycle_rental', 'bicycle_parking', '
 
 /** Kinds drawn as a square badge rather than a pointed pin: everything you board or ride from. */
 export const isBadgeKind = (kind: string) => transitKinds.has(kind) || vehicleStandKinds.has(kind);
+
+/** Kinds drawn as a small round badge centred on the place, with no pointer and no name beside it. */
+export const isRoundBadgeKind = (kind: string) => kind === 'information';
 
 export function poiLabelKey(place: Place) {
   const kind = transitKinds.has(place.kind) ? 'transit' : place.kind;
@@ -530,6 +534,10 @@ function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph 
   return frame;
 }
 
+// A tile pin is the size of Wayline's own (poiMarkerSize in map-renderer.ts), so no pin changes size when one takes
+// over from the other.
+export const poiTileSize = { width: 26, height: 31 };
+
 /** The markup for a tile pin's image. An image has no page styles, so the pin is coloured here. */
 export function tilePoiSvg(kind: string, pixelRatio = 2) {
   const { glyph, color } = poiSymbol(kind);
@@ -542,15 +550,15 @@ export function tilePoiSvg(kind: string, pixelRatio = 2) {
   outline.setAttribute('stroke-linejoin', 'round');
   // Tile pins use the same silhouette for each category, anchored at the mapped point.
   // The image is rastered at the map's pixel density, so the map draws it pixel for pixel.
-  pin.setAttribute('width', String(Math.round(22 * pixelRatio)));
-  pin.setAttribute('height', String(Math.round(26 * pixelRatio)));
+  pin.setAttribute('width', String(Math.round(poiTileSize.width * pixelRatio)));
+  pin.setAttribute('height', String(Math.round(poiTileSize.height * pixelRatio)));
   return new XMLSerializer().serializeToString(pin);
 }
 
 export async function tilePoiImages(pixelRatio: number) {
   const kinds = new Set([...styles.keys(), ...tileOnlySymbols.keys(), '']);
   return Promise.all([...kinds].filter((kind) => kind !== 'park').map(async (kind) => {
-    const image = new Image(Math.round(22 * pixelRatio), Math.round(26 * pixelRatio));
+    const image = new Image(Math.round(poiTileSize.width * pixelRatio), Math.round(poiTileSize.height * pixelRatio));
     image.src = 'data:image/svg+xml,' + encodeURIComponent(tilePoiSvg(kind, pixelRatio));
     await image.decode();
     return { kind, id: 'wayline-poi-' + (kind || 'default'), image };

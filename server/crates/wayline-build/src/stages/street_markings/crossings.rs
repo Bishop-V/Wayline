@@ -92,9 +92,11 @@ pub fn sidewalk_sides(tags: &BTreeMap<String, String>) -> [bool; 2] {
 /// vehicles drive along. The widths of `roadWidth` in `src/map-detail.ts`.
 pub fn road_width(highway: &str, lat: f64) -> Option<f64> {
     let pixels = match highway {
-        "motorway_link" | "trunk_link" => Road::Highway.pixels_18(),
-        "primary_link" | "secondary_link" | "tertiary_link" => Road::Major.pixels_18(),
-        "service" | "busway" => 13.0,
+        // The map draws every slip road and ramp as wide as a side street.
+        "motorway_link" | "trunk_link" | "primary_link" | "secondary_link" | "tertiary_link" => {
+            Road::Local.pixels_18()
+        }
+        "service" | "busway" => 24.0,
         _ => Road::of(highway)?.pixels_18(),
     };
     Some(pixels * EARTH_CIRCUMFERENCE * lat.to_radians().cos() / (512.0 * f64::from(1_u32 << 18)))

@@ -410,15 +410,42 @@ fun WaylineMap(
         moveToLocation(loaded, maxOf(mapView.width, mapView.height).toDouble(), point)
     }
 
-    // Frame the selected place, unless it is already in view.
+    // Frame the selected place in the visible map area above the sheet, unless it is already cleanly in view.
     LaunchedEffect(map, selected?.id) {
         val loaded = map ?: return@LaunchedEffect
         val place = selected ?: return@LaunchedEffect
         if (journeys.isNotEmpty() || guidance != null) return@LaunchedEffect
-        val visible = loaded.projection.visibleRegion.latLngBounds
+        val viewW = mapView.width
+        val viewH = mapView.height
+        val effectiveBottom = maxOf(
+            insets.bottom,
+            (viewH * io.github.bishop_v.wayline.core.SheetDetent.HALF.fraction).toInt() + insets.side,
+        )
         val zoom = loaded.cameraPosition.zoom
-        if (visible.contains(place.point.toLatLng()) && zoom >= 13) return@LaunchedEffect
-        loaded.easeCamera(CameraUpdateFactory.newLatLngZoom(place.point.toLatLng(), maxOf(zoom, 15.0)), 600)
+        if (viewW > 0 && viewH > 0 && zoom >= 13) {
+            val screenPt = loaded.projection.toScreenLocation(place.point.toLatLng())
+            val safeBottom = viewH - effectiveBottom
+            if (screenPt.x >= insets.side && screenPt.x <= viewW - insets.side &&
+                screenPt.y >= insets.top && screenPt.y <= safeBottom
+            ) {
+                return@LaunchedEffect
+            }
+        }
+        val frameBounds = io.github.bishop_v.wayline.core.PlaceFrame.pinFrameBounds(place.point)
+        runCatching {
+            loaded.easeCamera(
+                CameraUpdateFactory.newLatLngBounds(
+                    frameBounds.toLatLngBounds(),
+                    insets.side,
+                    insets.top,
+                    insets.side,
+                    effectiveBottom,
+                ),
+                600,
+            )
+        }.onFailure {
+            loaded.easeCamera(CameraUpdateFactory.newLatLngZoom(place.point.toLatLng(), maxOf(zoom, 15.0)), 600)
+        }
     }
 
     // Frame the chosen route above the sheet when planning.

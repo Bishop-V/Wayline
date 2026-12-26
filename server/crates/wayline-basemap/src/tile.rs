@@ -1,4 +1,4 @@
-//! The part of a Mapbox Vector Tile read here: the point features of the `pois` layer.
+//! The parts of a Mapbox Vector Tile read here: the points of the `pois` layer, and lines.
 
 use crate::Poi;
 
@@ -214,4 +214,118 @@ fn poi(
             .map(str::to_owned)
             .collect(),
     }))
+}
+
+/// The lines of one layer's features whose `kind` and `kind_detail` `keep` accepts, in units of
+/// a tile 4096 across.
+pub(crate) fn lines(
+    bytes: &[u8],
+    layer_name: &[u8],
+    keep: impl Fn(&str, &str) -> bool,
+) -> anyhow::Result<Vec<crate::Line>> {
+    let mut tile = Reader::new(bytes);
+    while let Some((number, value)) = tile.field()? {
+        if let (3, Value::Bytes(layer)) = (number, value)
+            && named(layer)? == layer_name
+        {
+            return layer_lines(layer, keep);
+        }
+    }
+    Ok(Vec::new())
+}
+
+fn layer_lines(
+    layer: &[u8],
+    keep: impl Fn(&str, &str) -> bool,
+) -> anyhow::Result<Vec<crate::Line>> {
+    let mut reader = Reader::new(layer);
+    let (mut features, mut keys, mut values) = (Vec::new(), Vec::new(), Vec::new());
+    let mut extent = 4096_u64;
+    while let Some((number, value)) = reader.field()? {
+        match (number, value) {
+            (2, Value::Bytes(feature)) => features.push(feature),
+            (3, Value::Bytes(key)) => keys.push(key),
+            (4, Value::Bytes(value)) => {
+                let mut inside = Reader::new(value);
+                let mut text: &[u8] = &[];
+                while let Some(field) = inside.field()? {
+                    if let (1, Value::Bytes(string)) = field {
+                        text = string;
+                    }
+                }
+                values.push(text);
+            }
+            (5, Value::Number(number)) if number > 0 => extent = number,
+            _ => {}
+        }
+    }
+    let extent = i64::try_from(extent)?;
+    let mut lines = Vec::new();
+    for feature in features {
+        let mut reader = Reader::new(feature);
+        let mut geometry_type = 0;
+        let (mut tags, mut geometry): (&[u8], &[u8]) = (&[], &[]);
+        while let Some(field) = reader.field()? {
+            match field {
+                (2, Value::Bytes(bytes)) => tags = bytes,
+                (3, Value::Number(number)) => geometry_type = number,
+                (4, Value::Bytes(bytes)) => geometry = bytes,
+                _ => {}
+            }
+        }
+        if geometry_type != 2 {
+            continue;
+        }
+        let (mut kind, mut detail) = ("", "");
+        let mut pairs = Reader::new(tags);
+        while pairs.at < tags.len() {
+            let key = usize::try_from(pairs.varint()?)?;
+            let value = usize::try_from(pairs.varint()?)?;
+            let (Some(&key), Some(&value)) = (keys.get(key), values.get(value)) else {
+                continue;
+            };
+            match key {
+                b"kind" => kind = std::str::from_utf8(value).unwrap_or_default(),
+                b"kind_detail" => detail = std::str::from_utf8(value).unwrap_or_default(),
+                _ => {}
+            }
+        }
+        if keep(kind, detail) {
+            line_geometry(geometry, extent, &mut lines)?;
+        }
+    }
+    Ok(lines)
+}
+
+/// Reads a line feature's drawing commands: move to a start, then lines from it.
+fn line_geometry(geometry: &[u8], extent: i64, lines: &mut Vec<crate::Line>) -> anyhow::Result<()> {
+    let mut commands = Reader::new(geometry);
+    let (mut x, mut y) = (0_i64, 0_i64);
+    let mut line: crate::Line = Vec::new();
+    while commands.at < geometry.len() {
+        let command = commands.varint()?;
+        let (action, count) = (command & 7, command >> 3);
+        anyhow::ensure!(matches!(action, 1 | 2), "a line has an unknown command");
+        for _ in 0..count {
+            let mut offset = || -> anyhow::Result<i64> {
+                let value = commands.varint()?;
+                Ok(i64::try_from(value >> 1)? ^ -i64::try_from(value & 1)?)
+            };
+            x = x.saturating_add(offset()?);
+            y = y.saturating_add(offset()?);
+            if action == 1 {
+                if line.len() >= 2 {
+                    lines.push(std::mem::take(&mut line));
+                }
+                line.clear();
+            }
+            let unit =
+                |value: i64| i32::try_from(value.saturating_mul(4096) / extent).unwrap_or_default();
+            line.push([unit(x), unit(y)]);
+        }
+    }
+    if line.len() >= 2 {
+        lines.push(line);
+    }
+    Ok(())
 }

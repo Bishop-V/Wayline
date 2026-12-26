@@ -14,7 +14,8 @@ use wayline_build::{
     stage::{Outcome, Stage},
     stages::{
         self, Basemap, BasemapPlan, COVERAGE_FILE, Coverage, MainRoads, MapAssets, PackPlan, Packs,
-        PacksPlan, PlaceOverviews, PlaceReviews, Routing, RoutingPlan, Transit, TransitPlan,
+        PacksPlan, PlaceOverviews, PlaceReviews, Routing, RoutingPlan, SideStreets, Transit,
+        TransitPlan,
     },
     sync::{CURRENT_LINK, Extract, INPUTS_FOLDER, Plan, Report, missing_stages, sync},
 };
@@ -121,7 +122,7 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
         (true, false) => Extract::Url(data.extract_url.clone()),
         (true, true) => {
             return Err(
-                "set data.areas to the provinces or cities to build, data.extract to a .osm.pbf file, or data.extract_url to download one"
+                "set data.areas to the areas to build, data.extract to a .osm.pbf file, or data.extract_url to download one"
                     .into(),
             );
         }
@@ -205,6 +206,11 @@ fn every_stage(data: &DataSettings) -> Vec<&'static dyn Stage> {
             max_zoom: basemap.max_zoom,
         })));
         all.push(stage);
+        if data.side_streets {
+            let streets: &'static SideStreets =
+                Box::leak(Box::new(SideStreets::new(basemap.archive.clone())));
+            all.push(streets);
+        }
     }
     if !data.packs.is_empty() {
         let packs = data
@@ -569,6 +575,9 @@ mod tests {
         assert_eq!(names(&data).last(), Some(&"map-assets"));
         data.basemap.source = "https://build.example.org/20261201.pmtiles".into();
         data.basemap.archive = "area-20261201.pmtiles".into();
+        // The side streets come with the basemap, unless switched off.
+        assert!(names(&data).ends_with(&["basemap", "side-streets"]));
+        data.side_streets = false;
         assert_eq!(names(&data).last(), Some(&"basemap"));
         let tools: Vec<_> = chosen_stages(&data)
             .expect("stages")

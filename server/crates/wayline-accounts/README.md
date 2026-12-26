@@ -60,7 +60,7 @@ Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, whi
 - `service.rs`: what each request does, with the Node service's rules and words
 - `v1.rs`: the `/api/wayline/v1/account` routes, OpenAPI annotations and session cookie
 - `web.rs`: the `/api/account/*` routes, cookie and JSON-only rule
-- `store.rs`: the `AccountStore` trait and `SqliteStore`
+- `store.rs`: the `AccountStore` trait and the records it keeps; `store/sqlite.rs` is `SqliteStore` and `store/migrations.rs` the schema steps
 - `password.rs`: scrypt hashes in the Node service's format
 - `attempts.rs`: sign-in and sign-up limits
 - `osm.rs`: the `OsmServer` trait and its shared-HTTP adapter for OpenStreetMap sign-ins

@@ -13,7 +13,6 @@ const api = {
   // `ws` for the live connection, /api/wayline/v1/live.
   '/api/wayline/': { target: wayline, changeOrigin: true, ws: true },
   '/api/account/': { target: wayline, changeOrigin: true },
-  '/api/geocode': { target: wayline, changeOrigin: true },
   '/.well-known/wayline-server': { target: wayline, changeOrigin: true },
   '^/api/valhalla/(route|status|isochrone)$': {
     target: valhalla, changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/valhalla/, ''),
@@ -78,6 +77,8 @@ export default defineConfig(async ({ command }) => {
       (file) => (file.isFile() && file.size >= 127 ? 'main-roads.pmtiles?v=' + file.size.toString(36) + file.mtimeMs.toString(36).replace('.', '') : null),
       () => null,
     );
+  // The side streets for city zoom, built by the same `data sync` as the basemap, so only a server build asks.
+  const sideStreets = serverData || process.env.WAYLINE_SIDE_STREETS === 'server' ? 'side-streets.pmtiles' : null;
   return {
     base: './',
     appType: 'mpa',
@@ -85,6 +86,7 @@ export default defineConfig(async ({ command }) => {
       'import.meta.env.WAYLINE_ARCHIVE': JSON.stringify(archiveName),
       'import.meta.env.WAYLINE_ONLINE_BASEMAP': JSON.stringify(onlineBasemap),
       'import.meta.env.WAYLINE_MAIN_ROADS': JSON.stringify(mainRoads),
+      'import.meta.env.WAYLINE_SIDE_STREETS': JSON.stringify(sideStreets),
       'import.meta.env.WAYLINE_SERVER_DATA': JSON.stringify(serverData),
     },
     plugins: [

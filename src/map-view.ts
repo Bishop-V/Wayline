@@ -2,19 +2,17 @@ import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom, vehicleSizes
 import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
-import { LngLat, LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'maplibre-gl';
+import { LngLat, LngLatBounds, Map, Marker } from 'maplibre-gl';
 import { createScaleBar } from './map-scale';
 import { onDistanceUnitsChange, resolveDistanceUnits, saveDistanceUnitPreference } from './distance-units';
 import { distanceUnits } from './map-measure';
-import type { AddProtocolAction, ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from 'maplibre-gl';
-import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import { Protocol } from 'pmtiles';
+import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from 'maplibre-gl';
+import type { FeatureCollection, Point as GeoJSONPoint, MultiPolygon, Polygon } from 'geojson';
 import region from '../config/region.json';
 import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyle, neighbourhoodFilter } from './map-style';
+import { sideStreetsSource } from './side-streets';
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
-import { sparseProtocol } from './sparse-basemap';
 import { railLineColor, railLinesOnce } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
@@ -25,7 +23,7 @@ import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { MapArea } from './areas';
-import { Basemap } from './offline-map';
+import { ensurePmtilesProtocol } from './pmtiles-protocol';
 import { arrivalGeoJson } from './arrival';
 import type { ArrivalGuidance } from './arrival';
 import { indoorColors } from './indoor';
@@ -38,6 +36,7 @@ import { tilePoiImages } from './poi-symbols';
 import { locationZoom, tooFarToAnimate } from './start-view';
 import type { StartView } from './start-view';
 import { createMapOverlays } from './map-overlays';
+import { serverPlacesArea } from './server-area';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
 const [west, south, east, north] = mapBounds;
@@ -68,10 +67,7 @@ const catalogArea: Polygon = {
 
 export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, startView?: StartView): MapView {
   let navigationMarker: Marker | undefined;
-  setWorkerUrl(workerUrl);
-  const protocol = new Protocol();
-  protocol.add(new Basemap(basemapArchive));
-  addProtocol('pmtiles', onlineBasemap?.wrap ? sparseProtocol(protocol.tilev4 as AddProtocolAction, basemapArchive) : protocol.tile);
+  ensurePmtilesProtocol();
   const map = new Map({
     container: 'map',
     style: mapStyle(theme),
@@ -138,7 +134,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let vehicleHandlers: Parameters<NonNullable<MapView['onVehicle']>>[0] | undefined;
   let showTrains = false;
   let stopNames = false;
-  let hasPlaceOverlay = false;
+  // Where Wayline draws its own pins, once it has places: all of the map, or only this area.
+  let pinArea: Polygon | MultiPolygon | 'everywhere' | undefined;
   let poiImages: ReturnType<typeof tilePoiImages> | undefined;
   let basemapLabels: Set<string> = new Set();
   let hoveredAreaLabel: FeatureIdentifier | undefined;
@@ -210,18 +207,22 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     }
   }
   function updateBasemapPois() {
-    if (!hasPlaceOverlay || map.getLayer(uncoveredPoiLayer)) return;
+    if (!pinArea || map.getLayer(uncoveredPoiLayer)) return;
     const original = map.getStyle().layers.find((layer) => layer.id === tilePoiLayer);
-    if (original?.type !== 'symbol') return;
-    const outsideCatalog: ExpressionSpecification = ['!', ['within', catalogArea]];
-    map.addLayer({
-      ...original,
-      id: uncoveredPoiLayer,
-      minzoom: Math.max(original.minzoom ?? 0, poiOverlayZoom),
-      filter: original.filter ? ['all', original.filter as ExpressionSpecification, outsideCatalog] : outsideCatalog,
-    }, tilePoiLayer);
+    // Once done, the basemap's own pins stop at the zoom where Wayline's take over.
+    if (original?.type !== 'symbol' || original.maxzoom === poiOverlayZoom) return;
+    // Past the area Wayline has places for, the basemap's pins carry on.
+    if (pinArea !== 'everywhere') {
+      const outside: ExpressionSpecification = ['!', ['within', pinArea]];
+      map.addLayer({
+        ...original,
+        id: uncoveredPoiLayer,
+        minzoom: Math.max(original.minzoom ?? 0, poiOverlayZoom),
+        filter: original.filter ? ['all', original.filter as ExpressionSpecification, outside] : outside,
+      }, tilePoiLayer);
+      basemapLabels.add(uncoveredPoiLayer);
+    }
     map.setLayerZoomRange(tilePoiLayer, original.minzoom ?? 0, poiOverlayZoom);
-    basemapLabels.add(uncoveredPoiLayer);
   }
   function setArea(next?: MapArea) {
     if (area === next) return;
@@ -267,9 +268,11 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
           id == null ? [] : [`places:${id}`]) : [];
       },
     };
-  }, click, hover, () => {
-    hasPlaceOverlay = true;
-    updateBasemapPois();
+  }, click, hover, (fromServer) => {
+    void (fromServer ? serverPlacesArea() : Promise.resolve(undefined)).then((served) => {
+      pinArea = !fromServer ? catalogArea : served ? { type: 'MultiPolygon', coordinates: served } : 'everywhere';
+      if (map.getLayer(tilePoiLayer)) updateBasemapPois();
+    });
   });
   map.on('movestart', () => {
     poi.hoverAt();
@@ -761,8 +764,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let basemapFailed = false;
   map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
   map.on('error', (event) => {
-    // Without the zoomed-out highways the map still works, with the basemap's own main roads.
-    if ('sourceId' in event && event.sourceId === mainRoadsSource) return;
+    // Without the zoomed-out highways the map still works, with the basemap's own main roads, and without the side
+    // streets as it was before them.
+    if ('sourceId' in event && (event.sourceId === mainRoadsSource || event.sourceId === sideStreetsSource)) return;
     if (('sourceId' in event && event.sourceId === 'basemap') || /pmtiles|magic number|206|range.*request/i.test(event.error.message)) {
       basemapFailed = true;
       showMapStatus('Basemap unavailable. Run the data setup and use a host with byte-range support.');

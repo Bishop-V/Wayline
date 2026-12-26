@@ -26,6 +26,7 @@ struct Entry {
 #[derive(Debug)]
 pub(crate) struct Archive {
     file: Mutex<File>,
+    metadata: Option<Vec<u8>>,
     root: Vec<Entry>,
     leaves: Mutex<HashMap<u64, Arc<Vec<Entry>>>>,
     leaf_offset: u64,
@@ -38,7 +39,21 @@ pub(crate) struct Archive {
 }
 
 impl Archive {
+    /// Opens an archive of places: one whose layers are listed and don't include them is
+    /// refused.
     pub(crate) fn open(path: &Path) -> anyhow::Result<Self> {
+        let archive = Self::open_any(path)?;
+        if let Some(metadata) = &archive.metadata {
+            anyhow::ensure!(
+                may_hold_places(metadata),
+                "the archive has no layer of places"
+            );
+        }
+        Ok(archive)
+    }
+
+    /// Opens an archive of vector tiles, whatever its layers.
+    pub(crate) fn open_any(path: &Path) -> anyhow::Result<Self> {
         let mut file = File::open(path)?;
         let mut header = [0_u8; 127];
         file.read_exact(&mut header).context("reading the header")?;
@@ -63,14 +78,14 @@ impl Archive {
             read(&file, number(8), number(16))?,
             directory_compression,
         )?)?;
-        if number(32) > 0 {
-            let metadata = decompress(read(&file, number(24), number(32))?, directory_compression)?;
-            anyhow::ensure!(
-                may_hold_places(&metadata),
-                "the archive has no layer of places"
-            );
-        }
+        let metadata = if number(32) > 0 {
+            let packed = read(&file, number(24), number(32))?;
+            Some(decompress(packed, directory_compression)?)
+        } else {
+            None
+        };
         Ok(Self {
+            metadata,
             file,
             root,
             leaves: Mutex::default(),
@@ -101,6 +116,51 @@ impl Archive {
             entry = find(&self.leaf(found)?, id);
         }
         anyhow::bail!("the archive's directories nest too deep")
+    }
+
+    /// Calls `visit` with every tile whose id is in `ids`, in order of id, decompressed.
+    pub(crate) fn each(
+        &self,
+        ids: std::ops::Range<u64>,
+        visit: &mut dyn FnMut(u64, &[u8]) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.walk(&self.root, &ids, 0, visit)
+    }
+
+    fn walk(
+        &self,
+        entries: &[Entry],
+        ids: &std::ops::Range<u64>,
+        depth: u8,
+        visit: &mut dyn FnMut(u64, &[u8]) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(depth < 4, "the archive's directories nest too deep");
+        for (index, entry) in entries.iter().enumerate() {
+            if entry.tile_id >= ids.end {
+                break;
+            }
+            if entry.run_length == 0 {
+                // A leaf holds ids up to where the next entry starts.
+                if entries
+                    .get(index + 1)
+                    .is_none_or(|next| next.tile_id > ids.start)
+                {
+                    self.walk(&self.leaf(*entry)?, ids, depth + 1, visit)?;
+                }
+                continue;
+            }
+            let from = entry.tile_id.max(ids.start);
+            let to = entry.tile_id.saturating_add(entry.run_length).min(ids.end);
+            if from >= to {
+                continue;
+            }
+            let bytes = read(&self.file, self.data_offset + entry.offset, entry.length)?;
+            let plain = decompress(bytes, self.tile_compression)?;
+            for id in from..to {
+                visit(id, &plain)?;
+            }
+        }
+        Ok(())
     }
 
     fn leaf(&self, entry: Entry) -> anyhow::Result<Arc<Vec<Entry>>> {
