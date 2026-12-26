@@ -230,6 +230,14 @@ fn analyzer() -> TextAnalyzer {
         .build()
 }
 
+/// Adds `text` to a field searched by its words, and once more without any apostrophes.
+fn add_words(document: &mut TantivyDocument, field: Field, text: &str) {
+    document.add_text(field, text);
+    if let Some(joined) = without_apostrophes(text) {
+        document.add_text(field, joined);
+    }
+}
+
 /// `text` with its apostrophes closed up, so that "Joe's" is also the word "joes". `None` when
 /// it has none.
 pub(crate) fn without_apostrophes(text: &str) -> Option<String> {
@@ -293,10 +301,7 @@ impl IndexWriter {
         document.add_text(fields.record, entry.record.as_str());
         document.add_text(fields.name, &entry.name);
         for name in std::iter::once(&entry.name).chain(&entry.other_names) {
-            document.add_text(fields.names, name);
-            if let Some(joined) = without_apostrophes(name) {
-                document.add_text(fields.names, joined);
-            }
+            add_words(&mut document, fields.names, name);
         }
         if let Some(kind) = &entry.kind {
             document.add_text(fields.kind, kind);
@@ -305,10 +310,7 @@ impl IndexWriter {
         }
         for area in &entry.areas {
             document.add_text(fields.areas, area);
-            document.add_text(fields.area_words, area);
-            if let Some(joined) = without_apostrophes(area) {
-                document.add_text(fields.area_words, joined);
-            }
+            add_words(&mut document, fields.area_words, area);
         }
         for word in &entry.other_words {
             document.add_text(fields.area_words, word);
