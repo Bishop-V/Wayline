@@ -292,6 +292,13 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
   const draft: Draft = { name: '', answers: {}, hours: '', phone: '', website: '', wheelchair: '', survey: false };
   let types: PlaceTypes | undefined;
   let nearby: Promise<NearbyFeature[]> | undefined;
+  /** Asks OpenStreetMap what is near the pin once, and again if that failed. */
+  const findNearby = () => {
+    const search = nearby ??= featuresNear(point, duplicateMetres);
+    search.catch(() => { if (nearby === search) nearby = undefined; });
+    return search;
+  };
+  let reviewWarning: string | undefined;
   let step: 'type' | 'details' | 'nearby' | 'review' | 'done' = 'type';
 
   const actions = (...controls: HTMLElement[]) => {
@@ -385,17 +392,25 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
     const type = draft.type;
     if (!types || !type) return chooseType();
     const loaded = types;
-    nearby ??= featuresNear(point, duplicateMetres);
-    nearby.catch(() => undefined);
+    void findNearby();
     const form = element('form', 'contribute-form');
     const kind = element('p', 'place-editor-kind');
-    kind.append(element('strong', '', type.name), ' ', button('Change', () => chooseType()));
+    const reads: (() => void)[] = [() => {
+      draft.name = name.value;
+      draft.survey = survey.checked;
+    }];
+    /** Back to the kind of place, keeping what's been filled in so far. */
+    const leave = () => {
+      for (const read of reads) read();
+      setStatus('');
+      chooseType();
+    };
+    kind.append(element('strong', '', type.name), ' ', button('Change', leave));
     const name = element('input');
     name.maxLength = 255;
     name.autocomplete = 'off';
     name.value = draft.name;
     form.append(kind, labelled('Name', name, 'As written on its sign. Leave it empty if it has none.'));
-    const reads: (() => void)[] = [() => { draft.name = name.value; }];
     const phoneChecks: (() => PhoneResult)[] = [];
     for (const id of type.fields ?? []) {
       const question = loaded.fields[id];
@@ -439,11 +454,10 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
     surveyLabel.append(survey, ' I’ve been here and seen it myself');
     const next = element('button', 'primary-button', 'Next');
     next.type = 'submit';
-    form.append(surveyLabel, element('p', 'muted', inPersonRule), actions(next, button('Back', () => chooseType())));
+    form.append(surveyLabel, element('p', 'muted', inPersonRule), actions(next, button('Back', leave)));
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       for (const read of reads) read();
-      draft.survey = survey.checked;
       const problem = hours?.problem();
       if (problem) return setStatus(problem);
       for (const check of phoneChecks) {
@@ -468,7 +482,7 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
     if (!types || !type) return chooseType();
     const loaded = types;
     render(element('p', 'muted', 'Checking OpenStreetMap for places nearby…'));
-    (nearby ??= featuresNear(point, duplicateMetres)).then((features) => {
+    findNearby().then((features) => {
       if (step !== 'nearby') return;
       const matches = features.filter(({ tags }) => looksLikeDuplicate(tags, type, draft.name)).slice(0, 5);
       if (!matches.length) return review();
@@ -495,6 +509,7 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
 
   function review(warning?: string) {
     step = 'review';
+    reviewWarning = warning;
     const type = draft.type;
     if (!types || !type) return chooseType();
     const loaded = types;
@@ -574,7 +589,7 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
     if (message.type === 'failed') setStatus(message.error ?? 'Sign-in did not finish.');
     else if (step === 'review') {
       setStatus('');
-      review();
+      review(reviewWarning);
     }
   });
   render(element('p', 'muted', 'Loading…'));
