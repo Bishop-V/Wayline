@@ -902,6 +902,11 @@
 .departure-service .transit-route-badge { flex: none; }
 .departure-heading { display: grid; min-width: 0; }
 .departure-destination { overflow-wrap: anywhere; }
+.departure-pickable { position: relative; cursor: pointer; }
+.departure-pickable:is(:hover, :focus-within) { background: var(--soft); }
+.departure-choose { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.departure-row button.departure-choose:is(:hover, :focus-visible) { background: none; }
+.departure-choose::after { content: ''; position: absolute; inset: 0; }
 .departure-platform { color: var(--muted); font-size: 0.75rem; }
 .departure-platform-changed { color: light-dark(#a76808, #edb84e); font-weight: 650; }
 .departure-timing { display: grid; justify-items: end; flex: none; }

@@ -200,6 +200,7 @@ test('a bus stop keeps its pin without a name, which other places only do from s
   assert.ok(renderer.needsPinName({ kind: 'cafe' }, 16.9));
   assert.ok(!renderer.needsPinName({ kind: 'cafe' }, 17));
   assert.ok(!renderer.needsPinName({ kind: 'bus_stop' }, 14));
+  assert.ok(!renderer.needsPinName({ kind: 'bicycle_rental' }, 15));
 });
 
 for (const [zoom, kind] of [[14.5, 'cafe'], [17, 'cafe']] as const) {

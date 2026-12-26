@@ -6,7 +6,7 @@ import {
   tagDifferences,
 } from './osm-api';
 import type { LoadedElement, Point, TagChanges, TagDifference } from './osm-api';
-import { hoursEditor } from './hours-editor';
+import type * as HoursModule from './hours-editor';
 import { loadPlaceTypes, typeForTags } from './place-types';
 import type { PlaceTypes } from './place-types';
 import {
@@ -401,9 +401,11 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
   function edit() {
     body.replaceChildren(element('p', 'muted', 'Loading the current details from OpenStreetMap…'));
     const types = placeQuestionsEnabled ? loadPlaceTypes().catch(() => undefined) : Promise.resolve(undefined);
-    // Phone numbers are tidied into the format OpenStreetMap uses in the place's country, so that code loads here.
-    Promise.all([loadElement(feature!), types, import('./phone')]).then(([loaded, placeTypes, phones]) => {
+    // Phone numbers are tidied into the format OpenStreetMap uses in the place's country, so that code loads here,
+    // as the opening hours editor does: neither is part of what the app downloads before it starts.
+    Promise.all([loadElement(feature!), types, import('./phone'), import('./hours-editor')]).then(([loaded, placeTypes, phones, hoursCode]) => {
       phone = phones;
+      hoursModule = hoursCode;
       editForm(loaded, placeTypes);
     }, (error: unknown) => {
       body.replaceChildren(element('p', '', contributionError(error)), actions(button('Back', () => show('home'), 'text-button')));
@@ -411,6 +413,7 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
   }
 
   let phone: typeof PhoneModule | undefined;
+  let hoursModule: typeof HoursModule | undefined;
 
   function editForm(loaded: LoadedElement, placeTypes?: PlaceTypes) {
     const form = element('form', 'contribute-form');
@@ -420,13 +423,13 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
     const labels = placeTypes && type ? { ...keyLabels, ...questionLabels(placeTypes, type) } : keyLabels;
     const inputs: [key: string, read: () => string][] = [];
     let first: HTMLElement | undefined;
-    let hours: ReturnType<typeof hoursEditor> | undefined;
+    let hours: ReturnType<typeof HoursModule.hoursEditor> | undefined;
     const urlChecks: [key: string, problem: string][] = [];
     for (const field of fields) {
       if (field.when && !field.when(loaded.tags)) continue;
       const key = field.keys.find((candidate) => loaded.tags[candidate] !== undefined) ?? field.keys.at(-1)!;
       if (key === 'opening_hours') {
-        const editor = hoursEditor(loaded.tags[key] ?? '');
+        const editor = hoursModule!.hoursEditor(loaded.tags[key] ?? '');
         hours = editor;
         inputs.push([key, editor.value]);
         form.append(editor.element);
