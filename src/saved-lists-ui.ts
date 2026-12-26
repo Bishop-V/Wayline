@@ -47,7 +47,7 @@ export function savedListsView(options: Options) {
   let openList: string | undefined;
   let editing = false;
   const saveButtons = new Set<{ place: Place; connected(): boolean; update(): void }>();
-  let picker: { close(focus?: boolean): void } | undefined;
+  let picker: { close(focus?: boolean): void; update(): void } | undefined;
 
   function commit(next: SavedLists, notice?: HTMLElement) {
     if (!options.store(next)) {
@@ -67,7 +67,8 @@ export function savedListsView(options: Options) {
       if (button.connected()) button.update();
       else saveButtons.delete(button);
     }
-    if (!options.panel.closest('[hidden]')) render();
+    if (!options.panel.closest('[hidden]')) renderAroundTyping();
+    picker?.update();
     options.changed();
   }
 
@@ -117,6 +118,7 @@ export function savedListsView(options: Options) {
     const status = element('p', 'muted save-picker-status');
     status.setAttribute('role', 'status');
     function renderRows() {
+      const focused = [...rows.querySelectorAll('input')].indexOf(document.activeElement as HTMLInputElement);
       rows.replaceChildren(...state.lists.map((list) => {
         const row = element('li');
         const label = element('label', 'save-picker-row');
@@ -135,6 +137,7 @@ export function savedListsView(options: Options) {
         row.append(label);
         return row;
       }));
+      if (focused >= 0) rows.querySelectorAll('input')[focused]?.focus();
     }
     renderRows();
     const create = element('form', 'save-picker-new');
@@ -198,8 +201,21 @@ export function savedListsView(options: Options) {
       if (picker === handle) picker = undefined;
       if (focus && anchor.isConnected) anchor.focus();
     }
-    const handle = { close };
+    const handle = { close, update: renderRows };
     return handle;
+  }
+
+  /** Redraws the panel after a change, which may come from another device, without losing what someone is typing. */
+  function renderAroundTyping() {
+    if (editing && openList && listById(state, openList) && options.panel.querySelector('.saved-list-editor')) return;
+    const newListName = () => options.panel.querySelector<HTMLInputElement>('.saved-new-list input');
+    const typed = newListName();
+    const focused = typed && typed === document.activeElement;
+    render();
+    const next = newListName();
+    if (!typed || !next) return;
+    next.value = typed.value;
+    if (focused) next.focus();
   }
 
   function render() {
