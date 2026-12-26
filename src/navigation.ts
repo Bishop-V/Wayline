@@ -283,7 +283,10 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       return;
     }
     try {
-      wakeLock = await navigator.wakeLock.request('screen');
+      const lock = await navigator.wakeLock.request('screen');
+      // Guidance may have ended while the browser was deciding.
+      if (overlay.isConnected) wakeLock = lock;
+      else await lock.release();
     } catch {
       showNotice(screenNotice, 10);
     }
@@ -463,14 +466,15 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   async function reroute(fix: Fix) {
     if (rerouting || Date.now() - lastReroute < 8000) return;
     lastReroute = Date.now();
-    rerouting = new AbortController();
+    const controller = new AbortController();
+    rerouting = controller;
     showNotice('Finding a new route…');
     try {
       const [next] = await valhallaRoutes({
         points: [fix.point, ...destinations], mode, options,
         heading: (fix.speed ?? 0) > 1 && Number.isFinite(fix.heading) ? fix.heading : undefined,
-      }, rerouting.signal);
-      if (finished) return;
+      }, controller.signal);
+      if (finished || controller.signal.aborted) return;
       route = next;
       trip = createTrip(route);
       voice = new VoiceQueue();
@@ -484,9 +488,10 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       speak('New route.', true);
       update(fix);
     } catch (error) {
-      if (!finished) showNotice(error instanceof Error && !rerouting.signal.aborted ? error.message : '');
+      // Adding a stop calls this off and says what it's doing itself.
+      if (!finished && !controller.signal.aborted) showNotice(error instanceof Error ? error.message : '', 8);
     } finally {
-      rerouting = undefined;
+      if (rerouting === controller) rerouting = undefined;
     }
   }
 
