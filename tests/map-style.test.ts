@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
-import { createExpression, featureFilter, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+import { createExpression, createPropertyExpression, featureFilter, latest, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 
 // The app skips MapLibre's own style validation at runtime, so check the generated style here.
 let server: ViteDevServer;
@@ -101,14 +101,39 @@ test('service roads, driveways and parking aisles draw at one width, with no edg
   assert.equal(mapPalette('light').minor_service, mapPalette('light').other);
 });
 
-test('zoomed out, primary roads draw like trunk roads, so an intercity highway stays one line', () => {
-  const style = mapStyle('light');
-  const major = style.layers.find((item) => item.id === 'roads_major');
-  assert.ok(major?.type === 'line');
-  const color = major.paint?.['line-color'] as unknown[];
-  assert.equal(color[0], 'step');
-  assert.deepEqual(color[2], ['case', ['in', ['get', 'kind_detail'], ['literal', ['trunk', 'primary']]],
-    mapPalette('light').highway, mapPalette('light').major]);
+test('primary roads draw as highways zoomed out, and through town only where they carry a route number', () => {
+  const palette = mapPalette('light');
+  const layers = mapStyle('light').layers as { id: string; paint?: Record<string, unknown> }[];
+  const at = (id: string, property: 'line-color' | 'line-opacity') => {
+    const value = layers.find((layer) => layer.id === id)!.paint?.[property];
+    const parsed = createPropertyExpression(value, id + '.' + property, latest.paint_line[property] as never);
+    assert.equal(parsed.result, 'success', id + ' ' + property);
+    return (zoom: number, properties: Record<string, unknown>) =>
+      String((parsed.value as { evaluate: (...args: unknown[]) => unknown }).evaluate({ zoom }, { type: 2, properties }));
+  };
+  const color = at('roads_major', 'line-color');
+  const is = (value: string, hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
+    const rgba = value.match(/[\d.]+/g)!.map(Number);
+    return [r, g, b].every((part, index) => Math.abs(rgba[index] / (rgba[0] > 1 || rgba[1] > 1 ? 255 : 1) - part) < 0.01);
+  };
+  const numbered = { kind_detail: 'primary', ref: '7' }, street = { kind_detail: 'primary' };
+  assert.ok(is(color(8, street), palette.highway), 'zoomed out, every primary road keeps the highway line whole');
+  for (const zoom of [11, 14, 16.5]) {
+    assert.ok(is(color(zoom, numbered), palette.highway), `numbered route at ${zoom}`);
+    assert.ok(is(color(zoom, { kind_detail: 'trunk' }), palette.highway), `trunk at ${zoom}`);
+  }
+  // Other main streets are one flat pale band at city level, and white with an edge close in.
+  const edge = at('roads_major_casing_late', 'line-opacity');
+  for (const properties of [street, { kind_detail: 'secondary', ref: '2' }]) {
+    assert.ok(is(color(14, properties), palette.arterial));
+    assert.equal(edge(14, properties), '0');
+    assert.ok(is(color(16.5, properties), palette.major));
+    assert.equal(edge(16.5, properties), '1');
+  }
+  assert.equal(edge(14, numbered), '1');
+  // Side streets are paler than main streets at city level.
+  assert.ok(is(at('roads_minor', 'line-color')(14, {}), palette.minor_far));
 });
 
 const contrast = (a: string, b: string) => {
@@ -158,7 +183,7 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('local streets are flat until close in, and main roads keep a darker edge, as on Google Maps', () => {
+test('local streets are flat until close in, and main roads turn white with a darker edge, as on Google Maps', () => {
   const palette = mapPalette('light');
   // Local streets are a light slate, not white on near-white, so they read from the overview.
   assert.ok(contrast(palette.minor_b, palette.background) >= 1.15);
@@ -168,7 +193,6 @@ test('local streets are flat until close in, and main roads keep a darker edge, 
   for (const id of ['roads_minor_casing', 'roads_bridges_minor_casing']) {
     assert.deepEqual(opacity(id), ['interpolate', ['linear'], ['zoom'], 15.5, 0, 16.5, 1], id);
   }
-  assert.equal(opacity('roads_major_casing_late'), undefined);
   // Parks and water stay clearly apart from the land.
   assert.ok(contrast(palette.park_b, palette.background) >= 1.2);
   assert.ok(contrast(palette.water, palette.background) >= 1.4);
@@ -201,7 +225,8 @@ test('buildings first show at the zoom Google Maps shows them, and main roads st
   };
   for (const zoom of [14, 15, 16, 18]) {
     assert.ok(widthAt('roads_major', zoom) > widthAt('roads_minor', zoom), `zoom ${zoom}`);
-    assert.ok(widthAt('roads_highway', zoom) > widthAt('roads_major', zoom), `zoom ${zoom}`);
+    // A highway keeps a 1px edge on each side, which a main street's flat band has none of.
+    assert.ok(widthAt('roads_highway', zoom) + 2 > widthAt('roads_major', zoom), `zoom ${zoom}`);
   }
 });
 
@@ -249,8 +274,8 @@ test('zoomed out, a highway keeps one look where its class changes, and primary 
     // Secondary roads stay quiet until the basemap's own zoom 9 edge.
     assert.ok(majorWidth(zoom, 'secondary') < majorWidth(zoom, 'primary'), `secondary below primary at ${zoom}`);
   }
-  // In town, primary roads go back to being a step below highways.
-  assert.ok(majorWidth(14, 'primary') < majorWidth(14, 'trunk'));
+  // In town, primary roads go back to being a step below highways, counting the edges only a highway keeps.
+  assert.ok(majorWidth(14, 'primary') < majorWidth(14, 'trunk') + 2);
 });
 
 test('lane lines, turn arrows and crosswalks draw on the road surface, under bridges and names', async () => {

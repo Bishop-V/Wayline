@@ -1441,6 +1441,83 @@
      0,
      9.5,
      1
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     9.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     16.5,
+     1
     ]
    }
   },
@@ -2725,10 +2802,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -2748,16 +2829,98 @@
       "#1b2029",
       "#20252c"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#1b2029",
+      "#20252c"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#1b2029",
+      "#20252c"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#1b2029",
       "#20252c"
@@ -3015,6 +3178,83 @@
      9,
      0,
      9.5,
+     1
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     9.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     16.5,
      1
     ]
    },
@@ -3919,15 +4159,14 @@
     "line-color": [
      "interpolate",
      [
-      "exponential",
-      1.6
+      "linear"
      ],
      [
       "zoom"
      ],
-     11,
-     "#2f3741",
-     16,
+     15.5,
+     "#2a313a",
+     16.5,
      "#2f3741"
     ],
     "line-width": [
@@ -3987,10 +4226,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -4010,16 +4253,98 @@
       "#1b2029",
       "#20252c"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#1b2029",
+      "#20252c"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#1b2029",
+      "#20252c"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#1b2029",
       "#20252c"
@@ -4331,6 +4656,83 @@
      ],
      9.5,
      1
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     9.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     16.5,
+     1
     ]
    },
    "layout": {
@@ -4361,10 +4763,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -4384,16 +4790,98 @@
       "#566782",
       "#47505d"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#566782",
+      "#47505d"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#566782",
+      "#47505d"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#566782",
       "#47505d"
@@ -4421,6 +4909,22 @@
       ],
       1.0923076923076922,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.0923076923076922,
+      [
        "==",
        [
         "get",
@@ -4441,6 +4945,22 @@
         "kind_detail"
        ],
        "trunk"
+      ],
+      1.4,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
       ],
       1.4,
       [
@@ -4467,6 +4987,22 @@
       ],
       1.7,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.7,
+      [
        "==",
        [
         "get",
@@ -4490,6 +5026,22 @@
       ],
       2,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.8,
+      [
        "==",
        [
         "get",
@@ -4497,8 +5049,8 @@
        ],
        "primary"
       ],
-      1.8,
-      1.8
+      3.4000000000000004,
+      3.4000000000000004
      ],
      14,
      [
@@ -4513,6 +5065,22 @@
       ],
       4,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      3.6,
+      [
        "==",
        [
         "get",
@@ -4520,8 +5088,8 @@
        ],
        "primary"
       ],
-      3.6,
-      3.6
+      5.2,
+      5.2
      ],
      15,
      [
@@ -4536,6 +5104,22 @@
       ],
       6,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      5.4,
+      [
        "==",
        [
         "get",
@@ -4543,8 +5127,8 @@
        ],
        "primary"
       ],
-      5.4,
-      5.4
+      7,
+      7
      ],
      16,
      [
@@ -4559,6 +5143,22 @@
       ],
       9.5,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      8.5,
+      [
        "==",
        [
         "get",
@@ -4566,8 +5166,8 @@
        ],
        "primary"
       ],
-      8.5,
-      8.5
+      9.1,
+      9.1
      ],
      17,
      [
@@ -4581,6 +5181,22 @@
        "trunk"
       ],
       17,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      15,
       [
        "==",
        [
@@ -4605,6 +5221,22 @@
       ],
       32,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      29,
+      [
        "==",
        [
         "get",
@@ -4627,6 +5259,22 @@
        "trunk"
       ],
       128,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      116,
       [
        "==",
        [
@@ -6815,10 +7463,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -6838,16 +7490,98 @@
       "#1f1f1f",
       "#1f1f1f"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#1f1f1f",
+      "#1f1f1f"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#1f1f1f",
+      "#1f1f1f"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#1f1f1f",
       "#1f1f1f"
@@ -7106,6 +7840,83 @@
      0,
      9.5,
      1.5
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     9.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     16.5,
+     1
     ]
    },
    "layout": {
@@ -7453,7 +8264,19 @@
     ]
    ],
    "paint": {
-    "line-color": "#2f3741",
+    "line-color": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     "#2a313a",
+     16.5,
+     "#2f3741"
+    ],
     "line-width": [
      "interpolate",
      [
@@ -7528,7 +8351,19 @@
     ]
    ],
    "paint": {
-    "line-color": "#2f3741",
+    "line-color": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     "#2a313a",
+     16.5,
+     "#2f3741"
+    ],
     "line-width": [
      "interpolate",
      [
@@ -7620,10 +8455,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -7643,16 +8482,98 @@
       "#566782",
       "#47505d"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#566782",
+      "#47505d"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#566782",
+      "#47505d"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#566782",
       "#47505d"
@@ -7680,6 +8601,22 @@
       ],
       1.0923076923076922,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.0923076923076922,
+      [
        "==",
        [
         "get",
@@ -7700,6 +8637,22 @@
         "kind_detail"
        ],
        "trunk"
+      ],
+      1.4,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
       ],
       1.4,
       [
@@ -7726,6 +8679,22 @@
       ],
       1.7,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.7,
+      [
        "==",
        [
         "get",
@@ -7749,6 +8718,22 @@
       ],
       2,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.8,
+      [
        "==",
        [
         "get",
@@ -7756,8 +8741,8 @@
        ],
        "primary"
       ],
-      1.8,
-      1.8
+      3.4000000000000004,
+      3.4000000000000004
      ],
      14,
      [
@@ -7772,6 +8757,22 @@
       ],
       4,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      3.6,
+      [
        "==",
        [
         "get",
@@ -7779,8 +8780,8 @@
        ],
        "primary"
       ],
-      3.6,
-      3.6
+      5.2,
+      5.2
      ],
      15,
      [
@@ -7795,6 +8796,22 @@
       ],
       6,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      5.4,
+      [
        "==",
        [
         "get",
@@ -7802,8 +8819,8 @@
        ],
        "primary"
       ],
-      5.4,
-      5.4
+      7,
+      7
      ],
      16,
      [
@@ -7818,6 +8835,22 @@
       ],
       9.5,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      8.5,
+      [
        "==",
        [
         "get",
@@ -7825,8 +8858,8 @@
        ],
        "primary"
       ],
-      8.5,
-      8.5
+      9.1,
+      9.1
      ],
      17,
      [
@@ -7840,6 +8873,22 @@
        "trunk"
       ],
       17,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      15,
       [
        "==",
        [
@@ -7864,6 +8913,22 @@
       ],
       32,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      29,
+      [
        "==",
        [
         "get",
@@ -7886,6 +8951,22 @@
        "trunk"
       ],
       128,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      116,
       [
        "==",
        [
