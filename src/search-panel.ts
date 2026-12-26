@@ -156,11 +156,10 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
   function renderBrowseRows(places: Place[], append = false) {
     const list = resultsList;
     const now = new Date();
-    const rowOffset = append ? list.children.length : 0;
     const active = document.activeElement;
     const restoreId = active instanceof HTMLButtonElement && list.contains(active) ? active.dataset.placeId : undefined;
     let restoreFocus: HTMLButtonElement | undefined;
-    const rows = places.map((place, index) => {
+    const rows = places.map((place) => {
       const card = element('li', 'browse-card');
       const button = element('button', 'browse-place');
       button.type = 'button';
@@ -206,7 +205,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         setMetadataParts(metadata, [...baseMetadata, wheelchairBadge(record.wheelchair), record.address]);
         const hours = record.openingHours?.trim();
         if (hours) {
-          void browseHoursLabel(hours, record, rowOffset + index, now, host.clock24h()).then((label) => {
+          void browseHoursLabel(hours, record, now, host.clock24h()).then((label) => {
             if (!label || !card.isConnected) return;
             if (availability.hasChildNodes()) availability.prepend(' · ');
             availability.prepend(label);

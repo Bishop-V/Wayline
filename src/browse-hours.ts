@@ -21,7 +21,6 @@ export function renderHoursStatus(label: HTMLElement, { open, temporarilyClosed,
 export async function browseHoursLabel(
   value: string,
   place: Pick<Place, 'id' | 'osm' | 'point'>,
-  rowIndex: number,
   now = new Date(),
   clock24h = false,
 ) {
@@ -43,7 +42,6 @@ export async function browseHoursLabel(
     return label;
   }
 
-  if (rowIndex >= 10) return;
   const server = await serverOpenState(place);
   const status = server && serverHoursStatus(server, now, clock24h, zone);
   if (!status) return;

@@ -43,7 +43,7 @@ test('a browse row shows the server status when its hours are too complex', asyn
     open: { status: 'open', changes_at: '2026-12-18T17:00:00-07:00' },
   }, seen);
 
-  const label = await browseHoursLabel('Mo-Su 09:00-17:00; PH off', place, 0, now);
+  const label = await browseHoursLabel('Mo-Su 09:00-17:00; PH off', place, now);
 
   assert.equal(label?.textContent, 'Open · Closes 5 p.m.');
   assert.equal(label?.dataset.hoursZone, 'America/Vancouver');
@@ -55,7 +55,7 @@ test('readable hours do not ask the server', async () => {
   const seen: string[] = [];
   globalThis.fetch = answer(500, {}, seen);
 
-  const label = await browseHoursLabel('Mo-Su 09:00-17:00', place, 0, now);
+  const label = await browseHoursLabel('Mo-Su 09:00-17:00', place, now);
 
   assert.ok(label);
   assert.equal(label.dataset.hoursZone, 'America/Vancouver');
@@ -66,22 +66,14 @@ test('a browse row shows no extra status when the server does not have the place
   const seen: string[] = [];
   globalThis.fetch = answer(404, { status: 404 }, seen);
 
-  assert.equal(await browseHoursLabel('Mo-Su 09:00-17:00; PH off', place, 0, now), undefined);
+  assert.equal(await browseHoursLabel('Mo-Su 09:00-17:00; PH off', place, now), undefined);
   assert.equal(seen.length, 1);
-});
-
-test('only the first 10 rows can ask the server', async () => {
-  const seen: string[] = [];
-  globalThis.fetch = answer(200, {}, seen);
-
-  assert.equal(await browseHoursLabel('Mo-Su 09:00-17:00; PH off', place, 10, now), undefined);
-  assert.equal(seen.length, 0);
 });
 
 test('24/7 rows do not ask the server', async () => {
   const seen: string[] = [];
   globalThis.fetch = answer(500, {}, seen);
 
-  assert.equal((await browseHoursLabel('24/7', place, 0, now))?.textContent, 'Open 24 hours');
+  assert.equal((await browseHoursLabel('24/7', place, now))?.textContent, 'Open 24 hours');
   assert.equal(seen.length, 0);
 });
