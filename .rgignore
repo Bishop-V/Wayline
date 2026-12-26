@@ -1,0 +1,10 @@
+# Generated data and API definitions (open directly by path when needed)
+src/editor-presets.json
+src/place-types.json
+android/app/src/main/assets/styles/*.json
+server/openapi.json
+clients/typescript/schema.d.ts
+server/crates/wayline-build/data/left-driving.json
+package-lock.json
+server/Cargo.lock
+docs/migrations-old.md

@@ -1,0 +1,6 @@
+src/editor-presets.json linguist-generated=true
+src/place-types.json linguist-generated=true
+android/app/src/main/assets/styles/*.json linguist-generated=true
+server/openapi.json linguist-generated=true
+clients/typescript/schema.d.ts linguist-generated=true
+server/crates/wayline-build/data/left-driving.json linguist-generated=true
