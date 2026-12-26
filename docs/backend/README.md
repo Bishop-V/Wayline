@@ -1,8 +1,8 @@
 # Wayline server: plan for one Rust backend
 
-**Status: approved plan, implementation underway, December 2026.** The server is being built in phases; [the port plan](port-plan.md) tracks the work, and these pages become the server's documentation as each part is built.
+**Status: the server is built and in use, December 2026.** A host runs the one `wayline` program, with no Node; Node only builds and develops the web app. Valhalla and MOTIS run beside it as engines, and the web app still asks MOTIS directly for address search and reverse lookup. [The port plan](port-plan.md) lists the phases, and these pages are both the plan and the server's documentation.
 
-Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTIS, Valhalla and prebuilt files read by the browser) to one Rust program, `wayline-server`, with one versioned API that the web app, the Android app, the iOS app and, much later, desktop apps all use. The goals are the same three for every decision on these pages: **fast, stable and extendable**.
+The plan moves Wayline from a mix of services (Caddy routes, Node scripts, MOTIS, Valhalla and prebuilt files read by the browser) to one Rust program, `wayline`, with one versioned API that the web app, the Android app, the iOS app and, much later, desktop apps all use. The goals are the same three for every decision on these pages: **fast, stable and extendable**.
 
 To run a server today, follow [Running a Wayline server](../../server/RUNNING.md).
 
