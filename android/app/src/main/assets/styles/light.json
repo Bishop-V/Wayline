@@ -1415,14 +1415,25 @@
       ],
       1.0923076923076922,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.0923076923076922,
+      0,
       [
        "==",
        [
@@ -1447,14 +1458,25 @@
       ],
       1.4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.4,
+      0.6,
       [
        "==",
        [
@@ -1479,14 +1501,25 @@
       ],
       1.7,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.7,
+      1,
       [
        "==",
        [
@@ -1511,12 +1544,23 @@
       ],
       2,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       1.9,
       [
@@ -1543,12 +1587,23 @@
       ],
       4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       3.8,
       [
@@ -1575,12 +1630,23 @@
       ],
       6,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       5.7,
       [
@@ -1607,12 +1673,23 @@
       ],
       14,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       13.5,
       [
@@ -1644,12 +1721,23 @@
       ],
       31,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       30,
       [
@@ -1681,12 +1769,23 @@
       ],
       62,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       60,
       [
@@ -1718,12 +1817,23 @@
       ],
       248,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       240,
       [
@@ -2633,14 +2743,25 @@
       ],
       1.0923076923076922,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.0923076923076922,
+      0,
       [
        "==",
        [
@@ -2665,14 +2786,25 @@
       ],
       1.4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.4,
+      0.6,
       [
        "==",
        [
@@ -2697,14 +2829,25 @@
       ],
       1.7,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.7,
+      1,
       [
        "==",
        [
@@ -2729,12 +2872,23 @@
       ],
       2,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       1.9,
       [
@@ -2761,12 +2915,23 @@
       ],
       4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       3.8,
       [
@@ -2793,12 +2958,23 @@
       ],
       6,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       5.7,
       [
@@ -2825,12 +3001,23 @@
       ],
       14,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       13.5,
       [
@@ -2862,12 +3049,23 @@
       ],
       31,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       30,
       [
@@ -2899,12 +3097,23 @@
       ],
       62,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       60,
       [
@@ -2936,12 +3145,23 @@
       ],
       248,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       240,
       [
@@ -6002,6 +6222,15 @@
        ]
       ],
       "#7790b5",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary_street"
+      ],
+      "#d8e0e7",
       "#b4bdca"
      ],
      9.5,
@@ -6125,14 +6354,25 @@
       ],
       1.0923076923076922,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.0923076923076922,
+      0,
       [
        "==",
        [
@@ -6157,14 +6397,25 @@
       ],
       1.4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.4,
+      0.6,
       [
        "==",
        [
@@ -6189,14 +6440,25 @@
       ],
       1.7,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.7,
+      1,
       [
        "==",
        [
@@ -6221,12 +6483,23 @@
       ],
       2,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       1.9,
       [
@@ -6253,12 +6526,23 @@
       ],
       4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       3.8,
       [
@@ -6285,12 +6569,23 @@
       ],
       6,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       5.7,
       [
@@ -6317,12 +6612,23 @@
       ],
       14,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       13.5,
       [
@@ -6354,12 +6660,23 @@
       ],
       31,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       30,
       [
@@ -6391,12 +6708,23 @@
       ],
       62,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       60,
       [
@@ -6428,12 +6756,23 @@
       ],
       248,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       240,
       [
@@ -7708,6 +8047,15 @@
        ]
       ],
       "#8199bb",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary_street"
+      ],
+      "#d8e0e7",
       "#bfc7d2"
      ],
      9.5,
@@ -7831,14 +8179,25 @@
       ],
       1.0923076923076922,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.0923076923076922,
+      0,
       [
        "==",
        [
@@ -7863,14 +8222,25 @@
       ],
       1.4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.4,
+      0.6,
       [
        "==",
        [
@@ -7895,14 +8265,25 @@
       ],
       1.7,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.7,
+      1,
       [
        "==",
        [
@@ -7927,12 +8308,23 @@
       ],
       2,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       1.9,
       [
@@ -7959,12 +8351,23 @@
       ],
       4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       3.8,
       [
@@ -7991,12 +8394,23 @@
       ],
       6,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       5.7,
       [
@@ -8023,12 +8437,23 @@
       ],
       14,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       13.5,
       [
@@ -8060,12 +8485,23 @@
       ],
       31,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       30,
       [
@@ -8097,12 +8533,23 @@
       ],
       62,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       60,
       [
@@ -8134,12 +8581,23 @@
       ],
       248,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       240,
       [
@@ -8182,43 +8640,49 @@
      [
       "case",
       [
-       "in",
+       "==",
        [
         "get",
         "kind_detail"
        ],
-       [
-        "literal",
-        [
-         "trunk",
-         "primary"
-        ]
-       ]
+       "trunk"
       ],
-      1,
+      0.75,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary"
+      ],
+      0.4,
       0
      ],
      9,
      [
       "case",
       [
-       "in",
+       "==",
        [
         "get",
         "kind_detail"
        ],
-       [
-        "literal",
-        [
-         "trunk",
-         "primary"
-        ]
-       ]
+       "trunk"
       ],
-      1,
+      0.75,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary"
+      ],
+      0.4,
       0
      ],
-     9.5,
+     10,
      1
     ],
     "line-opacity": [
@@ -8353,6 +8817,15 @@
        ]
       ],
       "#9bb0cb",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary_street"
+      ],
+      "#d8e0e7",
       "#fefefe"
      ],
      9.5,
@@ -8476,14 +8949,25 @@
       ],
       1.0923076923076922,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.0923076923076922,
+      0,
       [
        "==",
        [
@@ -8508,14 +8992,25 @@
       ],
       1.4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.4,
+      0.6,
       [
        "==",
        [
@@ -8540,14 +9035,25 @@
       ],
       1.7,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.7,
+      1,
       [
        "==",
        [
@@ -8572,12 +9078,23 @@
       ],
       2,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       1.9,
       [
@@ -8604,12 +9121,23 @@
       ],
       4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       3.8,
       [
@@ -8636,12 +9164,23 @@
       ],
       6,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       5.7,
       [
@@ -8668,12 +9207,23 @@
       ],
       14,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       13.5,
       [
@@ -8705,12 +9255,23 @@
       ],
       31,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       30,
       [
@@ -8742,12 +9303,23 @@
       ],
       62,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       60,
       [
@@ -8779,12 +9351,23 @@
       ],
       248,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       240,
       [
@@ -8902,7 +9485,9 @@
      0,
      5,
      0.75,
-     7,
+     9,
+     0.75,
+     10,
      1
     ]
    },
@@ -12057,6 +12642,15 @@
        ]
       ],
       "#7088ad",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary_street"
+      ],
+      "#d8e0e7",
       "#a9b3c1"
      ],
      9.5,
@@ -12180,14 +12774,25 @@
       ],
       1.0923076923076922,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.0923076923076922,
+      0,
       [
        "==",
        [
@@ -12212,14 +12817,25 @@
       ],
       1.4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.4,
+      0.6,
       [
        "==",
        [
@@ -12244,14 +12860,25 @@
       ],
       1.7,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.7,
+      1,
       [
        "==",
        [
@@ -12276,12 +12903,23 @@
       ],
       2,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       1.9,
       [
@@ -12308,12 +12946,23 @@
       ],
       4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       3.8,
       [
@@ -12340,12 +12989,23 @@
       ],
       6,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       5.7,
       [
@@ -12372,12 +13032,23 @@
       ],
       14,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       13.5,
       [
@@ -12409,12 +13080,23 @@
       ],
       31,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       30,
       [
@@ -12446,12 +13128,23 @@
       ],
       62,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       60,
       [
@@ -12483,12 +13176,23 @@
       ],
       248,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       240,
       [
@@ -13383,6 +14087,15 @@
        ]
       ],
       "#9bb0cb",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary_street"
+      ],
+      "#d8e0e7",
       "#fefefe"
      ],
      9.5,
@@ -13506,14 +14219,25 @@
       ],
       1.0923076923076922,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.0923076923076922,
+      0,
       [
        "==",
        [
@@ -13538,14 +14262,25 @@
       ],
       1.4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.4,
+      0.6,
       [
        "==",
        [
@@ -13570,14 +14305,25 @@
       ],
       1.7,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
-      1.7,
+      1,
       [
        "==",
        [
@@ -13602,12 +14348,23 @@
       ],
       2,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       1.9,
       [
@@ -13634,12 +14391,23 @@
       ],
       4,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       3.8,
       [
@@ -13666,12 +14434,23 @@
       ],
       6,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       5.7,
       [
@@ -13698,12 +14477,23 @@
       ],
       14,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       13.5,
       [
@@ -13735,12 +14525,23 @@
       ],
       31,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       30,
       [
@@ -13772,12 +14573,23 @@
       ],
       62,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       60,
       [
@@ -13809,12 +14621,23 @@
       ],
       248,
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
        ],
-       "primary"
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
       ],
       240,
       [

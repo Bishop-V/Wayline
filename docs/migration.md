@@ -466,6 +466,15 @@ The `map-details` stage now adds the station entrances OpenStreetMap numbers or 
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new version of the stage runs by itself. If the settings have a `data.stages` list, it needs `"map-details"`.
 2. **Check:** plan a transit trip that ends at a station with numbered exits and open its details. Where the walking path doesn't go through one of them, nothing is added.
 
+## Main roads by route number
+
+The `main-roads` stage now keeps primary roads that have no route number apart, so a zoomed-out city shows its routes over paler streets.
+
+1. `sudo wayline data sync` (on NixOS, or start the sync service or timer you already use). Only the `main-roads` stage runs again for it.
+2. Zoom out over a city until its whole region is in view, and check that the numbered routes are blue and other big streets pale.
+
+With `data.main_roads.source` set to a finished `.pmtiles` file, the sync only copies that file. Build it again from its `.osm.pbf` with this release to get the paler streets. Until then every primary road is blue, but thinner than before.
+
 ## Wider streets close in
 
 The web app draws streets at close to their real width, and the `street-markings` stage places crosswalks, arrows and tagged sidewalks to match. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself.

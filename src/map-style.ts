@@ -168,7 +168,7 @@ const featureZoom: Record<string, number> = {
 };
 
 /**
- * Up to this zoom, primary roads draw as highways. Intercity routes are often tagged trunk on some stretches and
+ * Up to this zoom, primary roads draw in the highways' colours, only thinner. Intercity routes are often tagged trunk on some stretches and
  * primary on others, which otherwise breaks one highway into patches of two styles when zoomed out.
  */
 export const overviewHighwayZoom = 9;
@@ -201,6 +201,8 @@ const widthCurve = (stops: WidthStops, at: (width: number, zoom: number) => Expr
   ['interpolate', ['exponential', 1.6], ['zoom'], ...stops.flatMap(([zoom, width]) => [zoom, at(width, zoom)])] as ExpressionSpecification;
 const isTrunk: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'trunk'];
 const isPrimary: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'primary'];
+/** A primary road with no route number, which the main roads archive names apart: through a city, one big street of many. */
+const isPrimaryStreet: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'primary_street'];
 const isTertiary: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'tertiary'];
 const isTrunkOrPrimary: ExpressionSpecification = ['in', ['get', 'kind_detail'], ['literal', ['trunk', 'primary']]];
 /**
@@ -226,18 +228,19 @@ const majorWidth = ['interpolate', ['exponential', 1.6], ['zoom'], ...majorStops
   const width = widthAt(roadWidth.major, zoom);
   const highway = Math.max(width, widthAt(roadWidth.highway, zoom));
   return [zoom, asLink(zoom, ['case', isTrunk, highway,
-    isPrimary, zoom <= overviewHighwayZoom ? highway : Math.max(width, widthAt(roadWidth.primary, zoom)),
+    ['any', isPrimary, isPrimaryStreet], Math.max(width, widthAt(roadWidth.primary, zoom)),
     isTertiary, widthAt(roadWidth.tertiary, zoom), width])];
 })] as ExpressionSpecification;
 /**
  * Road edges at overview zooms. Motorways and trunk roads get the same edge from zoom 5, so a highway keeps one look
- * where its class changes; primary roads get a fine edge from zoom 7, where they first appear, so they show on the land.
+ * where its class changes; primary roads get half of it from zoom 7, where they first appear, so they show on the land
+ * without filling a city. Primary roads with no route number have none.
  * Other main roads keep the basemap's edge from zoom 9.
  */
 const overviewCasing = {
-  highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.75, 7, 1] as ExpressionSpecification,
+  highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.75, overviewHighwayZoom, 0.75, 10, 1] as ExpressionSpecification,
   major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.75, 0],
-    7, ['case', isTrunkOrPrimary, 1, 0], 9, ['case', isTrunkOrPrimary, 1, 0], 9.5, 1] as ExpressionSpecification,
+    7, ['case', isTrunk, 0.75, isPrimary, 0.4, 0], overviewHighwayZoom, ['case', isTrunk, 0.75, isPrimary, 0.4, 0], 10, 1] as ExpressionSpecification,
 };
 const highwayWidth = ['interpolate', ['exponential', 1.6], ['zoom'],
   ...roadWidth.highway.flatMap(([zoom, width]) => [zoom, asLink(zoom, width)])] as ExpressionSpecification;
@@ -410,7 +413,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       const casing = trunkColor.includes('casing');
       const flat: ExpressionSpecification = ['case', isNumberedRoute, route, casing ? base : palette.arterial];
       layer.paint = { ...layer.paint, 'line-color': ['interpolate', ['linear'], ['zoom'],
-        overviewHighwayZoom, ['case', isTrunkOrPrimary, route, base], overviewHighwayZoom + 0.5, flat,
+        overviewHighwayZoom, ['case', isTrunkOrPrimary, route, isPrimaryStreet, palette.arterial, base], overviewHighwayZoom + 0.5, flat,
         mainEdgeFade[0], flat, mainEdgeFade[1], ['case', isNumberedRoute, route, base]] };
     }
     if (layer.id === 'landuse_school' && layer.type === 'fill') {
