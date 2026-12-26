@@ -1,7 +1,7 @@
 import { decodeLine } from './motis';
 import type { Journey, RouteOptions } from './motis';
 import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
-import { browseCandidates, categories, cuisineTerms, kindLabel, normalize, osmFeature } from './places';
+import { browseCandidates, categories, cuisineTerms, kindLabel, normalize, osmFeature, unansweredBrowse } from './places';
 import type { BrowseQuery, Place, Point } from './places';
 import { poiIcon } from './poi-symbols';
 import {
@@ -111,7 +111,7 @@ export async function refineDetoursWithValhalla(
 
 /**
  * Finds matching places along a route (from `fromAlong` onwards) using Wayline's existing place
- * data and map-tile places, ranked nearest-detour first.
+ * data and map-tile places, ranked nearest-detour first. Fails when the place search itself did.
  */
 export async function searchAlongRoute(input: AlongRouteInput): Promise<RoutePlaceMatch<Place>[]> {
   const query = input.query.trim();
@@ -136,8 +136,10 @@ export async function searchAlongRoute(input: AlongRouteInput): Promise<RoutePla
 
   let candidates: Place[];
   if (browse) {
-    const indexed = await browseCandidates(browse, midpoint, { bounds }).catch(() => []);
+    const indexed = await browseCandidates(browse, midpoint, { bounds }).catch(() => unansweredBrowse);
     const fromMap = extraPlaces.filter((place) => matchesBrowseQuery(place, browse));
+    // Places already on the map can still help, but with none of those either, nothing is known about the route.
+    if (indexed === unansweredBrowse && !fromMap.length && !input.signal?.aborted) throw new Error('The place search did not answer.');
     candidates = deduplicatePlaces([...indexed, ...fromMap]);
   } else {
     candidates = deduplicatePlaces(await searchPlaces(query, midpoint, [...extraPlaces], 100, bounds).catch(() => []));

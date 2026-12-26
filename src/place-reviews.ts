@@ -118,10 +118,10 @@ export function createPlaceReviews({ openAccount, accountDialog }: ReviewsHost) 
     const url = reviewPlaceUrl(place);
     const account = reviewAccount;
     const [found, own] = await Promise.all([
-      url ? placeReviews(place).catch(() => []) : Promise.resolve([]),
+      url ? placeReviews(place).catch(() => undefined) : Promise.resolve([]),
       account ? ownReviewers(account.id).catch(() => new Map<string, AccountReviewKey>()) : Promise.resolve(new Map<string, AccountReviewKey>()),
     ]);
-    const reviews = withRecentChanges(place, found);
+    const reviews = withRecentChanges(place, found ?? []);
     // Reviewers who are accounts on this server show their picture, once they've been told it will. The server also
     // says which reviewers are this account by way of a linked Mangrove identity.
     const kids = [...new Set(reviews.flatMap((review) => (review.kid ? [review.kid] : [])))].slice(0, 50);
@@ -168,7 +168,7 @@ export function createPlaceReviews({ openAccount, accountDialog }: ReviewsHost) 
     }
     section.append(heading, formSlot);
     if (!reviews.length) {
-      section.append(element('p', 'muted', 'No reviews available.'));
+      section.append(element('p', 'muted', found ? 'No reviews available.' : 'Reviews could not be loaded.'));
       panel.append(section);
       return;
     }

@@ -2,7 +2,7 @@ import { asset } from './region';
 import { osmFeature, placeReference, serverPlaceId } from './places';
 import type { Place } from './places';
 import { serverHolds } from './server-area';
-import { serverPlaceReviews, thisSite } from './server-api';
+import { ServerProblem, serverPlaceReviews, thisSite } from './server-api';
 import type { PlaceReviews } from './server-api';
 
 export const reviewLicenses = {
@@ -108,19 +108,23 @@ export function reviewsFromServer(answer: PlaceReviews): Review[] {
 
 /**
  * A place's reviews: from this site's Wayline server, which asks Mangrove as the page opens,
- * and otherwise from the reviews prepared with the site's data.
+ * and otherwise from the reviews prepared with the site's data. Fails when the server couldn't say and neither can those.
  */
 export async function placeReviews(place: Place, options: { fetch?: typeof fetch } = {}) {
   const id = serverPlaceId(place);
+  let unanswered: unknown;
   if (id && await serverHolds(place.point, options.fetch)) {
     try {
       const answer = await serverPlaceReviews(thisSite(), id, { signal: AbortSignal.timeout(8000), fetch: options.fetch });
       return reviewsFromServer(answer);
-    } catch {
-      // Until every Wayline site runs the server's places module.
+    } catch (error) {
+      // A server without the places module, or without this place, leaves it to the prepared reviews.
+      if (!(error instanceof ServerProblem && ['not-found', 'module-disabled'].includes(error.slug))) unanswered = error;
     }
   }
-  return reviewsFor(await loadReviews(), place);
+  const prepared = reviewsFor(await loadReviews().catch(() => ({})), place);
+  if (unanswered && !prepared.length) throw unanswered;
+  return prepared;
 }
 
 /** How long this page shows its own review changes over the server's list, which takes up to 15 minutes to show them. */
