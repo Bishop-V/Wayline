@@ -83,3 +83,8 @@ test('the form points out a day open with no times, or opening and closing at on
 test('unknown hours stay unknown until someone adds them', async () => {
   assert.equal((await field('')).value(), '');
 });
+
+test('hours shared by holidays and a weekday stay as text, so the weekday never shows as closed', () => {
+  assert.equal(editor.parseHours('Mo-Sa 09:00-17:00; PH,Su 10:00-16:00'), undefined);
+  assert.deepEqual(editor.parseHours('Mo-Sa 09:00-17:00; PH,SH off')?.extras, ['PH,SH off']);
+});

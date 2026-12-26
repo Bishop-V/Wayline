@@ -48,6 +48,34 @@ export function parseWeeklyHours(value: string) {
   return week;
 }
 
+const holidayNames = { PH: 'Public holidays', SH: 'School holidays' } as const;
+type HolidayCode = keyof typeof holidayNames;
+
+/**
+ * Takes rules for public and school holidays, such as `PH off` or `PH,Su 10:00-16:00`, out of an opening_hours value.
+ * A rule that names holidays beside weekdays counts for both. Returns nothing when a holiday rule can't be read.
+ */
+export function splitHolidayHours(value: string) {
+  const weekly: string[] = [];
+  const holidays = new Map<HolidayCode, Period[]>();
+  for (const rule of value.trim().split(/\s*;\s*/).filter(Boolean)) {
+    const match = /^([A-Z][A-Za-z]*(?:[,-][A-Z][A-Za-z]*)*)\s+(\S.*)$/.exec(rule);
+    const days = match?.[1].split(',') ?? [];
+    const named = days.filter((day): day is HolidayCode => day in holidayNames);
+    if (!named.length) {
+      if (/\b[PS]H\b/.test(rule)) return;
+      weekly.push(rule);
+      continue;
+    }
+    const periods = parseWeeklyHours('Mo ' + match![2])?.[1];
+    if (!periods) return;
+    for (const day of named) holidays.set(day, periods);
+    const others = days.filter((day) => !(day in holidayNames));
+    if (others.length) weekly.push(others.join(',') + ' ' + match![2]);
+  }
+  return { weekly: weekly.join('; '), holidays };
+}
+
 function mergePeriods(periods: Period[]) {
   const merged: Period[] = [];
   for (const period of periods.sort((a, b) => a.start - b.start)) {
@@ -64,6 +92,38 @@ export function formatTime(minutes: number, clock24h: boolean) {
   if (clock24h) return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   const clock = minute ? `${hour % 12 || 12}:${String(minute).padStart(2, '0')}` : String(hour % 12 || 12);
   return clock + (hour < 12 ? ' a.m.' : ' p.m.');
+}
+
+function periodsText(periods: Period[], clock24h: boolean) {
+  return mergePeriods([...periods]).map(({ start, end }) => start === 0 && end === dayMinutes
+    ? 'Open 24 hours' : `${formatTime(start, clock24h)}–${formatTime(end, clock24h)}`).join(', ') || 'Closed';
+}
+
+/** A week's hours a day to a line, starting from today, as on Google Maps. */
+function weekSchedule(week: Period[][], today: number, clock24h: boolean) {
+  return weekdays.map((_, offset) => {
+    const day = (today + offset) % 7;
+    return { day: weekdays[day], current: offset === 0, hours: periodsText(week[day], clock24h) };
+  });
+}
+
+/**
+ * The weekly schedule of a place that also has holiday hours, with a line for each kind of holiday at the end.
+ * Whether it's open now isn't said, because today may be a holiday. Nothing when there are no holiday hours, when
+ * the hours can't be read, or when the place's time zone, and so its day, isn't known.
+ */
+export function holidaySchedule(value: string, now = new Date(), clock24h = false, timeZone?: string | null) {
+  if (timeZone === null) return;
+  const current = currentHours(value, now, timeZone);
+  if (!current || current.closure) return;
+  const split = splitHolidayHours(current.weekly);
+  if (!split?.weekly || !split.holidays.size) return;
+  const week = parseWeeklyHours(split.weekly === '24/7' ? '00:00-24:00' : split.weekly);
+  if (!week) return;
+  return [
+    ...weekSchedule(week, localWeekTime(now, timeZone).today, clock24h),
+    ...[...split.holidays].map(([code, periods]) => ({ day: holidayNames[code] as string, current: false, hours: periodsText(periods, clock24h) })),
+  ];
 }
 
 function localWeekTime(now: Date, timeZone?: string) {
@@ -198,16 +258,7 @@ export function placeHours(value: string, now = new Date(), clock24h = false, ti
     transition = `${open ? 'Closes' : 'Opens'} ${formatTime(change, clock24h)}${day}`;
   }
 
-  // The week starts from today, as on Google Maps.
-  const schedule = weekdays.map((_, offset) => {
-    const day = (today + offset) % 7;
-    return {
-      day: weekdays[day],
-      current: offset === 0,
-      hours: mergePeriods([...week[day]]).map(({ start, end }) => start === 0 && end === dayMinutes
-        ? 'Open 24 hours' : `${formatTime(start, clock24h)}–${formatTime(end, clock24h)}`).join(', ') || 'Closed',
-    };
-  });
+  const schedule = weekSchedule(week, today, clock24h);
   if (temporarilyClosed) return { open: false, temporarilyClosed, transition: '', schedule };
   return { open, temporarilyClosed, transition, schedule };
 }

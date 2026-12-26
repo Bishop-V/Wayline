@@ -25,6 +25,8 @@ export function parseHours(value: string): WeekHours | undefined {
   const rules = text.split(/\s*;\s*/).filter(Boolean);
   // Public and school holiday rules are kept as they are, after the weekly hours.
   const extras = rules.filter((rule) => /^(PH|SH)\b/.test(rule));
+  // A rule for holidays and weekdays at once, such as `PH,Su 10:00-16:00`, would leave the weekday out of the picker.
+  if (extras.some((rule) => /^(PH|SH)(,(PH|SH))*[,-](?!(PH|SH)\b)/.test(rule))) return;
   const weekly = rules.filter((rule) => !extras.includes(rule));
   if (!weekly.length) return { days: closed(), extras };
   const week = parseWeeklyHours(weekly.join('; '));

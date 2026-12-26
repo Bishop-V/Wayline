@@ -1,7 +1,7 @@
 // The rows of facts on a place page: address and coordinates to copy, opening hours that open to the week's schedule,
 // the website and phone numbers. Hours show in the place's own time zone and follow the 12- or 24-hour setting.
 import { renderHoursStatus } from './browse-hours';
-import { placeHours, serverHoursStatus } from './place-hours';
+import { holidaySchedule, placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import type { Place, Point } from './places';
 import { resolveTimeZoneAt, timeZoneAt } from './region-time';
@@ -128,6 +128,16 @@ export function createPlaceRows(host: PlaceRowsHost) {
     }
   }
 
+  function scheduleTable(days: { day: string; current: boolean; hours: string }[]) {
+    const schedule = element('dl', 'detail-schedule');
+    for (const day of days) {
+      const row = element('div', day.current ? 'current-day' : '');
+      row.append(element('dt', '', day.day), element('dd', '', day.hours));
+      schedule.append(row);
+    }
+    return schedule;
+  }
+
   function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
     const summary = element('summary');
     const current = placeHours(value, new Date(), host.use24h(), zoneFromData(hours.dataset.hoursZone));
@@ -138,15 +148,7 @@ export function createPlaceRows(host: PlaceRowsHost) {
       summary.append(label);
       hours.append(summary);
       // A place closed for now with no hours to come shows only that it's closed.
-      if (current.schedule.length) {
-        const schedule = element('dl', 'detail-schedule');
-        for (const day of current.schedule) {
-          const row = element('div', day.current ? 'current-day' : '');
-          row.append(element('dt', '', day.day), element('dd', '', day.hours));
-          schedule.append(row);
-        }
-        hours.append(schedule);
-      }
+      if (current.schedule.length) hours.append(scheduleTable(current.schedule));
     } else {
       // Hours too complex to read here, such as ones for public holidays, still say whether the
       // place is open when the server has worked it out.
@@ -156,8 +158,9 @@ export function createPlaceRows(host: PlaceRowsHost) {
       if (status) renderHoursStatus(label, status);
       else label.textContent = 'Opening hours';
       summary.append(label);
-      const schedule = value.includes('"') ? value : value.replace(/;\s*/g, '\n');
-      hours.append(summary, element('p', '', schedule));
+      const withHolidays = holidaySchedule(value, new Date(), host.use24h(), zoneFromData(hours.dataset.hoursZone));
+      const text = value.includes('"') ? value : value.replace(/;\s*/g, '\n');
+      hours.append(summary, withHolidays ? scheduleTable(withHolidays) : element('p', '', text));
     }
     const suggest = hoursSuggestions.get(hours);
     if (!current || current.schedule.length || suggest) summary.append(icon('chevron-down'));
