@@ -80,10 +80,8 @@ async function fromServer(q: string, center: Point, limit: number) {
     }
     return places;
   } catch (error) {
-    if (error instanceof ServerProblem && error.slug === 'rate-limited') {
-      pausedUntil = Date.now() + 10_000;
-      return [];
-    }
+    // Too many at once isn't an answer either, so the same search is asked again once the pause is over.
+    if (error instanceof ServerProblem && error.slug === 'rate-limited') pausedUntil = Date.now() + 10_000;
     return;
   }
 }
@@ -95,7 +93,7 @@ const cache = new Map<string, Promise<Place[]>>();
 let pausedUntil = 0;
 
 /**
- * Places anywhere whose name matches the text, preferring those near the map's centre. Fails quietly to no places.
+ * Places anywhere whose name matches the text, preferring those near the map's centre. Fails quietly to `unanswered`.
  * Answers are cached for the page's life, and the server spaces requests to the shared geocoder.
  */
 export function worldSearch(text: string, center: Point, limit = 8): Promise<Place[]> {
