@@ -278,23 +278,20 @@ export function rankPlacesAlongRoute<T extends RoutePlaceLike>(
   return matches.slice(0, options.limit ?? 20);
 }
 
-export function formatRouteDistance(metres: number) {
-  if (metres >= 1000) return (metres / 1000).toFixed(metres >= 10_000 ? 0 : 1) + ' km';
-  return Math.max(50, Math.round(metres / 50) * 50) + ' m';
-}
-
-export function formatDetourLabel(match: Pick<RoutePlaceMatch, 'offRouteMetres' | 'detourMetres' | 'detourSeconds'>) {
+export function formatDetourLabel(match: Pick<RoutePlaceMatch, 'offRouteMetres' | 'detourMetres' | 'detourSeconds'>,
+  /** Writes a distance in the units the person chose. */
+  length: (metres: number) => string) {
   if (match.detourSeconds != null) {
     const minutes = Math.round(match.detourSeconds / 60);
     const time = minutes <= 0 ? '+<1 min' : '+' + minutes + ' min';
-    const distance = match.detourMetres < 50 ? '' : ' · +' + formatRouteDistance(match.detourMetres);
+    const distance = match.detourMetres < 50 ? '' : ' · +' + length(match.detourMetres);
     return time + distance;
   }
   if (match.offRouteMetres < 50) return 'On route';
-  return '+' + formatRouteDistance(match.detourMetres) + ' detour';
+  return '+' + length(match.detourMetres) + ' detour';
 }
 
-export function formatAheadLabel(aheadMetres: number) {
+export function formatAheadLabel(aheadMetres: number, length: (metres: number) => string) {
   if (aheadMetres < 100) return 'Right ahead';
-  return formatRouteDistance(aheadMetres) + ' ahead';
+  return length(aheadMetres) + ' ahead';
 }

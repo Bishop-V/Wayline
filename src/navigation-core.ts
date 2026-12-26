@@ -344,9 +344,3 @@ export function* simulate(trip: NavTrip, metresPerTick: number): Generator<{ poi
     travelled += metresPerTick;
   }
 }
-
-export function formatSpokenDistance(metres: number) {
-  if (metres >= 1000) return (Math.round(metres / 100) / 10).toFixed(1).replace(/\.0$/, '') + ' km';
-  if (metres >= 100) return Math.round(metres / 50) * 50 + ' m';
-  return Math.max(5, Math.round(metres / 10) * 10) + ' m';
-}

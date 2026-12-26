@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { formatRoundedDistance } from '../src/distance-units.ts';
 import {
   buildRouteLine, distanceMetres, formatAheadLabel, formatDetourLabel, rankPlacesAlongRoute,
   routeSearchChips, routeSearchChipsForMode,
@@ -96,10 +97,12 @@ test('route search chips use Wayline words and Lucide icon names', () => {
 });
 
 test('detour and ahead labels format geometric and Valhalla-refined detours cleanly', () => {
-  assert.equal(formatDetourLabel({ offRouteMetres: 20, detourMetres: 40 }), 'On route');
-  assert.equal(formatDetourLabel({ offRouteMetres: 450, detourMetres: 900 }), '+900 m detour');
-  assert.equal(formatDetourLabel({ offRouteMetres: 450, detourMetres: 1200, detourSeconds: 180 }), '+3 min · +1.2 km');
-  assert.equal(formatDetourLabel({ offRouteMetres: 20, detourMetres: 30, detourSeconds: 20 }), '+<1 min');
-  assert.equal(formatAheadLabel(40), 'Right ahead');
-  assert.equal(formatAheadLabel(4_200), '4.2 km ahead');
+  const metric = (metres: number) => formatRoundedDistance(metres, 'kilometers');
+  assert.equal(formatDetourLabel({ offRouteMetres: 20, detourMetres: 40 }, metric), 'On route');
+  assert.equal(formatDetourLabel({ offRouteMetres: 450, detourMetres: 900 }, metric), '+900 m detour');
+  assert.equal(formatDetourLabel({ offRouteMetres: 450, detourMetres: 1200, detourSeconds: 180 }, metric), '+3 min · +1.2 km');
+  assert.equal(formatDetourLabel({ offRouteMetres: 20, detourMetres: 30, detourSeconds: 20 }, metric), '+<1 min');
+  assert.equal(formatAheadLabel(40, metric), 'Right ahead');
+  assert.equal(formatAheadLabel(4_200, metric), '4.2 km ahead');
+  assert.equal(formatAheadLabel(4_200, (metres) => formatRoundedDistance(metres, 'miles')), '2.6 mi ahead');
 });
