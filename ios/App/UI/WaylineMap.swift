@@ -4,6 +4,8 @@ import UIKit
 import WaylineCore
 
 private let routeSource = "wayline-route"
+private let arrivalAreaSource = "wayline-arrival-areas"
+private let arrivalPointSource = "wayline-arrival-points"
 private let resultsSource = "wayline-results"
 private let resultsLayer = "wayline-results"
 private let savedSource = "wayline-saved"
@@ -119,6 +121,7 @@ struct WaylineMap: UIViewRepresentable {
     /// A point to show up close, such as a step picked in the step list.
     var focus: LonLat? = nil
     var onRouteTap: (Int) -> Void = { _ in }
+    var onGuidanceMapPan: () -> Void = {}
     let catalog: LayerCatalog
     let layers: MapLayerState
     let air: AirMap
@@ -180,10 +183,11 @@ struct WaylineMap: UIViewRepresentable {
         private var drawnResults: (places: [Place], selectedId: String?)?
         private var drawnSaved: (pins: [SavedPin], selectedId: String?)?
         private var drawnGuidanceTrip: NavTrip?
+        private var drawnArrival: ArrivalGuidance?
         private var drawnLayers: MapLayerState?
         private var drawnAir: AirMap?
         private var namePaint: [String: NamePaint] = [:]
-        private var lastGuidanceCamera: (snapped: LonLat, bearing: Double, overview: Bool, trip: NavTrip, insets: MapInsets)?
+        private var lastGuidanceCamera: (snapped: LonLat, bearing: Double, overview: Bool, recenterNeeded: Bool, trip: NavTrip, insets: MapInsets)?
 
         init(region: Region) {
             self.region = region
@@ -219,6 +223,7 @@ struct WaylineMap: UIViewRepresentable {
             updateSaved(style)
             updateResults(style)
             updateRoutes(style)
+            updateArrival(style)
             frame(view)
         }
 
@@ -233,6 +238,7 @@ struct WaylineMap: UIViewRepresentable {
                 drawnResults = nil
                 drawnSaved = nil
                 drawnGuidanceTrip = nil
+                drawnArrival = nil
                 drawnLayers = nil
                 drawnAir = nil
                 namePaint = [:]
@@ -249,7 +255,10 @@ struct WaylineMap: UIViewRepresentable {
         nonisolated func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
             let gestures: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]
             guard !reason.intersection(gestures).isEmpty else { return }
-            MainActor.assumeIsolated { userMoved = true }
+            MainActor.assumeIsolated {
+                userMoved = true
+                if map?.guidance != nil { map?.onGuidanceMapPan() }
+            }
         }
 
         nonisolated func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
@@ -448,6 +457,49 @@ struct WaylineMap: UIViewRepresentable {
             source.shape = routeFeatures(map.journeys, selected: map.selectedJourney)
         }
 
+        private func updateArrival(_ style: MLNStyle) {
+            guard let map,
+                  let areaSource = style.source(withIdentifier: arrivalAreaSource) as? MLNShapeSource,
+                  let pointSource = style.source(withIdentifier: arrivalPointSource) as? MLNShapeSource
+            else { return }
+            let arrival = map.guidance?.arrival
+            if arrival == drawnArrival { return }
+            drawnArrival = arrival
+            guard let arrival else {
+                areaSource.shape = MLNShapeCollectionFeature(shapes: [])
+                pointSource.shape = MLNShapeCollectionFeature(shapes: [])
+                return
+            }
+            var areas: [MLNShape & MLNFeature] = []
+            var points: [MLNShape & MLNFeature] = []
+            if let building = arrival.building, building.count >= 4 {
+                var coords = building.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+                let poly = MLNPolygonFeature(coordinates: &coords, count: UInt(coords.count))
+                poly.attributes = ["kind": "building"]
+                areas.append(poly)
+            }
+            for entrance in arrival.entrances {
+                let pt = MLNPointFeature()
+                pt.coordinate = CLLocationCoordinate2D(latitude: entrance.point.lat, longitude: entrance.point.lon)
+                pt.attributes = ["kind": entrance.kind == .main ? "entrance-main" : "entrance-secondary"]
+                points.append(pt)
+            }
+            for lot in arrival.parking {
+                if let ring = lot.polygon, ring.count >= 4 {
+                    var coords = ring.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+                    let poly = MLNPolygonFeature(coordinates: &coords, count: UInt(coords.count))
+                    poly.attributes = ["kind": "parking"]
+                    areas.append(poly)
+                }
+                let pt = MLNPointFeature()
+                pt.coordinate = CLLocationCoordinate2D(latitude: lot.point.lat, longitude: lot.point.lon)
+                pt.attributes = ["kind": "parking"]
+                points.append(pt)
+            }
+            areaSource.shape = MLNShapeCollectionFeature(shapes: areas)
+            pointSource.shape = MLNShapeCollectionFeature(shapes: points)
+        }
+
         private func frame(_ view: MLNMapView) {
             guard let map else { return }
             if let focus = map.focus {
@@ -459,16 +511,21 @@ struct WaylineMap: UIViewRepresentable {
             }
             shownFocus = nil
             if let active = map.guidance {
+                if active.recenterNeeded {
+                    lastGuidanceCamera = nil
+                    return
+                }
                 let targetPoint = map.myLocation ?? active.progress.snapped
                 if let last = lastGuidanceCamera,
                    last.snapped == targetPoint,
                    last.bearing == active.progress.bearing,
                    last.overview == active.overview,
+                   last.recenterNeeded == active.recenterNeeded,
                    last.trip == active.trip,
                    last.insets == map.insets {
                     return
                 }
-                lastGuidanceCamera = (targetPoint, active.progress.bearing, active.overview, active.trip, map.insets)
+                lastGuidanceCamera = (targetPoint, active.progress.bearing, active.overview, active.recenterNeeded, active.trip, map.insets)
                 if active.overview, let bounds = active.trip.bounds {
                     view.setVisibleCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets, animated: true, completionHandler: nil)
                 } else {
@@ -679,10 +736,14 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
     style.setImage(parkingHatchImageFor(dark: dark), forName: parkingHatchImage)
     style.setImage(restroomImageFor(dark: dark), forName: restroomImage)
     let routes = MLNShapeSource(identifier: routeSource, shape: nil, options: nil)
+    let arrivalAreas = MLNShapeSource(identifier: arrivalAreaSource, shape: nil, options: nil)
+    let arrivalPoints = MLNShapeSource(identifier: arrivalPointSource, shape: nil, options: nil)
     let results = MLNShapeSource(identifier: resultsSource, shape: nil, options: nil)
     let saved = MLNShapeSource(identifier: savedSource, shape: nil, options: nil)
     let pins = MLNShapeSource(identifier: pinSource, shape: nil, options: nil)
     style.addSource(routes)
+    style.addSource(arrivalAreas)
+    style.addSource(arrivalPoints)
     style.addSource(saved)
     style.addSource(results)
     style.addSource(pins)
@@ -706,9 +767,54 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
     route.lineColor = NSExpression(format: "CAST(color, 'UIColor')")
     route.lineWidth = NSExpression(forConstantValue: 5)
 
-    // Routes draw under the labels, so street names stay readable.
+    let buildingFill = MLNFillStyleLayer(identifier: "wayline-arrival-building-fill", source: arrivalAreas)
+    buildingFill.predicate = NSPredicate(format: "kind == %@", "building")
+    buildingFill.fillColor = NSExpression(forConstantValue: UIColor(hex: 0x0F766E))
+    buildingFill.fillOpacity = NSExpression(forConstantValue: 0.22)
+
+    let buildingLine = MLNLineStyleLayer(identifier: "wayline-arrival-building-line", source: arrivalAreas)
+    buildingLine.predicate = NSPredicate(format: "kind == %@", "building")
+    buildingLine.lineColor = NSExpression(forConstantValue: UIColor(hex: 0x0F766E))
+    buildingLine.lineWidth = NSExpression(forConstantValue: 2.5)
+
+    let parkingFill = MLNFillStyleLayer(identifier: "wayline-arrival-parking-fill", source: arrivalAreas)
+    parkingFill.predicate = NSPredicate(format: "kind == %@", "parking")
+    parkingFill.fillColor = NSExpression(forConstantValue: UIColor(hex: 0x2563EB))
+    parkingFill.fillOpacity = NSExpression(forConstantValue: 0.18)
+
+    let parkingLine = MLNLineStyleLayer(identifier: "wayline-arrival-parking-line", source: arrivalAreas)
+    parkingLine.predicate = NSPredicate(format: "kind == %@", "parking")
+    parkingLine.lineColor = NSExpression(forConstantValue: UIColor(hex: 0x2563EB))
+    parkingLine.lineWidth = NSExpression(forConstantValue: 2)
+
+    let parkingPoint = MLNCircleStyleLayer(identifier: "wayline-arrival-parking-point", source: arrivalPoints)
+    parkingPoint.predicate = NSPredicate(format: "kind == %@", "parking")
+    parkingPoint.circleRadius = NSExpression(forConstantValue: 6)
+    parkingPoint.circleColor = NSExpression(forConstantValue: UIColor(hex: 0x2563EB))
+    parkingPoint.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
+    parkingPoint.circleStrokeWidth = NSExpression(forConstantValue: 2)
+
+    let secondaryEntrance = MLNCircleStyleLayer(identifier: "wayline-arrival-entrance-secondary", source: arrivalPoints)
+    secondaryEntrance.predicate = NSPredicate(format: "kind == %@", "entrance-secondary")
+    secondaryEntrance.circleRadius = NSExpression(forConstantValue: 5.5)
+    secondaryEntrance.circleColor = NSExpression(forConstantValue: UIColor(hex: 0x0F766E))
+    secondaryEntrance.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
+    secondaryEntrance.circleStrokeWidth = NSExpression(forConstantValue: 2)
+
+    let mainEntrance = MLNCircleStyleLayer(identifier: "wayline-arrival-entrance-main", source: arrivalPoints)
+    mainEntrance.predicate = NSPredicate(format: "kind == %@", "entrance-main")
+    mainEntrance.circleRadius = NSExpression(forConstantValue: 8)
+    mainEntrance.circleColor = NSExpression(forConstantValue: UIColor(hex: 0x0D9488))
+    mainEntrance.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
+    mainEntrance.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
+
+    // Routes and arrival highlights draw under map labels so street names never overlap.
     let below = firstLabelLayer(style)
-    for layer in [other, casing, route] {
+    let belowLayers: [MLNStyleLayer] = [
+        buildingFill, buildingLine, parkingFill, parkingLine, parkingPoint, secondaryEntrance, mainEntrance,
+        other, casing, route,
+    ]
+    for layer in belowLayers {
         if let below { style.insertLayer(layer, below: below) } else { style.addLayer(layer) }
     }
     // Saved places show in their list's colour from the zoom where other place pins start, as on the web map, and

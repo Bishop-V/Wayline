@@ -424,6 +424,37 @@ public protocol NavigationEngine: AnyObject {
 }
 
 /// Snapshot of an active turn-by-turn guidance session for the UI.
+/// One upcoming turn row for the tappable maneuver step list during active guidance.
+public struct GuidanceStepItem: Equatable, Sendable, Identifiable {
+    public var stepIndex: Int
+    public var type: String
+    public var modifier: String?
+    public var text: String
+    public var distance: Double
+    public var point: LonLat
+    public var isCurrent: Bool
+
+    public var id: Int { stepIndex }
+
+    public init(
+        stepIndex: Int,
+        type: String,
+        modifier: String? = nil,
+        text: String,
+        distance: Double,
+        point: LonLat,
+        isCurrent: Bool
+    ) {
+        self.stepIndex = stepIndex
+        self.type = type
+        self.modifier = modifier
+        self.text = text
+        self.distance = distance
+        self.point = point
+        self.isCurrent = isCurrent
+    }
+}
+
 public struct GuidanceState: Equatable, Sendable {
     public var mode: TravelMode
     public var destination: Place
@@ -438,6 +469,12 @@ public struct GuidanceState: Equatable, Sendable {
     public var drive: DriveStatus?
     /// Legs of this route already driven, so a new route only goes to the stops still ahead.
     public var legsDone = 0
+    /// Minimal high-contrast monochrome mode to save battery on OLED screens.
+    public var powerSaving = false
+    /// True after the person pans the map during guidance until they tap Recenter.
+    public var recenterNeeded = false
+    /// Destination building outline, mapped entrances, and nearby public parking (when driving).
+    public var arrival: ArrivalGuidance?
 
     public var arrived: Bool { progress.arrived }
 
@@ -451,7 +488,10 @@ public struct GuidanceState: Equatable, Sendable {
         rerouting: Bool = false,
         offRouteStrikes: Int = 0,
         lastAnnouncement: String? = nil,
-        drive: DriveStatus? = nil
+        drive: DriveStatus? = nil,
+        powerSaving: Bool = false,
+        recenterNeeded: Bool = false,
+        arrival: ArrivalGuidance? = nil
     ) {
         self.mode = mode
         self.destination = destination
@@ -463,6 +503,9 @@ public struct GuidanceState: Equatable, Sendable {
         self.offRouteStrikes = offRouteStrikes
         self.lastAnnouncement = lastAnnouncement
         self.drive = drive
+        self.powerSaving = powerSaving
+        self.recenterNeeded = recenterNeeded
+        self.arrival = arrival
     }
 
     public func etaText(now: Date = Date(), zone: TimeZone) -> String {
@@ -688,6 +731,31 @@ public enum NavigationCore {
         )
     }
 
+    /// Upcoming turn rows from the current step through arrival for the tappable maneuver banner list.
+    public static func upcomingSteps(trip: NavTrip, currentStepIndex: Int) -> [GuidanceStepItem] {
+        guard !trip.steps.isEmpty else { return [] }
+        let start = max(0, min(currentStepIndex, trip.steps.count - 1))
+        return (start..<trip.steps.count).map { index in
+            let navStep = trip.steps[index]
+            let maneuver = navStep.step.maneuver
+            let rawInstruction = maneuver.instruction?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawBanner = navStep.step.bannerInstructions.first?.primary.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = (rawInstruction?.isEmpty == false ? rawInstruction : nil)
+                ?? (rawBanner?.isEmpty == false ? rawBanner : nil)
+                ?? instructionFor(trip: trip, stepIndex: index, distanceToManeuver: navStep.length).text
+            let point = maneuver.location.count >= 2 ? maneuver.lonLat : (navStep.points.first ?? LonLat(0, 0))
+            return GuidanceStepItem(
+                stepIndex: index,
+                type: maneuver.type,
+                modifier: maneuver.modifier,
+                text: text,
+                distance: navStep.length,
+                point: point,
+                isCurrent: index == start
+            )
+        }
+    }
+
     /// Off route after three fixes in a row beyond `threshold`, allowing for the fix's `accuracy`.
     public static func offRouteCheck(previous: Int, offRouteMetres: Double, accuracy: Double, threshold: Double) -> OffRouteCheck {
         let limit = threshold + min(accuracy, 60)
@@ -881,6 +949,9 @@ public final class GuidanceSession {
         if let announcement = update.spokenAnnouncement {
             current.lastAnnouncement = announcement
         }
+        if update.progress.arrived {
+            current.powerSaving = false
+        }
         if current.mode == .car, !update.progress.arrived {
             current.drive = DriveGuidance.status(
                 trip: current.trip, progress: update.progress, metresPerSecond: fix.speed, onRoute: update.onRoute
@@ -904,6 +975,8 @@ public final class GuidanceSession {
         current.rerouting = false
         current.offRouteStrikes = 0
         current.legsDone = 0
+        current.recenterNeeded = false
+        current.arrival = nil
         state = current
         return current
     }
@@ -929,6 +1002,47 @@ public final class GuidanceSession {
     public func toggleOverview() -> GuidanceState? {
         guard var current = state else { return nil }
         current.overview.toggle()
+        current.recenterNeeded = false
+        state = current
+        return current
+    }
+
+    @discardableResult
+    public func togglePowerSaving() -> GuidanceState? {
+        guard let current = state else { return nil }
+        return setPowerSaving(!current.powerSaving)
+    }
+
+    @discardableResult
+    public func setPowerSaving(_ enabled: Bool) -> GuidanceState? {
+        guard var current = state else { return nil }
+        current.powerSaving = enabled && !current.arrived
+        state = current
+        return current
+    }
+
+    @discardableResult
+    public func onUserPanMap() -> GuidanceState? {
+        guard var current = state else { return nil }
+        if current.recenterNeeded { return current }
+        current.recenterNeeded = true
+        state = current
+        return current
+    }
+
+    @discardableResult
+    public func recenter() -> GuidanceState? {
+        guard var current = state else { return nil }
+        current.recenterNeeded = false
+        current.overview = false
+        state = current
+        return current
+    }
+
+    @discardableResult
+    public func setArrival(_ arrival: ArrivalGuidance?) -> GuidanceState? {
+        guard var current = state else { return nil }
+        current.arrival = arrival
         state = current
         return current
     }

@@ -141,6 +141,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var guidanceLoading by mutableStateOf(false)
         private set
+    var guidanceStepsOpen by mutableStateOf(false)
+        private set
+    var guidanceFocus by mutableStateOf<LonLat?>(null)
+        private set
+    private var arrivalKey: String? = null
+    private var arrivalJob: Job? = null
 
     /** Says a direction aloud. Called directly, since the screen's own updates stop while the phone is locked. */
     var onSpeak: ((String) -> Unit)? = null
@@ -787,6 +793,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun handleBack(): Boolean {
         if (pickingNewPlacePin) {
             cancelAddMissingPlace()
+            return true
+        }
+        if (guidanceStepsOpen) {
+            closeGuidanceSteps()
+            return true
+        }
+        if (guidance?.powerSaving == true) {
+            setGuidancePowerSaving(false)
             return true
         }
         val result = homeState.back()
@@ -1523,7 +1537,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     ).first()
                 guidanceStops = current.stops.map { it.point }
                 guidanceOptions = current.options
-                guidance = guidanceSession.start(selectedRoute, current.destination, current.mode)
+                guidanceFocus = null
+                guidanceStepsOpen = false
+                arrivalKey = null
+                arrivalJob?.cancel()
+                val started = guidanceSession.start(selectedRoute, current.destination, current.mode)
+                guidance = started
+                maybeUpdateArrival(started)
                 syncHomeOverlays()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1537,6 +1557,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopGuidance() {
         guidanceJob?.cancel()
+        arrivalJob?.cancel()
+        arrivalKey = null
+        guidanceStepsOpen = false
+        guidanceFocus = null
         guidanceLoading = false
         guidanceSession.stop()
         guidance = null
@@ -1551,7 +1575,103 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleGuidanceOverview() {
+        guidanceFocus = null
         guidance = guidanceSession.toggleOverview()
+    }
+
+    fun toggleGuidancePowerSaving() {
+        guidance = guidanceSession.togglePowerSaving()
+    }
+
+    fun setGuidancePowerSaving(enabled: Boolean) {
+        guidance = guidanceSession.setPowerSaving(enabled)
+    }
+
+    fun openGuidanceSteps() {
+        if (guidance != null) guidanceStepsOpen = true
+    }
+
+    fun closeGuidanceSteps() {
+        guidanceStepsOpen = false
+    }
+
+    fun previewGuidanceStep(point: LonLat) {
+        guidanceStepsOpen = false
+        guidanceFocus = point
+        guidance = guidanceSession.onUserPanMap()
+    }
+
+    fun onGuidanceMapPan() {
+        if (guidance == null) return
+        guidanceFocus = null
+        guidance = guidanceSession.onUserPanMap()
+    }
+
+    fun recenterGuidance() {
+        guidanceFocus = null
+        guidance = guidanceSession.recenter()
+    }
+
+    fun walkFromHere() {
+        val current = guidance ?: return
+        if (!offlineManager.isOnline()) {
+            message = "Directions need an internet connection."
+            return
+        }
+        val origin = currentLocation() ?: current.progress.snapped
+        val target = io.github.bishop_v.wayline.core.ArrivalGuidanceRules.bestWalkTarget(current.arrival, current.destination.point)
+        val destination = current.destination.copy(point = target)
+        val sound = current.sound
+        guidanceJob?.cancel()
+        arrivalJob?.cancel()
+        arrivalKey = null
+        guidanceStepsOpen = false
+        guidanceFocus = null
+        guidanceLoading = true
+        guidanceJob = viewModelScope.launch {
+            try {
+                val routes = api.navigationRoutes(listOf(origin, target), TravelMode.WALK)
+                guidanceStops = emptyList()
+                guidanceOptions = TripOptions()
+                val next = guidanceSession.start(routes.first(), destination, TravelMode.WALK, sound = sound)
+                guidance = next
+                maybeUpdateArrival(next)
+                syncHomeOverlays()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                message = error.message
+            } finally {
+                guidanceLoading = false
+            }
+        }
+    }
+
+    private fun maybeUpdateArrival(state: GuidanceState) {
+        val near = io.github.bishop_v.wayline.core.ArrivalGuidanceRules.nearArrival(
+            state.progress.remainingDistance,
+            showing = state.arrival != null,
+        )
+        if (!near) {
+            if (state.arrival != null || arrivalKey != null) {
+                arrivalJob?.cancel()
+                arrivalKey = null
+                guidance = guidanceSession.setArrival(null)
+            }
+            return
+        }
+        val key = "${state.mode}:${state.destination.point.lat},${state.destination.point.lon}"
+        if (arrivalKey == key) return
+        arrivalKey = key
+        arrivalJob?.cancel()
+        val destination = state.destination.point
+        val includeParking = state.mode == TravelMode.CAR
+        arrivalJob = viewModelScope.launch {
+            val loaded = osmApi.fetchArrivalGuidance(destination, includeParking)
+            if (arrivalKey == key && loaded != null) {
+                guidance = guidanceSession.setArrival(loaded)
+            }
+        }
     }
 
     fun onGuidanceLocation(fix: LocationFix) {
@@ -1559,6 +1679,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val wasRerouting = current.rerouting
         val result = guidanceSession.onLocation(fix) ?: return
         guidance = result.first
+        if (result.first.arrived) guidanceStepsOpen = false
+        maybeUpdateArrival(result.first)
         result.second?.let { speak(it) }
         if (result.first.offRouteStrikes == 0) rerouteAnnounced = false
         if (result.first.rerouting && !wasRerouting) {
@@ -1583,7 +1705,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     options = guidanceOptions,
                 )
                 guidanceStops = stopsAhead
-                guidance = guidanceSession.onRerouted(routes.first())
+                arrivalKey = null
+                val next = guidanceSession.onRerouted(routes.first())
+                guidance = next
+                if (next != null) maybeUpdateArrival(next)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: WaylineException) {

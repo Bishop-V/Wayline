@@ -120,6 +120,18 @@ class OsmApi(
         return placeDetailsFromTags(element.tags, element.osmId ?: "${parsed.first}/${parsed.second}")
     }
 
+    suspend fun fetchArrivalGuidance(destination: LonLat, includeParking: Boolean): ArrivalGuidance? {
+        if (!destination.lat.isFinite() || !destination.lon.isFinite()) return null
+        val box = ArrivalGuidanceRules.boundingBox(destination, includeParking)
+        val bbox = String.format(Locale.ROOT, "%.6f,%.6f,%.6f,%.6f", box.west, box.south, box.east, box.north)
+        val url = base.newBuilder()
+            .addPathSegments("api/0.6/map.json")
+            .addQueryParameter("bbox", bbox)
+            .build()
+        val response = getJson<OsmMapResponse>(url) ?: return null
+        return ArrivalGuidanceRules.extract(response.elements, destination, includeParking)
+    }
+
     private suspend fun fetchFromBbox(place: Place): PlaceDetails? {
         val point = place.point
         if (!point.lat.isFinite() || !point.lon.isFinite()) return null

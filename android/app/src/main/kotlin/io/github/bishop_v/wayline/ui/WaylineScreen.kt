@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -186,7 +189,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     val directions = vm.directions
     val selected = vm.selected
     val home = vm.homeState
-    BackHandler(enabled = home.canGoBack || vm.pickingNewPlacePin) {
+    BackHandler(enabled = home.canGoBack || vm.pickingNewPlacePin || guidance?.powerSaving == true || vm.guidanceStepsOpen) {
         focus.clearFocus()
         vm.handleBack()
     }
@@ -229,8 +232,9 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     vm.onMapViewportChanged(center, controller?.zoom)
                 }
             },
-            focus = directions?.focus,
+            focus = vm.guidanceFocus ?: directions?.focus,
             onRouteTap = vm::selectJourney,
+            onGuidanceMapPan = vm::onGuidanceMapPan,
             catalog = vm.layerCatalog,
             layers = shownLayers,
             air = vm.airMap,
@@ -269,6 +273,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             if (guidance != null) {
                 GuidanceTopBanner(
                     guidance = guidance,
+                    onOpenSteps = vm::openGuidanceSteps,
                     modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
                 )
             } else if (directions != null && !vm.searchOpen) {
@@ -372,7 +377,25 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         }
                     }
                 }
-                guidance?.drive?.let { SpeedPanel(it, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
+                if (guidance != null && (guidance.drive != null || guidance.recenterNeeded || guidance.overview)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        guidance.drive?.let { SpeedPanel(it) }
+                        Spacer(Modifier.weight(1f))
+                        if ((guidance.recenterNeeded || guidance.overview) && !guidance.powerSaving) {
+                            androidx.compose.material3.ElevatedButton(
+                                onClick = vm::recenterGuidance,
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                            ) {
+                                Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Recenter")
+                            }
+                        }
+                    }
+                }
                 val overlaySheetHeight = (screenHeight - 48.dp).coerceAtLeast(260.dp)
                 val directionsSheetHeight = (screenHeight - with(density) { topHeight.toDp() } - 16.dp).coerceAtLeast(220.dp)
                 when {
@@ -381,6 +404,8 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         zone = vm.region.zoneAt(Instant.now()),
                         onNextSound = vm::nextGuidanceSound,
                         onToggleOverview = vm::toggleGuidanceOverview,
+                        onTogglePowerSaving = vm::toggleGuidancePowerSaving,
+                        onWalkFromHere = vm::walkFromHere,
                         onEnd = vm::stopGuidance,
                         modifier = Modifier
                             .onSizeChanged { sheetHeight = it.height }
@@ -707,6 +732,23 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                 useTestServer = vm.osmUseTestServer,
                 onSend = vm::sendStandaloneNote,
                 onDismiss = vm::closePublicNote,
+            )
+        }
+
+        if (guidance != null && vm.guidanceStepsOpen) {
+            GuidanceStepsSheet(
+                guidance = guidance,
+                onPreviewStep = vm::previewGuidanceStep,
+                onDismiss = vm::closeGuidanceSteps,
+            )
+        }
+
+        if (guidance != null && guidance.powerSaving) {
+            PowerSavingGuidanceOverlay(
+                guidance = guidance,
+                zone = vm.region.zoneAt(Instant.now()),
+                onExit = { vm.setGuidancePowerSaving(false) },
+                modifier = Modifier.fillMaxSize(),
             )
         }
 

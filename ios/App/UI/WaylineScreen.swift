@@ -69,8 +69,9 @@ struct WaylineScreen: View {
                             vm.onMapViewportChanged(center: center, zoom: controller?.zoom)
                         }
                     },
-                    focus: directions?.focus,
+                    focus: vm.guidanceFocus ?? directions?.focus,
                     onRouteTap: { vm.selectJourney($0) },
+                    onGuidanceMapPan: { vm.onGuidanceMapPan() },
                     catalog: vm.layerCatalog,
                     layers: vm.shownLayers,
                     air: vm.airMap,
@@ -161,6 +162,14 @@ struct WaylineScreen: View {
                         zoom: vm.currentZoom,
                         onUseSpot: { vm.confirmNewPlacePin() },
                         onCancel: { vm.cancelAddMissingPlace() }
+                    )
+                }
+
+                if let guidance, guidance.powerSaving {
+                    PowerSavingGuidanceOverlay(
+                        guidance: guidance,
+                        zone: vm.region.zoneAt(Date()),
+                        onExit: { vm.setGuidancePowerSaving(false) }
                     )
                 }
             }
@@ -327,6 +336,18 @@ struct WaylineScreen: View {
                 onDismiss: { vm.closePublicNote() }
             )
         }
+        .sheet(isPresented: Binding(
+            get: { vm.guidanceStepsOpen && vm.guidance != nil },
+            set: { open in if !open { vm.closeGuidanceSteps() } }
+        )) {
+            if let guidance = vm.guidance {
+                GuidanceStepsSheet(
+                    guidance: guidance,
+                    onPreviewStep: { vm.previewGuidanceStep($0) },
+                    onDismiss: { vm.closeGuidanceSteps() }
+                )
+            }
+        }
         .onAppear {
             vm.onSpeak = { [announcer] in announcer.speak($0) }
             startLocation()
@@ -368,7 +389,7 @@ struct WaylineScreen: View {
     private func top(guidance: GuidanceState?, directions: Directions?) -> some View {
         let home = vm.homeState
         if let guidance {
-            GuidanceTopBanner(guidance: guidance)
+            GuidanceTopBanner(guidance: guidance, onOpenSteps: { vm.openGuidanceSteps() })
         } else if let directions, !vm.searchOpen {
             DirectionsPanel(
                 directions: directions,
@@ -476,11 +497,27 @@ struct WaylineScreen: View {
                 .padding(.vertical, 8)
             }
 
-            if let drive = guidance?.drive {
-                SpeedPanel(drive: drive)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+            if let guidance, guidance.drive != nil || guidance.recenterNeeded || guidance.overview {
+                HStack(alignment: .bottom) {
+                    if let drive = guidance.drive {
+                        SpeedPanel(drive: drive)
+                    }
+                    Spacer()
+                    if (guidance.recenterNeeded || guidance.overview) && !guidance.powerSaving {
+                        Button(action: { vm.recenterGuidance() }) {
+                            Label("Recenter", systemImage: "location.north.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(WaylineColors.primary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .background(WaylineColors.surface, in: Capsule())
+                                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
 
             Group {
@@ -490,6 +527,8 @@ struct WaylineScreen: View {
                         zone: vm.region.zoneAt(Date()),
                         onNextSound: { vm.nextGuidanceSound() },
                         onToggleOverview: { vm.toggleGuidanceOverview() },
+                        onTogglePowerSaving: { vm.toggleGuidancePowerSaving() },
+                        onWalkFromHere: { vm.walkFromHere() },
                         onEnd: { vm.stopGuidance() }
                     )
                     .reportHeight($sheetHeight)

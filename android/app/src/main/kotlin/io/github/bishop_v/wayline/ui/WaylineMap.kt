@@ -63,6 +63,8 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 private const val ROUTE_SOURCE = "wayline-route"
+private const val ARRIVAL_AREA_SOURCE = "wayline-arrival-areas"
+private const val ARRIVAL_POINT_SOURCE = "wayline-arrival-points"
 private const val RESULTS_SOURCE = "wayline-results"
 private const val RESULTS_LAYER = "wayline-results"
 private const val SAVED_SOURCE = "wayline-saved"
@@ -166,6 +168,7 @@ fun WaylineMap(
     /** A point to show up close, such as a step picked in the step list. */
     focus: LonLat? = null,
     onRouteTap: (Int) -> Unit = {},
+    onGuidanceMapPan: () -> Unit = {},
     catalog: LayerCatalog,
     layers: MapLayerState,
     air: AirMap,
@@ -188,6 +191,8 @@ fun WaylineMap(
     val ready by rememberUpdatedState(onReady)
     val cameraIdle by rememberUpdatedState(onCameraIdle)
     val routeTap by rememberUpdatedState(onRouteTap)
+    val guidanceMapPan by rememberUpdatedState(onGuidanceMapPan)
+    val guidanceActive by rememberUpdatedState(guidance != null)
     val streetPhoto by rememberUpdatedState(onStreetPhoto)
     val mapLoadFailed by rememberUpdatedState(onMapLoadFailed)
 
@@ -226,7 +231,10 @@ fun WaylineMap(
                 }
             }
             loaded.addOnCameraMoveStartedListener { reason ->
-                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) userMoved = true
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                    userMoved = true
+                    if (guidanceActive) guidanceMapPan()
+                }
             }
             loaded.uiSettings.isLogoEnabled = false
             loaded.uiSettings.isAttributionEnabled = false
@@ -389,6 +397,16 @@ fun WaylineMap(
         }
     }
 
+    LaunchedEffect(style, guidance?.arrival) {
+        val loadedStyle = style ?: return@LaunchedEffect
+        val areas = loadedStyle.getSourceAs<GeoJsonSource>(ARRIVAL_AREA_SOURCE)
+        val points = loadedStyle.getSourceAs<GeoJsonSource>(ARRIVAL_POINT_SOURCE)
+        val arrival = guidance?.arrival
+        val (areaFeatures, pointFeatures) = arrivalFeatures(arrival)
+        areas?.setGeoJson(areaFeatures)
+        points?.setGeoJson(pointFeatures)
+    }
+
     LaunchedEffect(map, focus) {
         val loaded = map ?: return@LaunchedEffect
         val point = focus ?: return@LaunchedEffect
@@ -461,9 +479,20 @@ fun WaylineMap(
     }
 
     // During active guidance: follow the direction of travel with tilt, or zoom out to show the whole route in overview mode.
-    LaunchedEffect(map, myLocation, guidance?.progress?.snapped, guidance?.progress?.bearing, guidance?.overview, guidance?.trip, insets) {
+    LaunchedEffect(
+        map,
+        myLocation,
+        guidance?.progress?.snapped,
+        guidance?.progress?.bearing,
+        guidance?.overview,
+        guidance?.recenterNeeded,
+        guidance?.trip,
+        focus,
+        insets,
+    ) {
         val loaded = map ?: return@LaunchedEffect
         val active = guidance ?: return@LaunchedEffect
+        if (focus != null || active.recenterNeeded) return@LaunchedEffect
         if (active.overview) {
             val bounds = active.trip.bounds ?: return@LaunchedEffect
             val padding = with(insets) { intArrayOf(side, top, side, bottom) }
@@ -652,6 +681,8 @@ private fun addWaylineLayers(context: Context, style: Style) {
     style.addImage(PARKING_HATCH_IMAGE, parkingHatchBitmap(context, dark))
     style.addImage(RESTROOM_IMAGE, restroomBitmap(context, dark))
     style.addSource(GeoJsonSource(ROUTE_SOURCE))
+    style.addSource(GeoJsonSource(ARRIVAL_AREA_SOURCE))
+    style.addSource(GeoJsonSource(ARRIVAL_POINT_SOURCE))
     style.addSource(GeoJsonSource(SAVED_SOURCE))
     style.addSource(GeoJsonSource(RESULTS_SOURCE))
     style.addSource(GeoJsonSource(PIN_SOURCE))
@@ -671,9 +702,39 @@ private fun addWaylineLayers(context: Context, style: Style) {
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         ),
     )
-    // Routes draw under the labels, so street names stay readable.
+    val arrivalBuilding = Expression.eq(Expression.get("kind"), Expression.literal("building"))
+    val arrivalParking = Expression.eq(Expression.get("kind"), Expression.literal("parking"))
+    val arrivalMain = Expression.eq(Expression.get("kind"), Expression.literal("entrance-main"))
+    val arrivalSecondary = Expression.eq(Expression.get("kind"), Expression.literal("entrance-secondary"))
+    val arrivalLayers = listOf(
+        org.maplibre.android.style.layers.FillLayer("wayline-arrival-building-fill", ARRIVAL_AREA_SOURCE).withFilter(arrivalBuilding).withProperties(
+            PropertyFactory.fillColor("#0F766E"), PropertyFactory.fillOpacity(0.22f),
+        ),
+        LineLayer("wayline-arrival-building-line", ARRIVAL_AREA_SOURCE).withFilter(arrivalBuilding).withProperties(
+            PropertyFactory.lineColor("#0F766E"), PropertyFactory.lineWidth(2.5f),
+        ),
+        org.maplibre.android.style.layers.FillLayer("wayline-arrival-parking-fill", ARRIVAL_AREA_SOURCE).withFilter(arrivalParking).withProperties(
+            PropertyFactory.fillColor("#2563EB"), PropertyFactory.fillOpacity(0.18f),
+        ),
+        LineLayer("wayline-arrival-parking-line", ARRIVAL_AREA_SOURCE).withFilter(arrivalParking).withProperties(
+            PropertyFactory.lineColor("#2563EB"), PropertyFactory.lineWidth(2f),
+        ),
+        CircleLayer("wayline-arrival-parking-point", ARRIVAL_POINT_SOURCE).withFilter(arrivalParking).withProperties(
+            PropertyFactory.circleRadius(6f), PropertyFactory.circleColor("#2563EB"),
+            PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(2f),
+        ),
+        CircleLayer("wayline-arrival-entrance-secondary", ARRIVAL_POINT_SOURCE).withFilter(arrivalSecondary).withProperties(
+            PropertyFactory.circleRadius(5.5f), PropertyFactory.circleColor("#0F766E"),
+            PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(2f),
+        ),
+        CircleLayer("wayline-arrival-entrance-main", ARRIVAL_POINT_SOURCE).withFilter(arrivalMain).withProperties(
+            PropertyFactory.circleRadius(8f), PropertyFactory.circleColor("#0D9488"),
+            PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(2.5f),
+        ),
+    )
+    // Routes and arrival highlights draw under map labels so street names never overlap.
     val below = firstLabelLayer(style)
-    for (layer in routeLayers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+    for (layer in arrivalLayers + routeLayers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
     // Saved places show in their list's colour from the zoom where other place pins start, as on the web map, and
     // below search results.
     style.addLayer(
@@ -702,6 +763,40 @@ private fun addWaylineLayers(context: Context, style: Style) {
             PropertyFactory.iconIgnorePlacement(false),
         ),
     )
+}
+
+private fun arrivalFeatures(
+    arrival: io.github.bishop_v.wayline.core.ArrivalGuidance?,
+): Pair<FeatureCollection, FeatureCollection> {
+    if (arrival == null) {
+        return FeatureCollection.fromFeatures(emptyList()) to FeatureCollection.fromFeatures(emptyList())
+    }
+    val areas = mutableListOf<Feature>()
+    val points = mutableListOf<Feature>()
+    arrival.building?.takeIf { it.size >= 4 }?.let { ring ->
+        areas += Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(ring.map { it.toGeoPoint() }))).apply {
+            addStringProperty("kind", "building")
+        }
+    }
+    for (entrance in arrival.entrances) {
+        points += Feature.fromGeometry(entrance.point.toGeoPoint()).apply {
+            addStringProperty(
+                "kind",
+                if (entrance.kind == io.github.bishop_v.wayline.core.ArrivalEntranceKind.MAIN) "entrance-main" else "entrance-secondary",
+            )
+        }
+    }
+    for (lot in arrival.parking) {
+        lot.polygon?.takeIf { it.size >= 4 }?.let { ring ->
+            areas += Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(ring.map { it.toGeoPoint() }))).apply {
+                addStringProperty("kind", "parking")
+            }
+        }
+        points += Feature.fromGeometry(lot.point.toGeoPoint()).apply {
+            addStringProperty("kind", "parking")
+        }
+    }
+    return FeatureCollection.fromFeatures(areas) to FeatureCollection.fromFeatures(points)
 }
 
 /**

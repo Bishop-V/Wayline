@@ -203,6 +203,17 @@ interface NavigationEngine {
     fun reset()
 }
 
+/** One upcoming turn row for the tappable maneuver step list during active guidance. */
+data class GuidanceStepItem(
+    val stepIndex: Int,
+    val type: String,
+    val modifier: String? = null,
+    val text: String,
+    val distance: Double,
+    val point: LonLat,
+    val isCurrent: Boolean,
+)
+
 /** Snapshot of an active turn-by-turn guidance session for the UI and foreground notification. */
 data class GuidanceState(
     val mode: TravelMode,
@@ -218,6 +229,12 @@ data class GuidanceState(
     val drive: DriveStatus? = null,
     /** Legs of this route already driven, so a new route only goes to the stops still ahead. */
     val legsDone: Int = 0,
+    /** Minimal high-contrast monochrome mode to save battery on OLED screens. */
+    val powerSaving: Boolean = false,
+    /** True after the person pans the map during guidance until they tap Recenter. */
+    val recenterNeeded: Boolean = false,
+    /** Destination building outline, mapped entrances, and nearby public parking (when driving). */
+    val arrival: ArrivalGuidance? = null,
 ) {
     val arrived: Boolean get() = progress.arrived
 
@@ -439,6 +456,29 @@ object NavigationCore {
         )
     }
 
+    /** Upcoming turn rows from the current step through arrival for the tappable maneuver banner list. */
+    fun upcomingSteps(trip: NavTrip, currentStepIndex: Int): List<GuidanceStepItem> {
+        if (trip.steps.isEmpty()) return emptyList()
+        val start = currentStepIndex.coerceIn(0, trip.steps.lastIndex)
+        return (start..trip.steps.lastIndex).map { index ->
+            val navStep = trip.steps[index]
+            val maneuver = navStep.step.maneuver
+            val text = maneuver.instruction?.trim()?.takeIf { it.isNotEmpty() }
+                ?: navStep.step.bannerInstructions.firstOrNull()?.primary?.text?.trim()?.takeIf { it.isNotEmpty() }
+                ?: instructionFor(trip, index, navStep.length).text
+            val point = if (maneuver.location.size >= 2) maneuver.lonLat else navStep.points.firstOrNull() ?: LonLat(0.0, 0.0)
+            GuidanceStepItem(
+                stepIndex = index,
+                type = maneuver.type,
+                modifier = maneuver.modifier,
+                text = text,
+                distance = navStep.length,
+                point = point,
+                isCurrent = index == start,
+            )
+        }
+    }
+
     /** Off route after three fixes in a row beyond [threshold], allowing for the fix's [accuracy]. */
     fun offRouteCheck(previous: Int, offRouteMetres: Double, accuracy: Double, threshold: Double): OffRouteCheck {
         val limit = threshold + min(accuracy, 60.0)
@@ -634,6 +674,7 @@ class GuidanceSession(
             offRouteStrikes = update.offRouteStrikes,
             lastAnnouncement = update.spokenAnnouncement ?: current.lastAnnouncement,
             legsDone = if (update.onRoute) max(current.legsDone, leg) else current.legsDone,
+            powerSaving = if (update.progress.arrived) false else current.powerSaving,
             drive = if (current.mode == TravelMode.CAR && !update.progress.arrived) {
                 DriveGuidance.status(current.trip, update.progress, fix.speed, onRoute = update.onRoute)
             } else {
@@ -657,6 +698,8 @@ class GuidanceSession(
             rerouting = false,
             offRouteStrikes = 0,
             legsDone = 0,
+            recenterNeeded = false,
+            arrival = null,
         )
         state = next
         return next
@@ -679,7 +722,41 @@ class GuidanceSession(
 
     fun toggleOverview(): GuidanceState? {
         val current = state ?: return null
-        val next = current.copy(overview = !current.overview)
+        val next = current.copy(overview = !current.overview, recenterNeeded = false)
+        state = next
+        return next
+    }
+
+    fun togglePowerSaving(): GuidanceState? {
+        val current = state ?: return null
+        return setPowerSaving(!current.powerSaving)
+    }
+
+    fun setPowerSaving(enabled: Boolean): GuidanceState? {
+        val current = state ?: return null
+        val next = current.copy(powerSaving = enabled && !current.arrived)
+        state = next
+        return next
+    }
+
+    fun onUserPanMap(): GuidanceState? {
+        val current = state ?: return null
+        if (current.recenterNeeded) return current
+        val next = current.copy(recenterNeeded = true)
+        state = next
+        return next
+    }
+
+    fun recenter(): GuidanceState? {
+        val current = state ?: return null
+        val next = current.copy(recenterNeeded = false, overview = false)
+        state = next
+        return next
+    }
+
+    fun setArrival(arrival: ArrivalGuidance?): GuidanceState? {
+        val current = state ?: return null
+        val next = current.copy(arrival = arrival)
         state = next
         return next
     }
