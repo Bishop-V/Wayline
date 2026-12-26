@@ -12,8 +12,6 @@ import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
 import { onAccountChange, setListSyncSettings, setupAccount } from './account';
 import { stationDepartures } from './departure-board';
-import { setupIndoorMap } from './indoor';
-import { setupLiveTransit } from './live-transit';
 import { setupVehicleTrips } from './vehicle-trips';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
@@ -3312,7 +3310,8 @@ async function startMap() {
   showMapStatus(onlineBasemap ? 'Loading the ' + onlineBasemap.name + ' map…' : 'Loading the map…');
   void loadAreas();
   // Fetch the map code while the start view is worked out (which can wait on the device's position), not after it.
-  const mapCode = import('./map-view');
+  // What only works with a map comes with it, so none of it delays the start of the app.
+  const mapCode = Promise.all([import('./map-view'), import('./live-transit'), import('./indoor')]);
   mapCode.catch(() => undefined);
   const start = await chooseStartView();
   const container = byId('map');
@@ -3349,9 +3348,10 @@ async function startMap() {
     }
     clickMap(point, place, true, keyboard);
   };
+  let code: Awaited<typeof mapCode>;
   try {
-    const { createMap } = await mapCode;
-    mapView = createMap(theme, click, hover, start);
+    code = await mapCode;
+    mapView = code[0].createMap(theme, click, hover, start);
   } catch (error) {
     console.warn('Wayline could not start the map.', error);
     showNoMap(container);
@@ -3371,6 +3371,7 @@ async function startMap() {
   const scale = container.querySelector('.map-scale-bar');
   if (scale) byId('map-scale').replaceChildren(scale);
   watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));
+  const [, { setupLiveTransit }, { setupIndoorMap }] = code;
   setupLiveTransit(mapView, (vehicle) => {
     // A click while measuring adds a point, whatever it lands on.
     if (measure.active) return false;
