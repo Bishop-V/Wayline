@@ -43,6 +43,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- Search finds names written out when a short form is typed, such as "40 main st" for "40 Main Street" or "n birch ave" for "North Birch Avenue". The index is unchanged, so there is nothing to sync.
 - The web app marks information points with a small round badge close in, in place of a named pin.
 - The web app takes the address at a dropped point from `GET /api/wayline/v1/reverse`, as the phone apps do, and asks MOTIS only where the server has no search data. It now shows an address up to 60 m away (before, 80 m), and marks a house number worked out from its neighbours with "Near". A pull and a build are enough.
 - The web app no longer offers **Edit the map** (the full map editor) on the live map, where it can't save yet. It still opens with `?osm=test`. Suggest an edit, adding a place and moving a pin are unchanged. A pull and a build are enough.
