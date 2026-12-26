@@ -46,6 +46,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- Search finds names written out when a short form is typed, such as "40 main st" for "40 Main Street" or "n birch ave" for "North Birch Avenue". The index is unchanged, so there is nothing to sync.
 - `wayline init` switches the `search` and `places` modules on when it is given areas or a map extract, and says to run `wayline data sync` next. A server that starts before that says which data is missing. An existing settings file is unchanged.
 - `deploy/compose.yaml` keeps map data in a `data` volume, so `wayline data sync` works in a container: [With containers](RUNNING.md#with-containers). A compose file you already have keeps working as it is.
 - The web app looks names up with `GET /api/wayline/v1/search` and `/transit/stops`, and asks MOTIS's geocoder only on a server without a search index or timetables.

@@ -4,7 +4,7 @@
 use wayline_basemap::Poi;
 use wayline_model::{FoundIn, ResultType, SearchResult};
 
-use crate::{Search, normalise};
+use crate::{Search, abbreviations::same_word, normalise};
 
 /// The most map tiles a search reads around the point: about 15 km each way in a mid-latitude
 /// town.
@@ -92,7 +92,7 @@ fn has_words(poi: &Poi, words: &[String], typing: bool) -> bool {
         if typing && at + 1 == words.len() && word.chars().count() >= 2 {
             names.iter().any(|name| name.starts_with(word.as_str()))
         } else {
-            names.contains(word)
+            names.iter().any(|name| same_word(word, name))
         }
     })
 }
