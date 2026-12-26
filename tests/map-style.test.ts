@@ -242,6 +242,7 @@ test('at city zoom each class of main street has its own width, above a side str
     assert.ok(width(zoom, 'primary') > width(zoom, 'secondary'), `primary at ${zoom}`);
     assert.ok(width(zoom, 'secondary') > width(zoom, 'tertiary'), `secondary at ${zoom}`);
     assert.ok(width(zoom, 'tertiary') > widthAt(roadWidth.local, zoom), `tertiary at ${zoom}`);
+    assert.ok(width(zoom, 'primary') <= widthAt(roadWidth.highway, zoom), `primary under highway at ${zoom}`);
   }
   for (const [zoom, expected] of [[12, 1.8], [15, 5.4]]) assert.equal(width(zoom, 'secondary'), expected);
 });

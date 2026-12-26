@@ -45,7 +45,7 @@ export const roadWidth = {
   tertiary: [[6, 0], [12, 1.2], [14, 2.6], [15, 4.2], [16, 12], [17, 15], [18, 29], [20, 116]],
   // Primary roads link towns across a province, so they show as thin lines from the overview, where the basemap first
   // carries them (zoom 7), instead of fading in with secondary roads.
-  primary: [[6, 0], [7, 0.6], [9, 1], [12, 2.4], [14, 4.4], [15, 6.4], [16, 13.5], [17, 15], [18, 29], [20, 116]],
+  primary: [[6, 0], [7, 0.6], [9, 1], [12, 1.9], [14, 3.8], [15, 5.7], [16, 13.5], [17, 15], [18, 29], [20, 116]],
   // Motorways and trunk roads keep a clear width when zoomed out, so a highway reads as one unbroken line.
   highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 14], [17, 17], [18, 32], [20, 128]],
   // Service roads, driveways and parking aisles share one width, as on Google Maps, where they all draw alike.
