@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-26:** Run `wayline data sync` once after upgrading, so that crosswalks, lane arrows and tagged sidewalks match the wider streets; only the `street-markings` stage runs again for them ([Moving a server](../docs/migration.md#wider-streets-close-in)).
 - **2026-12-26:** `config/Caddyfile` no longer passes `/api/geocode` or `/api/v6/stoptimes` on. Reload Caddy if you use that file; settings of your own can drop both paths ([Moving a server](../docs/migration.md#removing-two-unused-paths-from-caddy)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that transit trips can name the station exit to take; the `map-details` stage runs again for it ([Moving a server](../docs/migration.md#station-exits-in-transit-trips)).
 - **2026-12-25:** Run `wayline data sync` once after upgrading, so that a search for a courier such as FedEx finds the places that take in its parcels ([Moving a server](../docs/migration.md#finding-places-by-the-couriers-they-handle)).
