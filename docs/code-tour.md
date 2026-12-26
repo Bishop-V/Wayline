@@ -53,6 +53,31 @@ Each crate in [server/crates](../server/crates) has a `README.md` with its endpo
 | [wayline-build](../server/crates/wayline-build) | Builds the data from an OpenStreetMap extract (`wayline data sync`) |
 | [wayline-server](../server/crates/wayline-server) | The `wayline` command: settings, middleware and wiring |
 
+## The web app (`src/`)
+
+`src/` is flat except for [editor/](../src/editor). Start from the row for the feature you're changing:
+
+| Area | Files |
+| --- | --- |
+| Shell & state | `main.ts` (startup & wiring), `ui.ts`, `address.ts` (URL hash), `region.ts`, `region-time.ts`, `server-api.ts` |
+| Map & style | `map-view.ts` (MapLibre instance), `map-style.ts`, `map-palette.ts`, `map-detail.ts`, `map-renderer.ts` (pin placement & overlays), `map-pin-layer.ts`, `map-layers.ts`, `map-overlays.ts`, `side-streets.ts`, `street-markings.ts`, `indoor.ts` |
+| Search & places | `search-panel.ts`, `places.ts`, `place-search.ts`, `world-search.ts`, `areas.ts`, `place-sheet.ts`, `place-rows.ts`, `place-hours.ts`, `place-photos.ts`, `place-reviews.ts`, `photo-viewer.ts` |
+| Directions & transit | `directions-panel.ts`, `route-suggestions.ts`, `routing.ts`, `valhalla.ts`, `motis.ts`, `transit.ts`, `departure-board.ts`, `live-transit.ts`, `vehicle-trips.ts`, `navigation.ts` |
+| Accounts & lists | `account.ts`, `account-api.ts`, `account-settings.ts`, `saved-lists.ts`, `saved-lists-ui.ts`, `list-sync.ts`, `recents.ts` |
+| Editing & contributions | `place-editor.ts`, `contribute.ts`, `hours-editor.ts`, `osm-api.ts`, `osm-login.ts`, `editor/` (full map editor) |
+| Offline | `offline.ts`, `offline-map.ts`, `offline-places.ts`, `offline-db.ts`, `offline-store.ts` |
+
+## Generated files
+
+Don't edit these by hand; rebuild them with the command listed:
+
+| Files | Rebuilt by |
+| --- | --- |
+| `src/editor-presets.json` | `node scripts/build-editor-presets.mjs` |
+| `src/place-types.json` | `node scripts/build-place-types.mjs` |
+| `server/openapi.json`, `clients/typescript/schema.d.ts` | `(cd server && cargo xtask spec) && npm run api:types` |
+| `android/app/src/main/assets/styles/*.json` | `npm run android:style` |
+
 ## Where a request goes
 
 Take a search typed into the web app:
