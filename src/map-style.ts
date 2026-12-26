@@ -340,6 +340,29 @@ function worldLook(layer: LayerSpecification, palette: ReturnType<typeof mapPale
   }
 }
 
+/** Turns a street's layer the close-in colour. */
+function closeColor(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>): void {
+  if (layer.type === 'line' && closeStreets.test(layer.id)) {
+    layer.paint = { ...layer.paint, 'line-color': toCloseColor(layer.paint?.['line-color'], palette) };
+  }
+}
+
+/**
+ * Crossings from the basemap. The web map paints them as zebras until cells that say how each one is painted take
+ * over. The native apps keep a thin line, as theirs would otherwise lie on top of the cells' zebras.
+ */
+function surfaceCrossing(theme: Theme, plain: { color: string; width: ExpressionSpecification }, zebra: boolean): LayerSpecification {
+  return {
+    id: 'roads_crossings', type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: roadBands.sidewalk.zoom,
+    filter: ['all', ['!has', 'is_tunnel'], ['!has', 'is_bridge'], ['==', 'kind', 'path'], ['==', 'kind_detail', 'crossing']],
+    layout: { 'line-join': 'round', 'line-cap': zebra ? 'butt' : 'round' },
+    paint: zebra ? {
+      'line-color': streetMarkingColors(theme).zebra, 'line-dasharray': [0.22, 0.22],
+      'line-width': ['interpolate', ['exponential', 2], ['zoom'], 16, 4, ...crossingDepth.flat()],
+    } : { 'line-color': plain.color, 'line-width': plain.width },
+  } as LayerSpecification;
+}
+
 export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage } = {}): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: language });
@@ -423,9 +446,6 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
           ['match', ['get', 'kind'], 'path', widthAt(pathWidth, zoom), widthAt(roadWidth.service, zoom)]])],
       } as typeof layer.paint;
     }
-    if (layer.type === 'line' && closeStreets.test(layer.id)) {
-      layer.paint = { ...layer.paint, 'line-color': toCloseColor(layer.paint?.['line-color'], palette) };
-    }
     if (layer.type !== 'symbol' || !layer.layout?.['text-font']) continue;
     layer.layout['text-font'] = ['Noto Sans Regular'];
     if (layer.paint?.['text-halo-color'] !== undefined) {
@@ -491,6 +511,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       layer.layout['text-padding'] = 12;
     }
   }
+  basemapLayers.forEach((layer) => closeColor(layer, palette));
   basemapLayers.forEach((layer) => worldLook(layer, palette));
   const ferries: LayerSpecification = {
     id: 'ferry_lines', type: 'line', source: 'basemap', 'source-layer': 'roads', filter: ['==', ['get', 'kind'], 'ferry'],
@@ -512,17 +533,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // Crosswalks draw over the road they cross, with the lane lines and turn arrows, above every road at ground level.
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
-  const surfaceMarkings: LayerSpecification[] = [{
-    id: 'roads_crossings', type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: roadBands.sidewalk.zoom,
-    filter: ['all', ['!has', 'is_tunnel'], ['!has', 'is_bridge'], ['==', 'kind', 'path'], ['==', 'kind_detail', 'crossing']],
-    // The web map paints crossings as zebras until cells that say how each one is painted take over. The native apps
-    // keep a thin line, as theirs would otherwise lie on top of the cells' zebras.
-    layout: { 'line-join': 'round', 'line-cap': lazyDetails ? 'butt' : 'round' },
-    paint: lazyDetails ? {
-      'line-color': streetMarkingColors(theme).zebra, 'line-dasharray': [0.22, 0.22],
-      'line-width': ['interpolate', ['exponential', 2], ['zoom'], 16, 4, ...crossingDepth.flat()],
-    } : { 'line-color': crossing.color, 'line-width': crossing.width },
-  }, ...streetMarkingLayers(theme, crossing)];
+  const surfaceMarkings = [surfaceCrossing(theme, crossing, lazyDetails), ...streetMarkingLayers(theme, crossing)];
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
