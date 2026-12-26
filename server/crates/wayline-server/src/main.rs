@@ -195,7 +195,8 @@ async fn serve(mut settings: Settings, path: Option<PathBuf>) -> ExitCode {
     let modules = match build_modules(&mut settings, &shared, false).await {
         Ok(modules) => modules,
         Err(error) => {
-            tracing::error!(error = %error, "can't start the modules");
+            // With its causes, which say which file or setting to look at.
+            tracing::error!(error = %format_args!("{error:#}"), "can't start the modules");
             return ExitCode::FAILURE;
         }
     };

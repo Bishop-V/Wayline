@@ -380,6 +380,11 @@ impl SearchIndex {
     /// version. Nothing is written to the folder, so it may be read-only.
     pub fn open(folder: &Path) -> anyhow::Result<Self> {
         let version_path = folder.join(VERSION_FILE);
+        anyhow::ensure!(
+            version_path.exists(),
+            "there's no search index in {}; `wayline data sync` builds it",
+            folder.display()
+        );
         let version: VersionRecord = serde_json::from_slice(
             &fs::read(&version_path)
                 .with_context(|| format!("reading {}", version_path.display()))?,

@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-26:** Run `wayline data sync` once after upgrading, so that crosswalks, lane arrows and tagged sidewalks match the wider streets; only the `street-markings` stage runs again for them ([Moving a server](../docs/migration.md#wider-streets-close-in)).
 - **2026-12-26:** `config/Caddyfile` no longer passes `/api/geocode` or `/api/v6/stoptimes` on. Reload Caddy if you use that file; settings of your own can drop both paths ([Moving a server](../docs/migration.md#removing-two-unused-paths-from-caddy)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that transit trips can name the station exit to take; the `map-details` stage runs again for it ([Moving a server](../docs/migration.md#station-exits-in-transit-trips)).
 - **2026-12-25:** Run `wayline data sync` once after upgrading, so that a search for a courier such as FedEx finds the places that take in its parcels ([Moving a server](../docs/migration.md#finding-places-by-the-couriers-they-handle)).
@@ -22,6 +23,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `[data] areas` also takes any US state, the District of Columbia, Puerto Rico, the US Virgin Islands, Mexico, Greenland and the countries of Central America and the Caribbean with downloads. `wayline data areas list` shows them all.
 - `wayline data sync` builds the basemap's side streets for city zoom (the `side-streets` stage), and the web app draws them as thin lines. It takes some disk beside the basemap; `data.side_streets = false` leaves it out.
 - `GET /api/wayline/v1/transit/stops?q=` finds stops and stations of the server's own timetables by name, with their stop IDs, positions, kinds of service and areas. It needs the `transit` module and no new setting.
 - A transit trip that ends with a walk from a station says which exit to take, when the walking path goes through an entrance OpenStreetMap numbers or names. The map detail files carry those entrances.
@@ -45,6 +47,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 ### Changed
 
 - Search finds names written out when a short form is typed, such as "40 main st" for "40 Main Street" or "n birch ave" for "North Birch Avenue". The index is unchanged, so there is nothing to sync.
+- `wayline init` switches the `search` and `places` modules on when it is given areas or a map extract, and says to run `wayline data sync` next. A server that starts before that says which data is missing. An existing settings file is unchanged.
+- `deploy/compose.yaml` keeps map data in a `data` volume, so `wayline data sync` works in a container: [With containers](RUNNING.md#with-containers). A compose file you already have keeps working as it is.
 - The web app looks names up with `GET /api/wayline/v1/search` and `/transit/stops`, and asks MOTIS's geocoder only on a server without a search index or timetables.
 - The web app marks information points with a small round badge close in, in place of a named pin.
 - The web app takes the address at a dropped point from `GET /api/wayline/v1/reverse`, as the phone apps do, and asks MOTIS only where the server has no search data. It now shows an address up to 60 m away (before, 80 m), and marks a house number worked out from its neighbours with "Near". A pull and a build are enough.

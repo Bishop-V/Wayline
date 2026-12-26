@@ -21,7 +21,7 @@ const earthCircumference = 40_075_016.686;
  * match). From zoom 17 the map doubles them with each zoom, as the ground does, so each stands for a fixed width on
  * the ground, which arrows and crosswalks are drawn to.
  */
-export const roadPixels18 = { local: 21, major: 29, highway: 32 };
+export const roadPixels18 = { local: 36, major: 60, highway: 62 };
 
 /** The drawn width of a road in metres on the ground at `lat`, from zoom 17 on. */
 export const drawnWidth = (road, lat) => roadPixels18[road] * earthCircumference * Math.cos(lat * Math.PI / 180) / (512 * 2 ** 18);

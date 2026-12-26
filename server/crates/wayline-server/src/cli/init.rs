@@ -4,7 +4,7 @@ use std::{
     fs::OpenOptions,
     io::{BufRead, IsTerminal, Write},
     net::SocketAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -47,8 +47,8 @@ pub(crate) struct InitArgs {
     /// Where `wayline data sync` writes its data.
     #[arg(long)]
     data_folder: Option<String>,
-    /// Provinces, territories or cities to build, separated by commas, such as
-    /// "alberta,british columbia". `wayline data areas list` shows them.
+    /// Provinces, states, countries or cities to build, separated by commas, such as
+    /// "alberta,vermont". `wayline data areas list` shows them.
     #[arg(long, conflicts_with = "extract")]
     areas: Option<String>,
     /// A local .osm.pbf file or an https:// address to a map extract.
@@ -104,6 +104,38 @@ impl Default for Answers {
     }
 }
 
+impl Answers {
+    /// Whether `wayline data sync` has something to build the map data from.
+    fn has_data_source(&self) -> bool {
+        !self.areas.is_empty() || !self.extract.is_empty() || !self.extract_url.is_empty()
+    }
+}
+
+/// What to do once the settings are written.
+fn next_steps(output: &Path, answers: &Answers) -> String {
+    // The other commands find these two by themselves.
+    let config = if output == Path::new("wayline.toml")
+        || output == Path::new("/etc/wayline/wayline.toml")
+    {
+        String::new()
+    } else {
+        format!(" --config {}", output.display())
+    };
+    let data = if answers.has_data_source() {
+        format!("  `wayline data sync{config}` builds the map data\n")
+    } else {
+        format!(
+            "  give `areas` or `extract` under [data], switch the modules on, then run \
+             `wayline data sync{config}`; until then there is no search or places\n"
+        )
+    };
+    format!(
+        "Wrote {}.\nNext:\n{data}  `wayline serve{config}` starts the server\n  \
+         `wayline doctor{config}` says what to fix before going public\n",
+        output.display()
+    )
+}
+
 pub(crate) fn run(args: &InitArgs) -> ExitCode {
     if args.output.exists() && !args.force {
         say(&format!(
@@ -136,10 +168,7 @@ pub(crate) fn run(args: &InitArgs) -> ExitCode {
         say(&format!("can't write {}: {error}", args.output.display()));
         return ExitCode::FAILURE;
     }
-    show(&format!(
-        "Wrote {}.\nNext, `wayline doctor` says what to fix before going public, and `wayline serve` starts the server.\n",
-        args.output.display()
-    ));
+    show(&next_steps(&args.output, &answers));
     ExitCode::SUCCESS
 }
 
@@ -218,7 +247,7 @@ fn gather(args: &InitArgs, ask: bool) -> Result<Answers, String> {
     if args.areas.is_none() && args.extract.is_none() {
         let areas = prompt(
             &mut input,
-            "Areas to cover, such as alberta,british columbia (blank to give a map extract instead)",
+            "Areas to cover, such as alberta,vermont (blank to give a map extract instead)",
             "",
             |value| {
                 split_areas(value)
@@ -426,6 +455,19 @@ pub(crate) fn render(answers: &Answers) -> String {
     let places_store = std::path::Path::new(&answers.data_folder)
         .join("current")
         .join("places.sqlite");
+    // With something to build data from, search and places are on; without it they would have
+    // nothing to read, and the server would not start.
+    let (note, switch) = if answers.has_data_source() {
+        (
+            "`wayline data sync` builds what they read. Do that before `wayline serve`.",
+            "",
+        )
+    } else {
+        (
+            "They read what `wayline data sync` builds, so give it a source under [data] first.",
+            "# ",
+        )
+    };
     format!(
         "# Settings for this Wayline server, written by `wayline init`. Any setting not here is at\n\
          # its default; server/config/wayline.example.toml lists them all.\n\
@@ -446,15 +488,16 @@ pub(crate) fn render(answers: &Answers) -> String {
          \n\
          {data}\n\
          {web}\n\
-         # Switch modules on here, one section each. Each module's README lists its settings.\n\
-         # [modules.search]\n\
-         # enabled = true\n\
-         # index = {search_index}\n\
-         #\n\
-         # [modules.places]\n\
-         # enabled = true\n\
-         # store = {places_store}\n\
-         #\n\
+         # Modules are switched on here, one section each. Each module's README lists its settings.\n\
+         # {note}\n\
+         {switch}[modules.search]\n\
+         {switch}enabled = true\n\
+         {switch}index = {search_index}\n\
+         \n\
+         {switch}[modules.places]\n\
+         {switch}enabled = true\n\
+         {switch}store = {places_store}\n\
+         \n\
          # [modules.context]\n\
          # enabled = true\n\
          # This site's own Wikimedia app, for uploading photos without leaving it. Empty sends people\n\
@@ -476,11 +519,12 @@ pub(crate) fn render(answers: &Answers) -> String {
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
+    use std::path::Path;
 
     use wayline_kit::Settings;
     use wayline_model::ServerKind;
 
-    use super::{Answers, InitArgs, gather, parse_bbox, prompt, render, split_areas};
+    use super::{Answers, InitArgs, gather, next_steps, parse_bbox, prompt, render, split_areas};
 
     #[test]
     fn the_default_file_is_valid() {
@@ -489,6 +533,44 @@ mod tests {
         assert!(settings.modules.is_empty());
         assert_eq!(settings.data.folder, "/var/lib/wayline/data");
         assert!(settings.web.root.is_empty());
+    }
+
+    #[test]
+    fn a_data_source_switches_on_search_and_places() {
+        let sources = [
+            Answers {
+                areas: vec!["alberta".to_owned()],
+                ..Answers::default()
+            },
+            Answers {
+                extract: "town.osm.pbf".to_owned(),
+                ..Answers::default()
+            },
+            Answers {
+                extract_url: "https://example.org/region.osm.pbf".to_owned(),
+                ..Answers::default()
+            },
+        ];
+        for answers in sources {
+            let settings = Settings::from_toml(&render(&answers)).expect("valid settings");
+            assert!(settings.modules.contains_key("search"));
+            assert!(settings.modules.contains_key("places"));
+            let steps = next_steps(Path::new("wayline.toml"), &answers);
+            assert!(steps.contains("`wayline data sync` builds"), "{steps}");
+        }
+    }
+
+    #[test]
+    fn next_steps_name_a_settings_file_the_commands_would_not_find() {
+        let answers = Answers::default();
+        let steps = next_steps(Path::new("maps.toml"), &answers);
+        assert!(
+            steps.contains("wayline serve --config maps.toml"),
+            "{steps}"
+        );
+        assert!(steps.contains("switch the modules on"), "{steps}");
+        let steps = next_steps(Path::new("/etc/wayline/wayline.toml"), &answers);
+        assert!(!steps.contains("--config"), "{steps}");
     }
 
     #[test]
@@ -568,8 +650,8 @@ mod tests {
         assert!(settings.data.extract.is_empty());
         assert_eq!(settings.web.root, "dist");
         assert_eq!(settings.web.base_path, "/");
-        assert!(text.contains("# index = \"/var/lib/wayline/data/current/search\""));
-        assert!(text.contains("# store = \"/var/lib/wayline/data/current/places.sqlite\""));
+        assert!(text.contains("\nindex = \"/var/lib/wayline/data/current/search\""));
+        assert!(text.contains("\nstore = \"/var/lib/wayline/data/current/places.sqlite\""));
     }
 
     #[test]

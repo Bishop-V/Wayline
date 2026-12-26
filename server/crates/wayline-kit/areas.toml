@@ -1,7 +1,7 @@
-# The areas `[data] areas` can name. A province is a ready-made download from
-# download.geofabrik.de. A city is cut out of its province by the boundary that OpenStreetMap
+# The areas `[data] areas` can name. A province, state, territory or country is a ready-made
+# download from download.geofabrik.de. A city is cut out of its province by the boundary that OpenStreetMap
 # gives the city, found by `osm` (its name there) when that differs from `name`.
-# Another country is more `[[region]]` tables: no code changes.
+# Another area, or another city, is one more entry here: no code changes.
 
 [[region]]
 name = "Alberta"
@@ -67,3 +67,271 @@ cities = ["Saskatoon", "Regina"]
 name = "Yukon"
 path = "north-america/canada/yukon"
 cities = ["Whitehorse"]
+
+# United States
+
+[[region]]
+name = "Alabama"
+path = "north-america/us/alabama"
+
+[[region]]
+name = "Alaska"
+path = "north-america/us/alaska"
+
+[[region]]
+name = "Arizona"
+path = "north-america/us/arizona"
+
+[[region]]
+name = "Arkansas"
+path = "north-america/us/arkansas"
+
+[[region]]
+name = "California"
+path = "north-america/us/california"
+
+[[region]]
+name = "Colorado"
+path = "north-america/us/colorado"
+
+[[region]]
+name = "Connecticut"
+path = "north-america/us/connecticut"
+
+[[region]]
+name = "Delaware"
+path = "north-america/us/delaware"
+
+[[region]]
+name = "District of Columbia"
+path = "north-america/us/district-of-columbia"
+
+[[region]]
+name = "Florida"
+path = "north-america/us/florida"
+
+[[region]]
+name = "Georgia"
+path = "north-america/us/georgia"
+
+[[region]]
+name = "Hawaii"
+path = "north-america/us/hawaii"
+
+[[region]]
+name = "Idaho"
+path = "north-america/us/idaho"
+
+[[region]]
+name = "Illinois"
+path = "north-america/us/illinois"
+
+[[region]]
+name = "Indiana"
+path = "north-america/us/indiana"
+
+[[region]]
+name = "Iowa"
+path = "north-america/us/iowa"
+
+[[region]]
+name = "Kansas"
+path = "north-america/us/kansas"
+
+[[region]]
+name = "Kentucky"
+path = "north-america/us/kentucky"
+
+[[region]]
+name = "Louisiana"
+path = "north-america/us/louisiana"
+
+[[region]]
+name = "Maine"
+path = "north-america/us/maine"
+
+[[region]]
+name = "Maryland"
+path = "north-america/us/maryland"
+
+[[region]]
+name = "Massachusetts"
+path = "north-america/us/massachusetts"
+
+[[region]]
+name = "Michigan"
+path = "north-america/us/michigan"
+
+[[region]]
+name = "Minnesota"
+path = "north-america/us/minnesota"
+
+[[region]]
+name = "Mississippi"
+path = "north-america/us/mississippi"
+
+[[region]]
+name = "Missouri"
+path = "north-america/us/missouri"
+
+[[region]]
+name = "Montana"
+path = "north-america/us/montana"
+
+[[region]]
+name = "Nebraska"
+path = "north-america/us/nebraska"
+
+[[region]]
+name = "Nevada"
+path = "north-america/us/nevada"
+
+[[region]]
+name = "New Hampshire"
+path = "north-america/us/new-hampshire"
+
+[[region]]
+name = "New Jersey"
+path = "north-america/us/new-jersey"
+
+[[region]]
+name = "New Mexico"
+path = "north-america/us/new-mexico"
+
+[[region]]
+name = "New York"
+path = "north-america/us/new-york"
+
+[[region]]
+name = "North Carolina"
+path = "north-america/us/north-carolina"
+
+[[region]]
+name = "North Dakota"
+path = "north-america/us/north-dakota"
+
+[[region]]
+name = "Ohio"
+path = "north-america/us/ohio"
+
+[[region]]
+name = "Oklahoma"
+path = "north-america/us/oklahoma"
+
+[[region]]
+name = "Oregon"
+path = "north-america/us/oregon"
+
+[[region]]
+name = "Pennsylvania"
+path = "north-america/us/pennsylvania"
+
+[[region]]
+name = "Puerto Rico"
+path = "north-america/us/puerto-rico"
+
+[[region]]
+name = "Rhode Island"
+path = "north-america/us/rhode-island"
+
+[[region]]
+name = "South Carolina"
+path = "north-america/us/south-carolina"
+
+[[region]]
+name = "South Dakota"
+path = "north-america/us/south-dakota"
+
+[[region]]
+name = "Tennessee"
+path = "north-america/us/tennessee"
+
+[[region]]
+name = "Texas"
+path = "north-america/us/texas"
+
+[[region]]
+name = "US Virgin Islands"
+path = "north-america/us/us-virgin-islands"
+
+[[region]]
+name = "Utah"
+path = "north-america/us/utah"
+
+[[region]]
+name = "Vermont"
+path = "north-america/us/vermont"
+
+[[region]]
+name = "Virginia"
+path = "north-america/us/virginia"
+
+[[region]]
+name = "Washington"
+path = "north-america/us/washington"
+
+[[region]]
+name = "West Virginia"
+path = "north-america/us/west-virginia"
+
+[[region]]
+name = "Wisconsin"
+path = "north-america/us/wisconsin"
+
+[[region]]
+name = "Wyoming"
+path = "north-america/us/wyoming"
+
+# Mexico, Greenland, Central America and the Caribbean
+
+[[region]]
+name = "Mexico"
+path = "north-america/mexico"
+
+[[region]]
+name = "Greenland"
+path = "north-america/greenland"
+
+[[region]]
+name = "Bahamas"
+path = "central-america/bahamas"
+
+[[region]]
+name = "Belize"
+path = "central-america/belize"
+
+[[region]]
+name = "Costa Rica"
+path = "central-america/costa-rica"
+
+[[region]]
+name = "Cuba"
+path = "central-america/cuba"
+
+[[region]]
+name = "El Salvador"
+path = "central-america/el-salvador"
+
+[[region]]
+name = "Guatemala"
+path = "central-america/guatemala"
+
+[[region]]
+name = "Haiti and Dominican Republic"
+path = "central-america/haiti-and-domrep"
+
+[[region]]
+name = "Honduras"
+path = "central-america/honduras"
+
+[[region]]
+name = "Jamaica"
+path = "central-america/jamaica"
+
+[[region]]
+name = "Nicaragua"
+path = "central-america/nicaragua"
+
+[[region]]
+name = "Panama"
+path = "central-america/panama"
