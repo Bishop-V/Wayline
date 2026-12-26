@@ -129,7 +129,39 @@ sudo nixos-rebuild switch
 
 To stay on one release instead, name its tag (`github:Bishop-V/Wayline/v0.5.0`), and change the tag to update. Moving from `unstable` to `stable` can mean an older version, so wait for the next release if the accounts database has changed since the last one ([database changes](#database-changes)). The settings are checked with the new program while the system is built, so a setting it doesn't accept stops the build rather than the server.
 
-The package builds from source on the host. A binary cache, so hosts download the program instead, can come later; it doesn't change which version a host follows.
+The package builds from source on the host, unless the host uses the cache below.
+
+#### Downloading builds instead of compiling them
+
+The [Nix binary cache workflow](../../.github/workflows/nix-cache.yml) builds Wayline's packages for x86-64 and ARM on each commit of `main`, and pushes them to <https://wayline.cachix.org>. It starts alongside the checks, so a build is usually there by the time `unstable` moves. When it isn't, the host compiles as before. The cache doesn't change which version a host follows.
+
+To use it, add this to the host's configuration:
+
+```nix
+nix.settings = {
+  substituters = [ "https://wayline.cachix.org" ];
+  trusted-public-keys = [ "wayline.cachix.org-1:JpLKhA4draPL3CwTkWc++67hg8c0LRZGD0ikan8Htz4=" ];
+};
+```
+
+The host then runs whatever that cache serves under its key. Nix reads these settings from the running system, so run `sudo nixos-rebuild switch` once to apply them before updating Wayline. A host that another machine builds for needs them on that machine.
+
+The cache holds `wayline`, `wayline-web`, and the web app for each basemap in `config/basemaps`, so `wayline-web.override { basemap = "north-america"; }` is downloaded too. It holds only builds made with Wayline's own `flake.lock`:
+
+- A flake that makes Wayline's nixpkgs follow its own (`inputs.wayline.inputs.nixpkgs.follows = "nixpkgs"`) asks for different builds, won't find them and compiles everything.
+- A package changed any other way is a different build too, which the host compiles.
+
+The cache has a size limit and drops its oldest builds, so going to an old version may compile it.
+
+##### A cache for a fork
+
+The workflow does nothing in a fork until the fork has a cache of its own:
+
+1. Create a public cache on [Cachix](https://www.cachix.org), with Cachix managing the signing key, and an auth token that can write to it.
+2. In the fork's repository settings, add the token as an Actions secret named `CACHIX_AUTH_TOKEN`.
+3. Set `CACHE` in `.github/workflows/nix-cache.yml` to the cache's name.
+4. Run **Nix binary cache** from the **Actions** tab, on `main`. Later commits of `main` run it by themselves.
+5. On the hosts, point the flake input at the fork, and use the cache's address and public key in place of the ones above.
 
 ## Knowing a newer release exists
 
