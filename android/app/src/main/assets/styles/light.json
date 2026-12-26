@@ -693,6 +693,7 @@
    "layout": {
     "line-join": "round"
    },
+   "maxzoom": 16,
    "minzoom": 15.75
   },
   {
@@ -782,6 +783,7 @@
    "layout": {
     "line-join": "round"
    },
+   "maxzoom": 16,
    "minzoom": 13.5
   },
   {
@@ -874,6 +876,7 @@
    "layout": {
     "line-join": "round"
    },
+   "maxzoom": 16,
    "minzoom": 15
   },
   {
@@ -931,6 +934,7 @@
    "layout": {
     "line-join": "round"
    },
+   "maxzoom": 16,
    "minzoom": 16
   },
   {
@@ -1689,6 +1693,7 @@
      7
     ]
    },
+   "maxzoom": 16,
    "minzoom": 15.75
   },
   {
@@ -1779,6 +1784,7 @@
      7
     ]
    },
+   "maxzoom": 16,
    "minzoom": 13.5
   },
   {
@@ -1872,6 +1878,7 @@
      7
     ]
    },
+   "maxzoom": 16,
    "minzoom": 15
   },
   {
@@ -1930,6 +1937,7 @@
      7
     ]
    },
+   "maxzoom": 16,
    "minzoom": 16
   },
   {
@@ -3014,68 +3022,6 @@
     "line-cap": "round"
    },
    "minzoom": 17.5
-  },
-  {
-   "id": "buildings",
-   "type": "fill",
-   "source": "basemap",
-   "source-layer": "buildings",
-   "filter": [
-    "==",
-    "kind",
-    "building"
-   ],
-   "paint": {
-    "fill-color": "#e3e5ea",
-    "fill-outline-color": "#ccd0d8",
-    "fill-opacity": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     15.5,
-     0,
-     16,
-     0.85,
-     18,
-     0.95
-    ]
-   },
-   "minzoom": 15.5
-  },
-  {
-   "id": "building_parts",
-   "type": "fill",
-   "source": "basemap",
-   "source-layer": "buildings",
-   "filter": [
-    "==",
-    "kind",
-    "building_part"
-   ],
-   "paint": {
-    "fill-color": "#e3e5ea",
-    "fill-outline-color": "#ccd0d8",
-    "fill-opacity": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     15.5,
-     0,
-     16,
-     0.85,
-     18,
-     0.95
-    ]
-   },
-   "minzoom": 17
   },
   {
    "id": "roads_pier",
@@ -7932,6 +7878,68 @@
    }
   },
   {
+   "id": "buildings",
+   "type": "fill",
+   "source": "basemap",
+   "source-layer": "buildings",
+   "filter": [
+    "==",
+    "kind",
+    "building"
+   ],
+   "paint": {
+    "fill-color": "#e3e5ea",
+    "fill-outline-color": "#ccd0d8",
+    "fill-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     0,
+     16,
+     0.85,
+     18,
+     0.95
+    ]
+   },
+   "minzoom": 15.5
+  },
+  {
+   "id": "building_parts",
+   "type": "fill",
+   "source": "basemap",
+   "source-layer": "buildings",
+   "filter": [
+    "==",
+    "kind",
+    "building_part"
+   ],
+   "paint": {
+    "fill-color": "#e3e5ea",
+    "fill-outline-color": "#ccd0d8",
+    "fill-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     0,
+     16,
+     0.85,
+     18,
+     0.95
+    ]
+   },
+   "minzoom": 17
+  },
+  {
    "id": "roads_bridges_other_casing",
    "type": "line",
    "source": "basemap",
@@ -10377,9 +10385,16 @@
    "filter": [
     "all",
     [
-     "==",
-     "oneway",
-     "yes"
+     "all",
+     [
+      "==",
+      "oneway",
+      "yes"
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ]
     ],
     [
      "in",
@@ -10404,9 +10419,16 @@
    "filter": [
     "all",
     [
-     "==",
-     "oneway",
-     "yes"
+     "all",
+     [
+      "==",
+      "oneway",
+      "yes"
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ]
     ],
     [
      "all",
@@ -10438,9 +10460,16 @@
    "filter": [
     "all",
     [
-     "==",
-     "oneway",
-     "yes"
+     "all",
+     [
+      "==",
+      "oneway",
+      "yes"
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ]
     ],
     [
      "any",
@@ -10516,24 +10545,31 @@
      "path"
     ],
     [
-     "any",
+     "all",
      [
-      "==",
-      "kind",
-      "other"
-     ],
-     [
-      "all",
+      "any",
       [
        "==",
        "kind",
-       "minor_road"
+       "other"
       ],
       [
-       "==",
-       "kind_detail",
-       "service"
+       "all",
+       [
+        "==",
+        "kind",
+        "minor_road"
+       ],
+       [
+        "==",
+        "kind_detail",
+        "service"
+       ]
       ]
+     ],
+     [
+      "!has",
+      "is_tunnel"
      ]
     ]
    ],
@@ -10549,64 +10585,161 @@
     "text-field": [
      "case",
      [
-      "all",
+      "any",
       [
-       "==",
+       "all",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "service"
        ],
-       "service"
+       [
+        "any",
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -8
+         ],
+         " Station"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -9
+         ],
+         " Bus Loop"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -13
+         ],
+         " Bus Terminal"
+        ]
+       ]
       ],
       [
-       "any",
+       "all",
        [
         "==",
         [
-         "slice",
-         [
-          "coalesce",
-          [
-           "get",
-           "name"
-          ],
-          ""
-         ],
-         -8
+         "get",
+         "kind_detail"
         ],
-        " Station"
+        "cycleway"
        ],
        [
-        "==",
+        "any",
         [
-         "slice",
+         "==",
          [
-          "coalesce",
+          "slice",
           [
-           "get",
-           "name"
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
           ],
-          ""
+          -7
          ],
-         -9
+         " Street"
         ],
-        " Bus Loop"
-       ],
-       [
-        "==",
         [
-         "slice",
+         "==",
          [
-          "coalesce",
+          "slice",
           [
-           "get",
-           "name"
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
           ],
-          ""
+          -7
          ],
-         -13
+         " Avenue"
         ],
-        " Bus Terminal"
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -5
+         ],
+         " Road"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -6
+         ],
+         " Drive"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -10
+         ],
+         " Boulevard"
+        ]
        ]
       ]
      ],
@@ -12693,45 +12826,52 @@
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
+       "all",
+       [
+        "==",
+        "kind",
+        "path"
+       ],
+       [
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
       ],
       [
-       "!in",
-       "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
+       "any",
+       [
+        "in",
+        "kind_detail",
+        "cycleway",
+        "bridleway",
+        "path"
+       ],
+       [
+        "all",
+        [
+         "!=",
+         "kind_detail",
+         "steps"
+        ],
+        [
+         "has",
+         "name"
+        ],
+        [
+         "!=",
+         "name",
+         ""
+        ]
+       ]
       ]
      ],
      [
-      "any",
-      [
-       "in",
-       "kind_detail",
-       "cycleway",
-       "bridleway",
-       "path"
-      ],
-      [
-       "all",
-       [
-        "!=",
-        "kind_detail",
-        "steps"
-       ],
-       [
-        "has",
-        "name"
-       ],
-       [
-        "!=",
-        "name",
-        ""
-       ]
-      ]
+      "!has",
+      "is_tunnel"
      ]
     ]
    ],
@@ -12747,64 +12887,161 @@
     "text-field": [
      "case",
      [
-      "all",
+      "any",
       [
-       "==",
+       "all",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "service"
        ],
-       "service"
+       [
+        "any",
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -8
+         ],
+         " Station"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -9
+         ],
+         " Bus Loop"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -13
+         ],
+         " Bus Terminal"
+        ]
+       ]
       ],
       [
-       "any",
+       "all",
        [
         "==",
         [
-         "slice",
-         [
-          "coalesce",
-          [
-           "get",
-           "name"
-          ],
-          ""
-         ],
-         -8
+         "get",
+         "kind_detail"
         ],
-        " Station"
+        "cycleway"
        ],
        [
-        "==",
+        "any",
         [
-         "slice",
+         "==",
          [
-          "coalesce",
+          "slice",
           [
-           "get",
-           "name"
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
           ],
-          ""
+          -7
          ],
-         -9
+         " Street"
         ],
-        " Bus Loop"
-       ],
-       [
-        "==",
         [
-         "slice",
+         "==",
          [
-          "coalesce",
+          "slice",
           [
-           "get",
-           "name"
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
           ],
-          ""
+          -7
          ],
-         -13
+         " Avenue"
         ],
-        " Bus Terminal"
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -5
+         ],
+         " Road"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -6
+         ],
+         " Drive"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -10
+         ],
+         " Boulevard"
+        ]
        ]
       ]
      ],
@@ -14842,14 +15079,21 @@
     [
      "all",
      [
-      "==",
-      "kind",
-      "minor_road"
+      "all",
+      [
+       "==",
+       "kind",
+       "minor_road"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "service"
+      ]
      ],
      [
-      "!=",
-      "kind_detail",
-      "service"
+      "!has",
+      "is_tunnel"
      ]
     ]
    ],
@@ -14865,64 +15109,161 @@
     "text-field": [
      "case",
      [
-      "all",
+      "any",
       [
-       "==",
+       "all",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "service"
        ],
-       "service"
+       [
+        "any",
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -8
+         ],
+         " Station"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -9
+         ],
+         " Bus Loop"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -13
+         ],
+         " Bus Terminal"
+        ]
+       ]
       ],
       [
-       "any",
+       "all",
        [
         "==",
         [
-         "slice",
-         [
-          "coalesce",
-          [
-           "get",
-           "name"
-          ],
-          ""
-         ],
-         -8
+         "get",
+         "kind_detail"
         ],
-        " Station"
+        "cycleway"
        ],
        [
-        "==",
+        "any",
         [
-         "slice",
+         "==",
          [
-          "coalesce",
+          "slice",
           [
-           "get",
-           "name"
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
           ],
-          ""
+          -7
          ],
-         -9
+         " Street"
         ],
-        " Bus Loop"
-       ],
-       [
-        "==",
         [
-         "slice",
+         "==",
          [
-          "coalesce",
+          "slice",
           [
-           "get",
-           "name"
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
           ],
-          ""
+          -7
          ],
-         -13
+         " Avenue"
         ],
-        " Bus Terminal"
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -5
+         ],
+         " Road"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -6
+         ],
+         " Drive"
+        ],
+        [
+         "==",
+         [
+          "slice",
+          [
+           "coalesce",
+           [
+            "get",
+            "name"
+           ],
+           ""
+          ],
+          -10
+         ],
+         " Boulevard"
+        ]
        ]
       ]
      ],
@@ -21812,9 +22153,16 @@
      "major_road"
     ],
     [
-     "==",
-     "kind",
-     "major_road"
+     "all",
+     [
+      "==",
+      "kind",
+      "major_road"
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ]
     ]
    ],
    "layout": {
