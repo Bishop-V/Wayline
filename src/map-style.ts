@@ -197,6 +197,7 @@ const widthCurve = (stops: WidthStops, at: (width: number, zoom: number) => Expr
   ['interpolate', ['exponential', 1.6], ['zoom'], ...stops.flatMap(([zoom, width]) => [zoom, at(width, zoom)])] as ExpressionSpecification;
 const isTrunk: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'trunk'];
 const isPrimary: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'primary'];
+const isTertiary: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'tertiary'];
 const isTrunkOrPrimary: ExpressionSpecification = ['in', ['get', 'kind_detail'], ['literal', ['trunk', 'primary']]];
 /**
  * The main roads drawn in the highway colours through a town: trunk roads, and primary roads that carry a route
@@ -205,28 +206,17 @@ const isTrunkOrPrimary: ExpressionSpecification = ['in', ['get', 'kind_detail'],
 const isNumberedRoute: ExpressionSpecification = ['any', isTrunk, ['all', isPrimary, ['has', 'ref']]];
 /**
  * Trunk roads are tagged major_road but draw as wide as motorways, as they read as highways. Primary roads keep a
- * thin line at overview zooms. Every major road shares one curve, so the stops line up.
+ * thin line at overview zooms. The other main roads have a width for their class. The curves share their stops.
  */
-const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roadWidth.highway]
+const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roadWidth.tertiary, ...roadWidth.highway]
   .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.major[0][0]))].sort((a, b) => a - b);
 const majorWidth = ['interpolate', ['exponential', 1.6], ['zoom'], ...majorStops.flatMap((zoom) => {
   const width = widthAt(roadWidth.major, zoom);
   const highway = Math.max(width, widthAt(roadWidth.highway, zoom));
   return [zoom, ['case', isTrunk, highway,
-    isPrimary, zoom <= overviewHighwayZoom ? highway : Math.max(width, widthAt(roadWidth.primary, zoom)), width]];
+    isPrimary, zoom <= overviewHighwayZoom ? highway : Math.max(width, widthAt(roadWidth.primary, zoom)),
+    isTertiary, widthAt(roadWidth.tertiary, zoom), width]];
 })] as ExpressionSpecification;
-/**
- * A main street drawn as a flat band has no edges, so it is this much wider there, keeping the room they took.
- */
-const bandExtra: WidthStops = [[9, 0], [12, 1.6], [15, 1.6], [16, 0.6], [17, 0]];
-const bandFillWidth = ['interpolate', ['exponential', 1.6], ['zoom'], ...majorStops.flatMap((zoom) => {
-  const width = widthAt(roadWidth.major, zoom);
-  const highway = Math.max(width, widthAt(roadWidth.highway, zoom));
-  const primary = zoom <= overviewHighwayZoom ? highway : Math.max(width, widthAt(roadWidth.primary, zoom));
-  const extra = widthAt(bandExtra, zoom);
-  return [zoom, ['case', isTrunk, highway, ['all', isPrimary, ['has', 'ref']], primary, isPrimary, primary + extra, width + extra]];
-})] as ExpressionSpecification;
-const mainFill = /^roads_(?:bridges_)?major$/;
 /**
  * Road edges at overview zooms. Motorways and trunk roads get the same edge from zoom 5, so a highway keeps one look
  * where its class changes; primary roads get a fine edge from zoom 7, where they first appear, so they show on the land.
@@ -347,9 +337,6 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       layer.filter = ['all', ['==', ['get', 'kind'], 'rail'], ['step', ['zoom'], ['!', ['has', 'service']], 14, true]];
       layer.layout = { ...layer.layout, 'line-join': 'round', 'line-cap': 'round' };
       layer.paint = { 'line-color': palette.railway, 'line-width': 1 };
-    }
-    if (mainFill.test(layer.id) && layer.type === 'line') {
-      layer.paint = { ...layer.paint, 'line-width': bandFillWidth };
     }
     const trunkColor = trunkColors[layer.id];
     if (trunkColor && layer.type === 'line') {

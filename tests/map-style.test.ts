@@ -230,6 +230,22 @@ test('buildings first show at the zoom Google Maps shows them, and main roads st
   }
 });
 
+test('at city zoom each class of main street has its own width, above a side street\'s', async () => {
+  const { roadWidth, widthAt } = await server.ssrLoadModule('/src/map-detail.ts') as typeof import('../src/map-detail.ts');
+  const layer = mapStyle('light').layers.find((l) => l.id === 'roads_major') as { paint: Record<string, unknown> };
+  const parsed = createExpression(layer.paint['line-width'], { type: 'number', 'property-type': 'data-constant',
+    expression: { interpolated: true, parameters: ['zoom', 'feature'] } } as never);
+  assert.equal(parsed.result, 'success');
+  const width = (zoom: number, kind_detail: string) => (parsed.value as { evaluate: (...args: unknown[]) => number })
+    .evaluate({ zoom }, { type: 2, properties: { kind: 'major_road', kind_detail } });
+  for (const zoom of [12, 13, 14, 15, 16]) {
+    assert.ok(width(zoom, 'primary') > width(zoom, 'secondary'), `primary at ${zoom}`);
+    assert.ok(width(zoom, 'secondary') > width(zoom, 'tertiary'), `secondary at ${zoom}`);
+    assert.ok(width(zoom, 'tertiary') > widthAt(roadWidth.local, zoom), `tertiary at ${zoom}`);
+  }
+  for (const [zoom, expected] of [[12, 1.8], [15, 5.4]]) assert.equal(width(zoom, 'secondary'), expected);
+});
+
 test('a selected area\'s own map label can be found by kind in every place label layer', () => {
   // The WebGL map copies the selected city or neighbourhood's label above the pins, limited to the kinds its layer draws.
   const layers = mapStyle('light').layers;
