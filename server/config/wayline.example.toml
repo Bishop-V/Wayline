@@ -68,8 +68,8 @@ follows_wayline_privacy_rules = false
 #
 # The data folder. Empty means `data sync` can't run.
 folder = ""
-# What to build from, one of three. `areas` names Canadian provinces, territories or cities, such
-# as ["alberta", "british columbia"] or ["toronto"]: sync downloads and joins them, and the server
+# What to build from, one of three. `areas` names provinces, states, countries or cities, such
+# as ["alberta", "british columbia"] or ["vermont"]: sync downloads and joins them, and the server
 # states their coverage unless server.identity.coverage is set. The names are in
 # crates/wayline-kit/areas.toml. It needs osmium (osmium-tool) on PATH.
 areas = []

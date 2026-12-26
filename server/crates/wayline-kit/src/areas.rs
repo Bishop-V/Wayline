@@ -69,7 +69,7 @@ static AREAS: LazyLock<Vec<Area>> = LazyLock::new(|| {
     areas
 });
 
-/// Every area there is, each province or territory followed by its cities.
+/// Every area there is, each province, state or country followed by its cities.
 pub fn all_areas() -> &'static [Area] {
     &AREAS
 }
@@ -181,6 +181,36 @@ mod tests {
         for area in all_areas() {
             assert_eq!(find_area(&qualified(area)), Ok(area));
         }
+    }
+
+    #[test]
+    fn covers_north_america() {
+        for (written, path) in [
+            ("vermont", "north-america/us/vermont"),
+            ("new york", "north-america/us/new-york"),
+            (
+                "district of columbia",
+                "north-america/us/district-of-columbia",
+            ),
+            ("mexico", "north-america/mexico"),
+            ("new mexico", "north-america/us/new-mexico"),
+            ("panama", "central-america/panama"),
+        ] {
+            assert_eq!(find_area(written).expect(written).path, path);
+        }
+    }
+
+    #[test]
+    fn no_two_areas_share_a_download_unless_one_is_a_city_in_the_other() {
+        let mut paths: Vec<&str> = all_areas()
+            .iter()
+            .filter(|area| area.city.is_none())
+            .map(|area| area.path.as_str())
+            .collect();
+        let count = paths.len();
+        paths.sort_unstable();
+        paths.dedup();
+        assert_eq!(paths.len(), count);
     }
 
     #[test]

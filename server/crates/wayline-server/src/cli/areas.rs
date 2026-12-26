@@ -36,8 +36,8 @@ pub(crate) enum AreasCommand {
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Names {
-    /// Provinces, territories or cities, separated by spaces or commas. Quote a name of two
-    /// words.
+    /// Provinces, states, countries or cities, separated by spaces or commas. Quote a name of
+    /// two or more words.
     #[arg(required = true, value_name = "AREA")]
     names: Vec<String>,
 }

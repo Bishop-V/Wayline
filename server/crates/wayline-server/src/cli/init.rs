@@ -47,8 +47,8 @@ pub(crate) struct InitArgs {
     /// Where `wayline data sync` writes its data.
     #[arg(long)]
     data_folder: Option<String>,
-    /// Provinces, territories or cities to build, separated by commas, such as
-    /// "alberta,british columbia". `wayline data areas list` shows them.
+    /// Provinces, states, countries or cities to build, separated by commas, such as
+    /// "alberta,vermont". `wayline data areas list` shows them.
     #[arg(long, conflicts_with = "extract")]
     areas: Option<String>,
     /// A local .osm.pbf file or an https:// address to a map extract.
@@ -247,7 +247,7 @@ fn gather(args: &InitArgs, ask: bool) -> Result<Answers, String> {
     if args.areas.is_none() && args.extract.is_none() {
         let areas = prompt(
             &mut input,
-            "Areas to cover, such as alberta,british columbia (blank to give a map extract instead)",
+            "Areas to cover, such as alberta,vermont (blank to give a map extract instead)",
             "",
             |value| {
                 split_areas(value)

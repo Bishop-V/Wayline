@@ -15,8 +15,8 @@ pub struct DataSettings {
     /// The folder sync writes into: `current`, a link to the newest release, the releases
     /// themselves, and the work the build keeps between runs. Empty means sync can't run.
     pub folder: String,
-    /// The provinces, territories or cities to build, by name, such as `["alberta",
-    /// "british columbia"]`. Sync downloads and joins them. Set this, `extract` or
+    /// The provinces, states, countries or cities to build, by name, such as `["alberta",
+    /// "vermont"]`. Sync downloads and joins them. Set this, `extract` or
     /// `extract_url`.
     pub areas: Vec<String>,
     /// An OpenStreetMap extract on this machine, a `.osm.pbf` file. Set this or `extract_url`.
