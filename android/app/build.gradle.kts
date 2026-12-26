@@ -45,11 +45,15 @@ android {
     }
 }
 
-/** Copies the web app's config/region.json into the app, so both read the same map extent and coverage. */
+/** Copies the web app's config/region.json and config/contributions.json into the app. */
 abstract class SharedConfigTask : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val region: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val contributions: RegularFileProperty
 
     @get:OutputDirectory
     abstract val output: DirectoryProperty
@@ -59,11 +63,13 @@ abstract class SharedConfigTask : DefaultTask() {
         val directory = output.get().asFile
         directory.mkdirs()
         region.get().asFile.copyTo(directory.resolve("region.json"), overwrite = true)
+        contributions.get().asFile.copyTo(directory.resolve("contributions.json"), overwrite = true)
     }
 }
 
 val sharedConfig = tasks.register<SharedConfigTask>("copySharedConfig") {
     region.set(rootProject.layout.projectDirectory.file("../config/region.json"))
+    contributions.set(rootProject.layout.projectDirectory.file("../config/contributions.json"))
 }
 
 extensions.getByType<ApplicationAndroidComponentsExtension>().onVariants { variant ->

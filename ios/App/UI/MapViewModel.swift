@@ -146,6 +146,26 @@ final class MapViewModel {
     @ObservationIgnored private var syncAgain = false
     @ObservationIgnored private var editTask: Task<Void, Never>?
 
+    var contributionsConfig: ContributionsConfig { services.contributionsConfig }
+    private var osmContribute: OsmContributeClient { services.osmContribute }
+    @ObservationIgnored private let osmSessionStore = OsmSessionStore()
+    private(set) var osmUseTestServer = false
+    var osmEndpoint: OsmEndpoint { contributionsConfig.endpoint(useTestServer: osmUseTestServer) }
+    private(set) var osmSession: OsmSession?
+    private(set) var osmBusy = false
+    private(set) var osmError: String?
+    private(set) var handledOsmIds: Set<String> = []
+    private(set) var suggestEditPlace: Place?
+    private(set) var suggestEditInitialNote = ""
+    private(set) var suggestEditLoaded: LoadedOsmElement?
+    private(set) var suggestEditLoading = false
+    private(set) var pickingNewPlacePin = false
+    private(set) var currentZoom = 13.0
+    private(set) var newPlacePoint: LonLat?
+    private(set) var nearbyOsmDuplicates: [NearbyOsmFeature] = []
+    private(set) var loadingOsmDuplicates = false
+    private(set) var publicNoteOpen = false
+
     func signIn(username: String, password: String) {
         guard !accountBusy else { return }
         accountBusy = true
@@ -320,6 +340,11 @@ final class MapViewModel {
         recentSearches = recentSearchStore.load()
         savedLists = savedListStore.load()
         deviceSignIn = accountStore.signIn()
+        let useTest = osmSessionStore.loadUseTestServer()
+        osmUseTestServer = useTest
+        let endpointApi = services.contributionsConfig.endpoint(useTestServer: useTest).api
+        osmSession = osmSessionStore.loadSession().flatMap { $0.server == endpointApi ? $0 : nil }
+        handledOsmIds = osmSessionStore.loadHandledOsmIds()
         syncLists()
         offlineAreas = services.offlineManager.listAreas()
         allowMobileData = services.offlineManager.allowMobileData
@@ -703,6 +728,10 @@ final class MapViewModel {
 
     @discardableResult
     func handleBack() -> Bool {
+        if pickingNewPlacePin {
+            cancelAddMissingPlace()
+            return true
+        }
         let result = homeState.back()
         switch result.action {
         case .closeOfflineAreas:
@@ -776,6 +805,7 @@ final class MapViewModel {
 
     func onMapViewportChanged(center: LonLat, zoom: Double? = nil) {
         viewCenter = center
+        currentZoom = zoom ?? cameraZoom()
         guard !searchResultPlaces.isEmpty || searchResultsLoading else {
             showSearchThisArea = false
             return
@@ -1590,6 +1620,345 @@ final class MapViewModel {
                     .map(\.duration).min() else { continue }
                 if Task.isCancelled { return }
                 directions?.modeTimes[mode] = best
+            }
+        }
+    }
+
+    // MARK: - OpenStreetMap contributions
+
+    func setOsmUseTestServer(_ enabled: Bool) {
+        guard osmUseTestServer != enabled else { return }
+        osmUseTestServer = enabled
+        osmSessionStore.saveUseTestServer(enabled)
+        osmSession = osmSessionStore.loadSession().flatMap { $0.server == osmEndpoint.api ? $0 : nil }
+        osmError = nil
+    }
+
+    /// Builds the system-browser PKCE authorization URL and persists the pending state + verifier.
+    func beginOsmSignIn() -> URL? {
+        let ep = osmEndpoint
+        guard ep.loginAvailable else {
+            message = "OpenStreetMap sign-in is not set up for this server."
+            return nil
+        }
+        let state = OsmPkce.generateState()
+        let verifier = OsmPkce.generateVerifier()
+        let challenge = OsmPkce.codeChallenge(verifier: verifier)
+        osmSessionStore.savePendingAuth(PendingOsmAuth(state: state, verifier: verifier, server: ep.api))
+        return URL(string: OsmPkce.authorizeUrl(endpoint: ep, state: state, challenge: challenge))
+    }
+
+    func completeOsmSignIn(_ callbackUri: String) {
+        guard let pending = osmSessionStore.loadPendingAuth() else { return }
+        osmSessionStore.savePendingAuth(nil)
+        let ep = osmEndpoint
+        guard pending.server == ep.api else {
+            message = "This sign-in link has expired. Start again from Wayline."
+            return
+        }
+        switch OsmPkce.parseCallback(urlString: callbackUri, expectedState: pending.state) {
+        case .cancelled:
+            message = "Sign-in was cancelled."
+        case .error(let text):
+            message = text
+        case .code(let code):
+            osmBusy = true
+            osmError = nil
+            Task { @MainActor in
+                defer { osmBusy = false }
+                do {
+                    let session = try await osmContribute.exchangeCode(endpoint: ep, code: code, verifier: pending.verifier)
+                    osmSession = session
+                    osmSessionStore.saveSession(session)
+                    message = "Signed in to OpenStreetMap as \(session.userName)."
+                } catch {
+                    message = (error as? OsmContributeError)?.message ?? "The sign-in could not be completed."
+                }
+            }
+        }
+    }
+
+    func signOutOsm() {
+        let current = osmSession
+        osmSession = nil
+        osmSessionStore.saveSession(nil)
+        if let current {
+            let ep = osmEndpoint
+            let client = osmContribute
+            Task { await client.revokeToken(endpoint: ep, token: current.token) }
+        }
+    }
+
+    func questionFor(_ place: Place) -> PlaceQuestion? {
+        PlaceQuestionPicker.pick(place: place, config: contributionsConfig, handledOsmIds: handledOsmIds)
+    }
+
+    func nearbyQuestions(limit: Int = 5) -> [(place: Place, question: PlaceQuestion)] {
+        Array(nearbyPlaces.compactMap { place in questionFor(place).map { (place: place, question: $0) } }.prefix(limit))
+    }
+
+    func dismissQuestion(_ question: PlaceQuestion) {
+        osmSessionStore.markHandled(question.osmId)
+        handledOsmIds = osmSessionStore.loadHandledOsmIds()
+    }
+
+    func answerQuestion(place: Place, question: PlaceQuestion, choice: PlaceQuestionChoice) {
+        if choice.opensHoursEditor {
+            openSuggestEdit(place, initialNote: "Opening hours: ")
+            return
+        }
+        let session = osmSession
+        let ep = osmEndpoint
+        let today = PlaceQuestionPicker.todayIso()
+        let locale = Locale.current.identifier
+        osmBusy = true
+        osmError = nil
+        Task { @MainActor in
+            defer { osmBusy = false }
+            do {
+                if let session, !choice.tagChanges.isEmpty, let comment = choice.comment {
+                    let loaded = try await osmContribute.loadElement(endpoint: ep, osmId: question.osmId)
+                    if let key = choice.onlyIfMissingKey, !(loaded.tags[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        dismissQuestion(question)
+                        message = "Someone already added this. Thanks!"
+                    } else {
+                        let res = try await osmContribute.saveTags(
+                            endpoint: ep, token: session.token, loaded: loaded,
+                            changes: choice.tagChanges, comment: comment, survey: true, locale: locale
+                        )
+                        dismissQuestion(question)
+                        message = res != nil ? "Thanks. Your answer is on OpenStreetMap." : "Someone already added this. Thanks!"
+                    }
+                } else if let noteReport = choice.noteReport {
+                    let text = PlaceQuestionPicker.formatNoteText(
+                        placeName: place.name, osmId: question.osmId, report: noteReport, todayIso: today, osmWebsite: ep.website
+                    )
+                    _ = try await osmContribute.createNote(endpoint: ep, token: session?.token, point: place.point, text: text)
+                    dismissQuestion(question)
+                    message = "Thanks. Local mappers can now see your note."
+                } else {
+                    dismissQuestion(question)
+                    message = "Sign in with OpenStreetMap to save that answer directly."
+                }
+            } catch let err as OsmContributeError {
+                if err.status == 401 || err.status == 403 { signOutOsm() }
+                message = err.message
+            } catch {
+                message = "Could not save your answer."
+            }
+        }
+    }
+
+    func openSuggestEdit(_ place: Place, initialNote: String = "") {
+        suggestEditPlace = place
+        suggestEditInitialNote = initialNote
+        suggestEditLoaded = nil
+        osmError = nil
+        if osmSession != nil, let osmId = place.osmId, PlaceQuestionPicker.isValidOsmId(osmId) {
+            suggestEditLoading = true
+            let ep = osmEndpoint
+            Task { @MainActor in
+                defer { suggestEditLoading = false }
+                do {
+                    suggestEditLoaded = try await osmContribute.loadElement(endpoint: ep, osmId: osmId)
+                } catch let err as OsmContributeError {
+                    osmError = err.message
+                } catch {
+                    osmError = "Could not load this place from OpenStreetMap."
+                }
+            }
+        } else {
+            suggestEditLoading = false
+        }
+    }
+
+    func closeSuggestEdit() {
+        suggestEditPlace = nil
+        suggestEditLoaded = nil
+        suggestEditLoading = false
+        suggestEditInitialNote = ""
+        osmError = nil
+    }
+
+    func savePlaceEdit(_ draft: PlaceEditDraft) {
+        guard let session = osmSession, let loaded = suggestEditLoaded else { return }
+        let ep = osmEndpoint
+        let changes = OsmEditRules.buildEditTagChanges(currentTags: loaded.tags, draft: draft)
+        guard !changes.isEmpty else {
+            closeSuggestEdit()
+            return
+        }
+        osmBusy = true
+        osmError = nil
+        Task { @MainActor in
+            defer { osmBusy = false }
+            do {
+                _ = try await osmContribute.saveTags(
+                    endpoint: ep, token: session.token, loaded: loaded,
+                    changes: changes, comment: draft.comment, survey: draft.survey, locale: Locale.current.identifier
+                )
+                closeSuggestEdit()
+                message = "Saved your edit to OpenStreetMap."
+            } catch let err as OsmContributeError {
+                if err.status == 401 || err.status == 403 { signOutOsm() }
+                osmError = err.message
+            } catch {
+                osmError = "Could not save your edit."
+            }
+        }
+    }
+
+    func sendPlaceNote(place: Place, report: String) {
+        let ep = osmEndpoint
+        let today = PlaceQuestionPicker.todayIso()
+        let text = PlaceQuestionPicker.formatNoteText(
+            placeName: place.name, osmId: place.osmId, report: report, todayIso: today, osmWebsite: ep.website
+        )
+        osmBusy = true
+        osmError = nil
+        Task { @MainActor in
+            defer { osmBusy = false }
+            do {
+                _ = try await osmContribute.createNote(endpoint: ep, token: osmSession?.token, point: place.point, text: text)
+                closeSuggestEdit()
+                message = "Thanks. Local mappers can now see your note."
+            } catch let err as OsmContributeError {
+                osmError = err.message
+            } catch {
+                osmError = "Could not send note."
+            }
+        }
+    }
+
+    func beginAddMissingPlace(at point: LonLat? = nil) {
+        osmError = nil
+        if let point {
+            pickingNewPlacePin = false
+            openNewPlaceSheet(at: point)
+        } else {
+            selected = nil
+            directions = nil
+            currentZoom = cameraZoom()
+            pickingNewPlacePin = true
+            syncHomeOverlays()
+        }
+    }
+
+    func cancelAddMissingPlace() {
+        pickingNewPlacePin = false
+        newPlacePoint = nil
+        nearbyOsmDuplicates = []
+        osmError = nil
+    }
+
+    func confirmNewPlacePin() {
+        pickingNewPlacePin = false
+        openNewPlaceSheet(at: cameraCenter())
+    }
+
+    private func openNewPlaceSheet(at point: LonLat) {
+        newPlacePoint = point
+        nearbyOsmDuplicates = []
+        loadingOsmDuplicates = true
+        let ep = osmEndpoint
+        Task { @MainActor in
+            defer { loadingOsmDuplicates = false }
+            do {
+                nearbyOsmDuplicates = try await osmContribute.featuresNear(endpoint: ep, point: point, metres: 60)
+            } catch {
+                nearbyOsmDuplicates = []
+            }
+        }
+    }
+
+    func createMissingPlace(
+        category: MissingPlaceCategory,
+        name: String,
+        hours: String,
+        phone: String,
+        website: String,
+        wheelchair: String,
+        comment: String,
+        survey: Bool
+    ) {
+        guard let point = newPlacePoint, let session = osmSession else { return }
+        let ep = osmEndpoint
+        var tags = category.tags
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let h = hours.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let w = website.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !n.isEmpty { tags["name"] = n }
+        if !h.isEmpty { tags["opening_hours"] = h }
+        if !p.isEmpty { tags["phone"] = p }
+        if !w.isEmpty { tags["website"] = w }
+        if !wheelchair.isEmpty { tags["wheelchair"] = wheelchair }
+        osmBusy = true
+        osmError = nil
+        Task { @MainActor in
+            defer { osmBusy = false }
+            do {
+                _ = try await osmContribute.createPlace(
+                    endpoint: ep, token: session.token, point: point,
+                    tags: tags, comment: comment, survey: survey, locale: Locale.current.identifier
+                )
+                cancelAddMissingPlace()
+                message = "Added to OpenStreetMap."
+            } catch let err as OsmContributeError {
+                if err.status == 401 || err.status == 403 { signOutOsm() }
+                osmError = err.message
+            } catch {
+                osmError = "Could not add this place."
+            }
+        }
+    }
+
+    func sendMissingPlaceNote(report: String) {
+        guard let point = newPlacePoint else { return }
+        let ep = osmEndpoint
+        let today = PlaceQuestionPicker.todayIso()
+        let text = PlaceQuestionPicker.formatNoteText(placeName: nil, osmId: nil, report: report, todayIso: today, osmWebsite: ep.website)
+        osmBusy = true
+        osmError = nil
+        Task { @MainActor in
+            defer { osmBusy = false }
+            do {
+                _ = try await osmContribute.createNote(endpoint: ep, token: osmSession?.token, point: point, text: text)
+                cancelAddMissingPlace()
+                message = "Thanks. Local mappers can now see your note."
+            } catch let err as OsmContributeError {
+                osmError = err.message
+            } catch {
+                osmError = "Could not send note."
+            }
+        }
+    }
+
+    func openPublicNote() {
+        publicNoteOpen = true
+        osmError = nil
+    }
+
+    func closePublicNote() {
+        publicNoteOpen = false
+    }
+
+    func sendStandaloneNote(report: String) {
+        let point = cameraCenter()
+        let ep = osmEndpoint
+        let today = PlaceQuestionPicker.todayIso()
+        let text = PlaceQuestionPicker.formatNoteText(placeName: nil, osmId: nil, report: report, todayIso: today, osmWebsite: ep.website)
+        osmBusy = true
+        Task { @MainActor in
+            defer { osmBusy = false }
+            do {
+                _ = try await osmContribute.createNote(endpoint: ep, token: osmSession?.token, point: point, text: text)
+                publicNoteOpen = false
+                message = "Thanks. Local mappers can now see your note."
+            } catch let err as OsmContributeError {
+                message = err.message
+            } catch {
+                message = "Could not send note."
             }
         }
     }

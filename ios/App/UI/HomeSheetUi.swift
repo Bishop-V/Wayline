@@ -141,6 +141,8 @@ struct DraggableHomeSheet: View {
     let onRetryNearby: () -> Void
     /// The You tab's lists and recent places.
     var youContent: AnyView? = nil
+    /// The Contribute tab's OSM account, actions and quick questions.
+    var contributeContent: AnyView? = nil
 
     var body: some View {
         DraggableSheetContainer(
@@ -160,7 +162,11 @@ struct DraggableHomeSheet: View {
                         emptyContent(title: "You", body: "Saved lists and recent places will appear here.")
                     }
                 case .contribute:
-                    emptyContent(title: "Contribute", body: "Suggest place edits and add missing places to OpenStreetMap here.")
+                    if let contributeContent {
+                        contributeContent
+                    } else {
+                        emptyContent(title: "Contribute", body: "Suggest place edits and add missing places to OpenStreetMap here.")
+                    }
                 }
             }
         )

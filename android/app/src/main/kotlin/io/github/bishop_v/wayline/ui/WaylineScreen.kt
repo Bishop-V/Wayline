@@ -123,6 +123,11 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             vm.stopGuidance()
         }
     }
+    LaunchedEffect(Unit) {
+        io.github.bishop_v.wayline.OsmAuthCallback.uris.collect { uri ->
+            vm.completeOsmSignIn(uri)
+        }
+    }
     LaunchedEffect(guidanceActive, locationGranted) {
         if (guidanceActive && locationGranted) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAsked &&
@@ -181,7 +186,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     val directions = vm.directions
     val selected = vm.selected
     val home = vm.homeState
-    BackHandler(enabled = home.canGoBack) {
+    BackHandler(enabled = home.canGoBack || vm.pickingNewPlacePin) {
         focus.clearFocus()
         vm.handleBack()
     }
@@ -425,6 +430,13 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                             onShare = { share(context, selected) },
                             savedIn = vm.savedListNames(selected),
                             onSave = vm::openSavePicker,
+                            placeQuestion = vm.questionFor(selected),
+                            osmSignedIn = vm.osmSession != null,
+                            osmBusy = vm.osmBusy,
+                            onAnswerQuestion = { q, c -> vm.answerQuestion(selected, q, c) },
+                            onDismissQuestion = vm::dismissQuestion,
+                            onSuggestEdit = { vm.openSuggestEdit(selected) },
+                            onAddMissingPlaceHere = { vm.beginAddMissingPlace(selected.point) },
                             onClose = { vm.handleBack() },
                         )
                         if (vm.savePickerOpen) {
@@ -493,6 +505,24 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                     onSelectPlace = { place -> focus.clearFocus(); vm.choose(place) },
                                     onChooseRecent = { recent -> focus.clearFocus(); vm.chooseRecentSearch(recent) },
                                     onClearRecents = vm::clearRecentSearches,
+                                )
+                            },
+                            contributeContent = {
+                                ContributeTabContent(
+                                    session = vm.osmSession,
+                                    useTestServer = vm.osmUseTestServer,
+                                    loginAvailable = vm.osmEndpoint.loginAvailable,
+                                    busy = vm.osmBusy,
+                                    nearbyQuestions = vm.nearbyQuestions(),
+                                    expanded = home.detent != SheetDetent.SMALL,
+                                    onSignIn = { vm.beginOsmSignIn()?.let(uriHandler::openUri) },
+                                    onSignOut = vm::signOutOsm,
+                                    onToggleTestServer = vm::updateOsmUseTestServer,
+                                    onAddPlace = { vm.beginAddMissingPlace() },
+                                    onLeaveNote = vm::openPublicNote,
+                                    onAnswerChoice = vm::answerQuestion,
+                                    onDismissQuestion = vm::dismissQuestion,
+                                    onOpenPlace = { place -> focus.clearFocus(); vm.selectMapPlace(place) },
                                 )
                             },
                         )
@@ -614,6 +644,69 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     vm.confirmOfflineSelection(bounds)
                 },
                 onCancel = vm::cancelOfflineSelection,
+            )
+        }
+
+        if (vm.pickingNewPlacePin) {
+            AddPlacePinOverlay(
+                zoom = vm.currentZoom,
+                onUseSpot = vm::confirmNewPlacePin,
+                onCancel = vm::cancelAddMissingPlace,
+            )
+        }
+
+        vm.suggestEditPlace?.let { editPlace ->
+            SuggestEditSheet(
+                place = editPlace,
+                session = vm.osmSession,
+                loaded = vm.suggestEditLoaded,
+                loading = vm.suggestEditLoading,
+                saving = vm.osmBusy,
+                error = vm.osmError,
+                loginAvailable = vm.osmEndpoint.loginAvailable,
+                initialNoteText = vm.suggestEditInitialNote,
+                useTestServer = vm.osmUseTestServer,
+                onSignIn = { vm.beginOsmSignIn()?.let(uriHandler::openUri) },
+                onSaveEdit = vm::savePlaceEdit,
+                onSendNote = { report -> vm.sendPlaceNote(editPlace, report) },
+                onDismiss = vm::closeSuggestEdit,
+            )
+        }
+
+        vm.newPlacePoint?.let { pt ->
+            AddMissingPlaceSheet(
+                point = pt,
+                session = vm.osmSession,
+                nearbyDuplicates = vm.nearbyOsmDuplicates,
+                loadingDuplicates = vm.loadingOsmDuplicates,
+                saving = vm.osmBusy,
+                error = vm.osmError,
+                useTestServer = vm.osmUseTestServer,
+                onOpenDuplicate = { dup ->
+                    vm.cancelAddMissingPlace()
+                    vm.selectMapPlace(
+                        Place(
+                            id = dup.osmId,
+                            name = dup.name,
+                            point = dup.point,
+                            kind = dup.tags["amenity"] ?: dup.tags["shop"] ?: dup.tags["leisure"] ?: "place",
+                            osmId = dup.osmId,
+                        ),
+                    )
+                },
+                onCreatePlace = vm::createMissingPlace,
+                onSendNote = vm::sendMissingPlaceNote,
+                onDismiss = vm::cancelAddMissingPlace,
+            )
+        }
+
+        if (vm.publicNoteOpen) {
+            PublicNoteDialog(
+                point = vm.cameraCenter(),
+                saving = vm.osmBusy,
+                useTestServer = vm.osmUseTestServer,
+                onSend = vm::sendStandaloneNote,
+                onDismiss = vm::closePublicNote,
             )
         }
 

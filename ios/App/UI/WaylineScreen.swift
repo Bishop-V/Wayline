@@ -155,6 +155,14 @@ struct WaylineScreen: View {
                         onCancel: { vm.cancelOfflineSelection() }
                     )
                 }
+
+                if vm.pickingNewPlacePin {
+                    AddPlacePinOverlay(
+                        zoom: vm.currentZoom,
+                        onUseSpot: { vm.confirmNewPlacePin() },
+                        onCancel: { vm.cancelAddMissingPlace() }
+                    )
+                }
             }
             .fullScreenCover(isPresented: Binding(
                 get: { vm.offlineScreenOpen },
@@ -248,6 +256,76 @@ struct WaylineScreen: View {
                 }
                 .presentationDetents([.medium, .large])
             }
+        }
+        .sheet(isPresented: Binding(
+            get: { vm.suggestEditPlace != nil },
+            set: { open in if !open { vm.closeSuggestEdit() } }
+        )) {
+            if let editPlace = vm.suggestEditPlace {
+                SuggestEditSheet(
+                    place: editPlace,
+                    session: vm.osmSession,
+                    loaded: vm.suggestEditLoaded,
+                    loading: vm.suggestEditLoading,
+                    saving: vm.osmBusy,
+                    error: vm.osmError,
+                    loginAvailable: vm.osmEndpoint.loginAvailable,
+                    initialNoteText: vm.suggestEditInitialNote,
+                    useTestServer: vm.osmUseTestServer,
+                    onSignIn: { if let url = vm.beginOsmSignIn() { openURL(url) } },
+                    onSaveEdit: { vm.savePlaceEdit($0) },
+                    onSendNote: { vm.sendPlaceNote(place: editPlace, report: $0) },
+                    onDismiss: { vm.closeSuggestEdit() }
+                )
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { vm.newPlacePoint != nil },
+            set: { open in if !open { vm.cancelAddMissingPlace() } }
+        )) {
+            if let pt = vm.newPlacePoint {
+                AddMissingPlaceSheet(
+                    point: pt,
+                    session: vm.osmSession,
+                    nearbyDuplicates: vm.nearbyOsmDuplicates,
+                    loadingDuplicates: vm.loadingOsmDuplicates,
+                    saving: vm.osmBusy,
+                    error: vm.osmError,
+                    useTestServer: vm.osmUseTestServer,
+                    onOpenDuplicate: { dup in
+                        vm.cancelAddMissingPlace()
+                        vm.selectMapPlace(
+                            Place(
+                                id: dup.osmId,
+                                name: dup.name,
+                                point: dup.point,
+                                kind: dup.tags["amenity"] ?? dup.tags["shop"] ?? dup.tags["leisure"] ?? "place",
+                                osmId: dup.osmId
+                            )
+                        )
+                    },
+                    onCreatePlace: { category, name, hours, phone, website, wheelchair, comment, survey in
+                        vm.createMissingPlace(
+                            category: category, name: name, hours: hours, phone: phone,
+                            website: website, wheelchair: wheelchair, comment: comment, survey: survey
+                        )
+                    },
+                    onSendNote: { vm.sendMissingPlaceNote(report: $0) },
+                    onDismiss: { vm.cancelAddMissingPlace() }
+                )
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { vm.publicNoteOpen },
+            set: { open in if !open { vm.closePublicNote() } }
+        )) {
+            PublicNoteSheet(
+                point: vm.cameraCenter(),
+                saving: vm.osmBusy,
+                useTestServer: vm.osmUseTestServer,
+                onSend: { vm.sendStandaloneNote(report: $0) },
+                onDismiss: { vm.closePublicNote() }
+            )
         }
         .onAppear {
             vm.onSpeak = { [announcer] in announcer.speak($0) }
@@ -508,6 +586,22 @@ struct WaylineScreen: View {
                                 onSelectPlace: { vm.choose($0) },
                                 onChooseRecent: { vm.chooseRecentSearch($0) },
                                 onClearRecents: { vm.clearRecentSearches() }
+                            )),
+                            contributeContent: AnyView(ContributeTabContent(
+                                session: vm.osmSession,
+                                useTestServer: vm.osmUseTestServer,
+                                loginAvailable: vm.osmEndpoint.loginAvailable,
+                                busy: vm.osmBusy,
+                                nearbyQuestions: vm.nearbyQuestions(),
+                                expanded: home.detent != .small,
+                                onSignIn: { if let url = vm.beginOsmSignIn() { openURL(url) } },
+                                onSignOut: { vm.signOutOsm() },
+                                onToggleTestServer: { vm.setOsmUseTestServer($0) },
+                                onAddPlace: { vm.beginAddMissingPlace() },
+                                onLeaveNote: { vm.openPublicNote() },
+                                onAnswerChoice: { place, q, c in vm.answerQuestion(place: place, question: q, choice: c) },
+                                onDismissQuestion: { vm.dismissQuestion($0) },
+                                onOpenPlace: { vm.selectMapPlace($0) }
                             ))
                         )
                         HomeBottomBar(selected: home.tab) { vm.selectTab($0) }

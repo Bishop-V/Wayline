@@ -6,7 +6,7 @@ How people fix and add to Google Maps. Wayline's edits go to OpenStreetMap inste
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Sign in, open the place, choose "Suggest an edit", then the thing to change. Several things can be changed at once. Fields: name, category, hours, phone, website, location (address, pin, or spot inside a bigger venue), "closed or not here", and EV connectors. Only in some countries. | [Suggest an edit help (computer)][hc-edit] | **Partly.** Guided place editor for details, hours and pin moves; one-tap place questions; places that serve food or drink also get a Menu link field (`website:menu`); "Add a detail" offers the extra details that fit the type of place, from the OpenStreetMap editors' shared presets; signed-in OpenStreetMap users save straight to OpenStreetMap, others file a Note ([contributions.md](../contributions.md), [place-editor.ts](../../src/place-editor.ts)). |
+| Sign in, open the place, choose "Suggest an edit", then the thing to change. Several things can be changed at once. Fields: name, category, hours, phone, website, location (address, pin, or spot inside a bigger venue), "closed or not here", and EV connectors. Only in some countries. | [Suggest an edit help (computer)][hc-edit] | **Partly.** Guided place editor for details, hours and pin moves; one-tap place questions; places that serve food or drink also get a Menu link field (`website:menu`); "Add a detail" offers the extra details that fit the type of place, from the OpenStreetMap editors' shared presets; signed-in OpenStreetMap users save straight to OpenStreetMap, others file a Note ([contributions.md](../contributions.md), [place-editor.ts](../../src/place-editor.ts)). Android ([ContributeUi.kt](../../android/app/src/main/kotlin/io/github/bishop_v/wayline/ui/ContributeUi.kt)) and iOS ([ContributeUi.swift](../../ios/App/UI/ContributeUi.swift)) also support OpenStreetMap sign-in, `Suggest an edit` on place sheets, one-tap questions, and public Notes. |
 | If you know something is wrong but not the right value, choose "Don't know, but this is incorrect". Adding a photo helps the check. | [Suggest an edit help (computer)][hc-edit] | **Matches.** Report a data problem files an OpenStreetMap Note. |
 | A renamed or replaced business: mark the old one permanently closed and add the new one as a missing place. | [Suggest an edit help (computer)][hc-edit] | **Not checked.** |
 | Features and services (for example wheelchair access or payment types) can only be edited in the phone app: About > Features > Edit features, each set to True, False or Unsure. | [Suggest an edit help (computer)][hc-edit] | **Doesn't match.** The web editors can change any detail, including features and services. |
@@ -18,7 +18,7 @@ How people fix and add to Google Maps. Wayline's edits go to OpenStreetMap inste
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web: search the address, then click "Add a missing place". The place becomes public once added, within an eligibility policy. | [Add a place help][hc-add-place] | **Matches.** "Add a missing place" in the map menu walks newcomers through adding a place in plain language. |
+| Web: search the address, then click "Add a missing place". The place becomes public once added, within an eligibility policy. | [Add a place help][hc-add-place] | **Matches.** "Add a missing place" in the web map menu and on Android and iOS (from the `Contribute` tab or a dropped pin) walks newcomers through adding a place in plain language with nearby duplicate checks. |
 | **Not confirmed:** which fields a new place requires. | | |
 
 ## Roads
@@ -40,7 +40,7 @@ How people fix and add to Google Maps. Wayline's edits go to OpenStreetMap inste
 | Google Maps | Source | Wayline today |
 |---|---|---|
 | Android: Contribute > View your profile > Edits. Each edit is Pending, Accepted or Not accepted. You can't cancel a submitted edit, and an accepted edit may take time to show. The list is private. | [Edit status help][hc-edit-status] | **Doesn't match.** OpenStreetMap shows a person's changesets on their profile. |
-| Android's Contribute tab offers tasks: places to review, photos to add, questions to answer, missing details and facts to check. | [Contribute help][hc-contribute] | **Partly.** Place questions ask one thing at a time ([type-questions.ts](../../src/type-questions.ts)). |
+| Android's Contribute tab offers tasks: places to review, photos to add, questions to answer, missing details and facts to check. | [Contribute help][hc-contribute] | **Partly.** Web, Android, and iOS ask one-tap place questions one thing at a time ([type-questions.ts](../../src/type-questions.ts), `PlaceQuestionPicker`); the mobile `Contribute` tab lists nearby questions, `Add a missing place`, and public notes. |
 
 ## Local Guides
 
