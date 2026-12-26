@@ -76,7 +76,7 @@ final class OsmContributeTests: XCTestCase {
         draft.outdoorSeating = "yes"
         let changes = OsmEditRules.buildEditTagChanges(currentTags: currentTags, draft: draft)
         XCTAssertEqual("+1-555-0199", changes["contact:phone"] ?? nil)
-        XCTAssertNil(changes["phone"])
+        XCTAssertFalse(changes.keys.contains("phone"))
         XCTAssertEqual("yes", changes["outdoor_seating"] ?? nil)
 
         let config = ContributionsConfig()
@@ -97,7 +97,7 @@ final class OsmContributeTests: XCTestCase {
 
         let noHours = Place(
             id: "p1", name: "Roast Co", point: LonLat(0.0, 0.0), kind: "cafe",
-            wheelchair: "yes", osmId: "node/10", checkDate: "2026-12-01"
+            osmId: "node/10", wheelchair: "yes", checkDate: "2026-12-01"
         )
         XCTAssertEqual(.openingHours, PlaceQuestionPicker.pick(place: noHours, config: config, handledOsmIds: [], todayIso: "2026-12-26")?.kind)
 

@@ -1731,7 +1731,7 @@ final class MapViewModel {
                     }
                 } else if let noteReport = choice.noteReport {
                     let text = PlaceQuestionPicker.formatNoteText(
-                        placeName: place.name, osmId: question.osmId, report: noteReport, todayIso: today, website: ep.website
+                        placeName: place.name, osmId: question.osmId, report: noteReport, todayIso: today, osmWebsite: ep.website
                     )
                     _ = try await osmContribute.createNote(endpoint: ep, token: session?.token, point: place.point, text: text)
                     dismissQuestion(question)
@@ -1812,7 +1812,7 @@ final class MapViewModel {
         let ep = osmEndpoint
         let today = PlaceQuestionPicker.todayIso()
         let text = PlaceQuestionPicker.formatNoteText(
-            placeName: place.name, osmId: place.osmId, report: report, todayIso: today, website: ep.website
+            placeName: place.name, osmId: place.osmId, report: report, todayIso: today, osmWebsite: ep.website
         )
         osmBusy = true
         osmError = nil
@@ -1917,7 +1917,7 @@ final class MapViewModel {
         guard let point = newPlacePoint else { return }
         let ep = osmEndpoint
         let today = PlaceQuestionPicker.todayIso()
-        let text = PlaceQuestionPicker.formatNoteText(placeName: nil, osmId: nil, report: report, todayIso: today, website: ep.website)
+        let text = PlaceQuestionPicker.formatNoteText(placeName: nil, osmId: nil, report: report, todayIso: today, osmWebsite: ep.website)
         osmBusy = true
         osmError = nil
         Task { @MainActor in
@@ -1947,7 +1947,7 @@ final class MapViewModel {
         let point = cameraCenter()
         let ep = osmEndpoint
         let today = PlaceQuestionPicker.todayIso()
-        let text = PlaceQuestionPicker.formatNoteText(placeName: nil, osmId: nil, report: report, todayIso: today, website: ep.website)
+        let text = PlaceQuestionPicker.formatNoteText(placeName: nil, osmId: nil, report: report, todayIso: today, osmWebsite: ep.website)
         osmBusy = true
         Task { @MainActor in
             defer { osmBusy = false }
