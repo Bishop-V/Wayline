@@ -38,18 +38,18 @@ export type WidthStops = readonly (readonly [zoom: number, width: number])[];
  * Google Maps.
  */
 export const roadWidth = {
-  local: [[12, 0.4], [13, 0.8], [14, 1.7], [15, 3.5], [16, 6], [17, 11], [18, 21], [20, 84]],
+  local: [[12, 0.4], [13, 0.8], [14, 1.7], [15, 3.5], [16, 8], [17, 11], [18, 21], [20, 84]],
   // Main streets step down by class at city zoom, so a through street reads apart from a smaller one, and meet again
   // close in. `major` is a secondary road, and any main road of no other class here.
-  major: [[6, 0], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 15], [18, 29], [20, 116]],
-  tertiary: [[6, 0], [12, 1.2], [14, 2.6], [15, 4.2], [16, 7.5], [17, 15], [18, 29], [20, 116]],
+  major: [[6, 0], [12, 1.8], [14, 3.6], [15, 5.4], [16, 13], [17, 15], [18, 29], [20, 116]],
+  tertiary: [[6, 0], [12, 1.2], [14, 2.6], [15, 4.2], [16, 12], [17, 15], [18, 29], [20, 116]],
   // Primary roads link towns across a province, so they show as thin lines from the overview, where the basemap first
   // carries them (zoom 7), instead of fading in with secondary roads.
-  primary: [[6, 0], [7, 0.6], [9, 1], [12, 2.4], [14, 4.4], [15, 6.4], [16, 9], [17, 15], [18, 29], [20, 116]],
+  primary: [[6, 0], [7, 0.6], [9, 1], [12, 2.4], [14, 4.4], [15, 6.4], [16, 13.5], [17, 15], [18, 29], [20, 116]],
   // Motorways and trunk roads keep a clear width when zoomed out, so a highway reads as one unbroken line.
-  highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 9.5], [17, 17], [18, 32], [20, 128]],
+  highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 14], [17, 17], [18, 32], [20, 128]],
   // Service roads, driveways and parking aisles share one width, as on Google Maps, where they all draw alike.
-  service: [[15.5, 2.5], [16, 3.5], [17, 6.5], [18, 13], [20, 52]],
+  service: [[15.5, 2.5], [16, 5], [17, 6.5], [18, 13], [20, 52]],
 } satisfies Record<string, WidthStops>;
 
 /** The same exponential (base 1.6) curve MapLibre draws between `stops`. */
