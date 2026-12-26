@@ -49,6 +49,10 @@ These questions are on for the live map (`placeQuestions: true`).
 
 ## The full map editor
 
+The full editor is **off on the live map** for now (`fullEditor: false`): it can't save there yet, so its menu items are hidden and an `#edit` address just opens the map. Open Wayline with `?osm=test` to use it. Suggest an edit, the place questions, adding a place and moving a pin are not affected.
+
+When it is on:
+
 "Edit the map" in the menu, "Edit the map here" when right-clicking the map, or an address ending in `#edit` (or `#edit=zoom/lat/lon`) opens a full-screen editor for anything on OpenStreetMap, not only places. It is a lighter take on openstreetmap.org's iD editor, written for people who have never edited OpenStreetMap, and it works in any city.
 
 - **Looking around.** The editor has its own map on top of a faded basemap. Roads, paths, buildings, parks and points are drawn from OpenStreetMap's live data, which loads for the part of the map in view once it is zoomed in close (zoom 16). Zoomed out past that, the editor draws none of it, only the basemap and a "Zoom in" prompt. Lines with no type of their own, usually part of an area's outline, are plain grey. To keep the map calm, a line's corners only show while it is hovered or selected, junctions and tagged corners (crossings, traffic signals) only show when zoomed in very close, and points grow as the map zooms in. A red W.I.P. label next to the editor's name says it is still being built. Nothing changes until something is selected. Saves are available only on the OpenStreetMap test server for now (`?osm=test`).
@@ -68,7 +72,7 @@ If someone else changed the same feature in the meantime, OpenStreetMap refuses 
 
 The kinds of feature and their fields come from iD's tagging schema: 1,661 kinds and 522 fields, built into `src/editor-presets.json` by `node scripts/build-editor-presets.mjs` after updating `@openstreetmap/id-tagging-schema`. They load only when the editor opens (about 120 KB compressed). The editor draws its own map, so it needs WebGL.
 
-The full editor is on for the live map (`fullEditor: true`). With `?osm=test` it is always on.
+With `?osm=test` it is always on, whatever `fullEditor` says.
 
 ## Trying edits on the test server
 
@@ -122,7 +126,7 @@ To test against OpenStreetMap's development server, register an application at `
 - `addPlaces`: shows "Add a missing place" on the live map. On.
 - `movePlaces`: shows "Fix where it is on the map" on the live map. On.
 - `placeQuestions`: adds questions that fit the kind of place to Suggest an edit. On.
-- `fullEditor`: shows "Edit the map" in the menu and on right-click, which opens the full map editor. On. Saving is available only on the test server for now.
+- `fullEditor`: shows "Edit the map" in the menu and on right-click, which opens the full map editor. Off: saving is available only on the test server for now.
 - `testWebsite`, `testApi`, `testClientId`: the test server used with `?osm=test`.
 
 ## Data
