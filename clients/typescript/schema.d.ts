@@ -963,6 +963,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/transit/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find transit stops by name
+         * @description Stops and stations of the server's own timetables whose names match `q`, best first, with the
+         *     stop ids departure boards take. With `lat` and `lon`, nearer stops rank higher. It asks the
+         *     local MOTIS in every mode, so what someone types is never sent to Transitous.
+         */
+        get: operations["search_stops"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/transit/stops/{id}": {
         parameters: {
             query?: never;
@@ -2594,6 +2616,19 @@ export interface components {
          * @enum {string}
          */
         TransitSource: "local" | "transitous";
+        /** @description One stop found by name. */
+        TransitStopMatch: {
+            /** @description The areas the stop is in, as the transit engine names them, the most telling first. */
+            areas: string[];
+            /** @description The feed stop ID, as `/transit/stops/{id}` and `/transit/departures` take it. */
+            id: string;
+            /** @description Stop position as `[longitude, latitude]`. */
+            location: number[];
+            /** @description The kinds of service the stop has, when known. */
+            modes: components["schemas"]["TransitMode"][];
+            /** @description Stop name. */
+            name: string;
+        };
         /** @description The answer to `GET /api/wayline/v1/transit/stops/{id}`. */
         TransitStopResponse: {
             /** @description The requested stop ID. */
@@ -2612,6 +2647,15 @@ export interface components {
             stop_code?: string | null;
             /** @description IANA time zone for the stop, when known. */
             time_zone?: string | null;
+        };
+        /** @description The answer to `GET /api/wayline/v1/transit/stops`. */
+        TransitStopSearchResponse: {
+            /** @description Data sources and engines to credit. */
+            providers: components["schemas"]["Provider"][];
+            /** @description The Wayline server that answered. */
+            source: components["schemas"]["Source"];
+            /** @description The stops, best first. */
+            stops: components["schemas"]["TransitStopMatch"][];
         };
         /** @description When a transit trip should start or arrive. */
         TransitTiming: {
@@ -5283,6 +5327,55 @@ export interface operations {
             };
             /** @description Transitous limit reached */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The transit planner didn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    search_stops: {
+        parameters: {
+            query: {
+                /** @description The name to look for, 1 to 200 characters */
+                q: string;
+                /** @description Latitude to prefer stops near, with `lon` */
+                lat?: number;
+                /** @description Longitude to prefer stops near, with `lat` */
+                lon?: number;
+                /** @description Language tag for names, such as `fr` */
+                lang?: string;
+                /** @description Most stops, 1 to 20; 10 when missing */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stops, best first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransitStopSearchResponse"];
+                };
+            };
+            /** @description A missing query or an invalid parameter */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -86,9 +86,9 @@ impl Road {
     /// Road fill width at map zoom 18 in CSS pixels, as `roadWidth` in `src/map-detail.ts`.
     fn pixels_18(self) -> f64 {
         match self {
-            Self::Local => 48.0,
-            Self::Major => 70.0,
-            Self::Highway => 72.0,
+            Self::Local => 36.0,
+            Self::Major => 60.0,
+            Self::Highway => 62.0,
         }
     }
 

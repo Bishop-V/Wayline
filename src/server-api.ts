@@ -224,6 +224,10 @@ export const serverSearch = (server: string | URL, query: { q: string; lat?: str
 export const serverSearchSuggest = (server: string | URL, query: { q: string; lat?: string; lon?: string; limit?: string }, options?: Options) =>
   getJson(server, '/api/wayline/v1/search/suggest', { ...options, query });
 
+/** The nearest address and place to a point, from `/reverse`. */
+export const serverReverse = (server: string | URL, query: { lat: string; lon: string }, options?: Options) =>
+  getJson(server, '/api/wayline/v1/reverse', { ...options, query });
+
 /** The places in a box (west,south,east,north), nearest its middle first, optionally only some kinds, from `/places`. */
 export const serverPlacesIn = (server: string | URL, query: { bbox: string; kind?: string; limit?: string }, options?: Options) =>
   getJson(server, '/api/wayline/v1/places', { ...options, query });

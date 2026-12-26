@@ -14,8 +14,6 @@ ignore = [
     # chrono: opening-hours, the Rust reader of OpenStreetMap opening_hours,
     # is built on it.
     { id = "RUSTSEC-2026-0543", reason = "opening-hours needs chrono; no maintained alternative reads OpenStreetMap opening_hours" },
-    # chrono-tz: opening-hours takes the place's time zone as a chrono time zone.
-    { id = "RUSTSEC-2026-0555", reason = "opening-hours needs a chrono time zone for the place's own zone" },
 ]
 
 [licenses]

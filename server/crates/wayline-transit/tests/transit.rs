@@ -26,10 +26,18 @@ const TRIP_LONDON_PARIS: &str = include_str!("fixtures/trip-london-paris.json");
 /// What MOTIS answers for a stop it knows when nothing leaves soon.
 const STOPTIMES_QUIET: &str = r#"{"stopTimes": [], "place": {"name": "Harbour Steps", "stopId": "bergen_9", "lat": 60.39, "lon": 5.32, "tz": "Europe/Oslo"}}"#;
 
+/// What MOTIS answers for a stop search: two stops, and an address a filter must drop.
+const GEOCODE_STOPS: &str = r#"[
+    {"type": "STOP", "id": "oslo_1", "name": "Harbour Steps", "lat": 59.91, "lon": 10.75, "modes": ["REGIONAL_RAIL", "SUBWAY", "SUBURBAN"], "areas": [{"name": "Oslo"}, {"name": "Norway"}]},
+    {"type": "STOP", "id": "lima_7", "name": "Plaza Norte", "lat": -12.0, "lon": -77.05},
+    {"type": "ADDRESS", "id": "", "name": "Harbour Street 1", "lat": 59.9, "lon": 10.7}
+]"#;
+
 async fn spawn_mock_motis() -> (String, Arc<Mutex<Vec<(String, HeaderMap)>>>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let seen_clone = Arc::clone(&seen);
     let seen_boards = Arc::clone(&seen);
+    let seen_searches = Arc::clone(&seen);
 
     let app = Router::new()
         .route(
@@ -64,6 +72,20 @@ async fn spawn_mock_motis() -> (String, Arc<Mutex<Vec<(String, HeaderMap)>>>) {
                         status,
                         [(axum::http::header::CONTENT_TYPE, "application/json")],
                         body,
+                    )
+                }
+            }),
+        )
+        .route(
+            "/api/v1/geocode",
+            get(move |headers: HeaderMap, req: Request| {
+                let seen = Arc::clone(&seen_searches);
+                async move {
+                    seen.lock().unwrap().push((req.uri().to_string(), headers));
+                    (
+                        StatusCode::OK,
+                        [(axum::http::header::CONTENT_TYPE, "application/json")],
+                        GEOCODE_STOPS,
                     )
                 }
             }),
@@ -405,4 +427,60 @@ async fn refuses_modes_that_are_not_transit() {
             .expect("an answer");
         assert_eq!(answer.status(), StatusCode::BAD_REQUEST, "{mode}");
     }
+}
+
+#[tokio::test]
+async fn finds_stops_by_name_on_the_local_engine() {
+    let (motis_url, seen) = spawn_mock_motis().await;
+    let config = Config {
+        mode: TransitRoutingMode::Transitous,
+        motis_url,
+        transitous_url: "http://127.0.0.1:1".to_owned(),
+        contact: "https://example.org".to_owned(),
+        ..Config::default()
+    };
+    let module = Arc::new(Transit::build(config, &Shared::new()).await.expect("build"));
+    let router = module.routes();
+    let ask = |uri: &str| {
+        let request = Request::builder()
+            .uri(uri)
+            .header("cookie", "session=secret")
+            .body(Body::empty())
+            .unwrap();
+        router.clone().oneshot(request)
+    };
+
+    let res = ask("/transit/stops?q=%20harbour%20&lat=59.9&lon=10.7&lang=nb&limit=3")
+        .await
+        .expect("response");
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["cache-control"], "no-store");
+    let body: Value =
+        serde_json::from_slice(&to_bytes(res.into_body(), 100_000).await.unwrap()).unwrap();
+    let stops = body["stops"].as_array().unwrap();
+    assert_eq!(stops.len(), 2);
+    assert_eq!(stops[0]["id"], "oslo_1");
+    assert_eq!(stops[0]["location"], serde_json::json!([10.75, 59.91]));
+    assert_eq!(stops[0]["modes"], serde_json::json!(["rail", "metro"]));
+    assert_eq!(stops[0]["areas"], serde_json::json!(["Oslo", "Norway"]));
+    assert_eq!(stops[1]["modes"], serde_json::json!([]));
+
+    let (uri, headers) = seen.lock().unwrap().last().cloned().unwrap();
+    for part in ["text=harbour", "type=STOP", "numResults=3", "language=nb"] {
+        assert!(uri.contains(part), "{part} missing from the request");
+    }
+    assert!(uri.contains("place=59.900000%2C10.700000"));
+    assert!(headers.get("cookie").is_none());
+
+    for bad in [
+        "/transit/stops",
+        "/transit/stops?q=%20",
+        "/transit/stops?q=a&lat=59",
+        "/transit/stops?q=a&limit=21",
+        "/transit/stops?q=a&lang=x%26y",
+    ] {
+        let res = ask(bad).await.expect("response");
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(seen.lock().unwrap().len(), 1);
 }

@@ -21,6 +21,7 @@ import { setupMapLayers } from './map-layers-ui';
 import { dialogOpen, matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
 import { setupRecents } from './recents';
 import { mapHash, parseMapHash } from './embed-code';
+import { createPlaceReviews } from './place-reviews';
 import { createSharing, formatPoint, placeLink } from './share';
 import { formatCoordinates } from './map-measure';
 import { createMeasureTool } from './measure-tool';
@@ -71,28 +72,16 @@ import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, savedLocation, savedView, startView } from './start-view';
 import type { StartView } from './start-view';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
-import {
-  noteReviewChange, placeRatings, placeReviews, reviewPlaceUrl, reviewSummary, sortReviews,
-  withRecentChanges,
-} from './reviews';
-import type { Review } from './reviews';
-import { ratingStars, reviewItem } from './review-item';
-import {
-  maximumOpinion, newReview, placeSubject, reviewDeletion, reviewEdit, signPayload, submitReview,
-} from './mangrove';
-import type { ReviewDraft } from './mangrove';
-import { accountReviewKeys, forgetReviewKeys, ownReviewers, signingKey } from './review-key';
-import { reviewerPictureAddress, serverReviewerPictures, thisSite, thisSiteMeta } from './server-api';
-import type { AccountReviewKey, WaylineAccount } from './account-api';
-import { accountName } from './account-picture-rules';
-import type { ReviewSort } from './reviews';
+import { placeRatings } from './reviews';
+import { thisSiteMeta } from './server-api';
 import { formatDistance, renderCyclingElevation } from './route-presentation';
 import { createDirectionsPanel } from './directions-panel';
 import { createSearchPanel } from './search-panel';
 import { createRouteStops, maxDestinations } from './route-stops';
+import { createRouteSuggestions } from './route-suggestions';
 import type { Endpoint } from './route-stops';
 import { setupTooltips } from './tooltips';
-import { action, byId, element, externalLink, icon, iconAction, initializeIcons, message, setControlLabel, websiteUrl } from './ui';
+import { action, byId, element, icon, iconAction, initializeIcons, setControlLabel, websiteUrl } from './ui';
 import { areaForecast, weatherCell, weatherCreditLabel } from './weather';
 
 declare global {
@@ -208,11 +197,28 @@ const sidebarSwitch = byId<HTMLInputElement>('show-sidebar');
 const routeInputs: Record<Endpoint, HTMLInputElement> = { from: byId('route-from'), to: byId('route-to') };
 const routeDate = byId<HTMLInputElement>('route-date');
 const routeTiming = byId<HTMLSelectElement>('route-timing');
-const routeSuggestions = byId('route-suggestions');
-const routePlaces = byId('route-place-list');
-const routeLocation = byId<HTMLButtonElement>('route-location');
-const routeSuggestionStatus = byId('route-suggestion-status');
 const endpoints: Partial<Record<Endpoint, Place>> = {};
+const deviceLocationLabel = 'Your location';
+const routeSuggestions = createRouteSuggestions({
+  inputs: routeInputs,
+  endpoints,
+  routeStops: () => routeStops,
+  recent: readLocal<Place[]>('route-recent', []),
+  storeRecent: (places) => storeLocal('route-recent', places),
+  recentSearches: () => recentSearches,
+  savedPlaces: () => savedLists.allPlaces(),
+  biasPoint: () => biasPoint(),
+  geocodeEverywhere: (query, center, signal) => geocodeEverywhere(query, center, signal),
+  renderSuggestions: (list, places, choose, origin) => searchPanel.renderSuggestions(list, places, choose, origin),
+  deviceLocation: () => deviceLocation(),
+  deviceLocationLabel,
+  isDeviceEndpoint: (place) => isDeviceEndpoint(place),
+  setEndpoint: (side, place) => setEndpoint(side, place),
+  setStatus: (text) => { routeStatus.textContent = text; },
+  resetRoute: () => directions.reset(),
+  planSelectedEndpoints: () => directions.planSelectedEndpoints(),
+  mark: (place) => mapView?.mark(place.point, false, place.kind === 'Coordinates' ? undefined : place),
+});
 const savedHistory = readLocal<RecentSearch[]>('recent-searches', []);
 let recentSearches = Array.isArray(savedHistory) ? savedHistory : [];
 let renderedRecentSearches: RecentSearch[] | undefined;
@@ -220,7 +226,6 @@ let searchExtrasDismissed = false;
 let searchDropdownRequested = false;
 let draftingSearch = false;
 let weatherRequest: { cell: string; until: number } | undefined;
-let recentRoutePlaces = readLocal<Place[]>('route-recent', []);
 let themePreference = readLocal<Theme | 'system'>('theme', 'system');
 if (themePreference !== 'light' && themePreference !== 'dark') themePreference = 'system';
 const preferredTheme = (): Theme => themePreference === 'system' ? systemTheme.matches ? 'dark' : 'light' : themePreference;
@@ -229,9 +234,6 @@ let clock24h = readLocal('clock-24h', false);
 let view: View = 'explore';
 let currentSearch: AbortController | undefined;
 let pendingRouteOrigin: symbol | undefined;
-let currentRouteSuggestions: AbortController | undefined;
-let routeSuggestionSide: Endpoint | undefined;
-let routeSuggestionTimer: number | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let selected: Place | undefined;
 let areaOrigin: Place | undefined;
@@ -310,7 +312,6 @@ let hoverPreview: MapPlaceHover | undefined;
 let devicePoint: Point | undefined;
 let mapReadyForLocation = false;
 let initialLocationPending = true;
-const deviceLocationLabel = 'Your location';
 const locationPermission = navigator.permissions?.query({ name: 'geolocation' }).catch(() => undefined);
 let activeJourney: Journey | undefined;
 let detailReturnFocus: HTMLElement | undefined;
@@ -477,7 +478,7 @@ function switchView(next: View, openPanel = true) {
     }
   }
   view = next;
-  if (next !== 'route') closeRouteSuggestions();
+  if (next !== 'route') routeSuggestions.close();
   for (const item of views) {
     byId('view-' + item).hidden = item !== next;
   }
@@ -1091,238 +1092,6 @@ function placeDetailTabs(detail: HTMLElement, panels: Record<DetailTab, HTMLElem
   } };
 }
 
-/** The signed-in Wayline account: null when signed out, undefined when this server has no accounts. */
-let reviewAccount: WaylineAccount | null | undefined;
-/** Opens the review form that sent someone to sign in, once they have. */
-let reviewAfterSignIn: (() => void) | undefined;
-
-/**
- * The form for writing a review of a place, or changing one of the account's own. It signs the review in this browser
- * with the account's review key and sends it straight to Mangrove.
- */
-function reviewForm(place: Place, account: WaylineAccount, done: (posted: boolean) => void,
-  existing?: { review: Review; key: AccountReviewKey; nickname?: string }) {
-  // A review brought from elsewhere keeps the name it was signed with, if any.
-  const nickname = existing ? existing.nickname : accountName(account);
-  const form = element('form', 'detail-review-form');
-  const stars = element('fieldset', 'detail-review-form-stars');
-  stars.append(element('legend', '', existing ? 'Your rating' : 'Rate ' + place.name));
-  const current = existing?.review.rating === undefined ? 0 : Math.min(5, Math.max(1, Math.round(existing.review.rating / 20)));
-  for (let value = 1; value <= 5; value++) {
-    const label = element('label');
-    const input = element('input');
-    input.type = 'radio';
-    input.name = 'stars';
-    input.value = String(value);
-    input.required = true;
-    input.checked = value === current;
-    input.setAttribute('aria-label', `${value} ${value === 1 ? 'star' : 'stars'}`);
-    label.append(input, icon('star'));
-    stars.append(label);
-  }
-  const opinionLabel = element('label', 'detail-review-form-opinion', 'Your review (optional)');
-  const opinion = element('textarea');
-  opinion.name = 'opinion';
-  opinion.maxLength = maximumOpinion;
-  opinion.rows = 4;
-  opinion.value = existing?.review.opinion ?? '';
-  opinionLabel.append(opinion);
-  const note = element('p', 'muted', `Your rating and review will be public on Mangrove, the open review site, ${nickname ? `under the name ${nickname}` : 'without a name'}. `
-    + 'Wayline shows your profile picture with your reviews.');
-  const status = element('p', 'detail-review-form-status');
-  status.setAttribute('role', 'status');
-  const buttons = element('div', 'detail-review-form-buttons');
-  const send = element('button', 'primary-button', existing ? 'Save changes' : 'Post review');
-  send.type = 'submit';
-  const cancel = element('button', 'text-button', 'Cancel');
-  cancel.type = 'button';
-  cancel.addEventListener('click', () => done(false));
-  buttons.append(send, cancel);
-  form.append(stars, opinionLabel, note, buttons, status);
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const chosen = Number(new FormData(form).get('stars'));
-    if (!(chosen >= 1 && chosen <= 5)) return;
-    const draft: ReviewDraft = { stars: chosen as ReviewDraft['stars'], opinion: opinion.value };
-    form.inert = true;
-    status.textContent = '';
-    void (async () => {
-      const key = existing?.key ?? await signingKey(account.id);
-      const payload = existing ? reviewEdit(existing.review.signature, draft, nickname)
-        : newReview(placeSubject(place.name, place.point), draft, accountName(account), osmFeature(place));
-      const signature = await submitReview(await signPayload(key.key, payload));
-      noteReviewChange(place, {
-        removed: existing?.review.signature,
-        added: {
-          signature, rating: draft.stars * 20, nickname, issued: payload.iat, license: 'CC-BY-4.0', kid: key.publicKey,
-          ...(payload.opinion ? { opinion: payload.opinion } : {}),
-        },
-      });
-      done(true);
-    })().catch((error: unknown) => {
-      form.inert = false;
-      status.textContent = message(error);
-    });
-  });
-  return form;
-}
-
-/** Takes one of the account's own reviews down from Mangrove, once the person confirms. */
-async function deleteOwnReview(place: Place, review: Review, key: AccountReviewKey) {
-  if (!window.confirm(`Delete your review of ${place.name}? It comes off Mangrove too.`)) return false;
-  await submitReview(await signPayload(key.key, reviewDeletion(review.signature)));
-  noteReviewChange(place, { removed: review.signature });
-  return true;
-}
-
-/** Draws the open place's reviews again, as when someone signs in or out. */
-let redrawReviews: (() => void) | undefined;
-let reviewsDrawing = 0;
-
-async function renderPlaceReviews(panel: HTMLElement, place: Place) {
-  const drawing = ++reviewsDrawing;
-  const again = () => {
-    panel.querySelector('.detail-reviews')?.remove();
-    void renderPlaceReviews(panel, place);
-  };
-  redrawReviews = () => { if (panel.isConnected) again(); };
-  const url = reviewPlaceUrl(place);
-  const account = reviewAccount;
-  const [found, own] = await Promise.all([
-    url ? placeReviews(place).catch(() => []) : Promise.resolve([]),
-    account ? ownReviewers(account.id).catch(() => new Map<string, AccountReviewKey>()) : Promise.resolve(new Map<string, AccountReviewKey>()),
-  ]);
-  const reviews = withRecentChanges(place, found);
-  // Reviewers who are accounts on this server show their picture, once they've been told it will. The server also
-  // says which reviewers are this account by way of a linked Mangrove identity.
-  const kids = [...new Set(reviews.flatMap((review) => (review.kid ? [review.kid] : [])))].slice(0, 50);
-  const answer = kids.length
-    ? await serverReviewerPictures(thisSite(), kids, { signal: AbortSignal.timeout(5000), session: !!account }).catch(() => undefined)
-    : undefined;
-  const pictures = new Map(answer?.pictures.map((picture) => [picture.kid, picture.version]));
-  const linked = new Set(answer?.own);
-  const current = account && linked.size
-    ? await accountReviewKeys(account.id).then((known) => known.current, () => undefined)
-    : undefined;
-  // A newer drawing, begun while this one waited, takes its place.
-  if (!panel.isConnected || drawing !== reviewsDrawing) return;
-  const section = element('section', 'detail-reviews');
-  const heading = element('div', 'detail-reviews-heading');
-  heading.append(element('h3', '', 'Reviews'));
-  const formSlot = element('div');
-  if (url && account === undefined) heading.append(externalLink('Add a review on Mangrove', url));
-  else if (url) {
-    const write = element('button', 'text-button', 'Write a review');
-    write.type = 'button';
-    write.addEventListener('click', () => {
-      // Read now, since the person may have signed in after the reviews were drawn.
-      const writer = reviewAccount;
-      if (!writer) {
-        // Once they've signed in, the form opens without a second press.
-        reviewAfterSignIn = () => { if (write.isConnected && !write.hidden) write.click(); };
-        openAccount();
-        return;
-      }
-      write.hidden = true;
-      formSlot.replaceChildren(reviewForm(place, writer, (posted) => {
-        // Someone who signed in to write has reviews on screen that were drawn without them.
-        if (posted || writer.id !== account?.id) again();
-        else {
-          formSlot.replaceChildren();
-          write.hidden = false;
-          write.focus();
-        }
-      }));
-      formSlot.querySelector<HTMLInputElement>('input')?.focus();
-    });
-    heading.append(write);
-  }
-  section.append(heading, formSlot);
-  if (!reviews.length) {
-    section.append(element('p', 'muted', 'No reviews available.'));
-    panel.append(section);
-    return;
-  }
-  const summary = reviewSummary(reviews);
-  if (summary.count >= 1 && summary.average !== undefined) {
-    const summaryBlock = element('div', 'detail-review-summary');
-    const score = element('div', 'detail-review-score');
-    const average = element('strong', 'detail-review-average', new Intl.NumberFormat(undefined, {
-      minimumFractionDigits: 1, maximumFractionDigits: 1,
-    }).format(summary.average));
-    const totalLabel = `(${summary.count.toLocaleString()} ${summary.count === 1 ? 'review' : 'reviews'})`;
-    score.append(average, ratingStars(summary.average), element('span', 'detail-review-count', totalLabel));
-    const bars = element('ol', 'detail-review-bars');
-    bars.setAttribute('aria-label', 'Rating breakdown');
-    for (const bucket of summary.buckets) {
-      const row = element('li', 'detail-review-bar-row');
-      row.setAttribute(
-        'aria-label',
-        `${bucket.stars} ${bucket.stars === 1 ? 'star' : 'stars'}: ${bucket.count} ${bucket.count === 1 ? 'review' : 'reviews'}`,
-      );
-      const label = element('span', 'detail-review-bar-label', String(bucket.stars));
-      label.setAttribute('aria-hidden', 'true');
-      const track = element('span', 'detail-review-bar-track');
-      track.setAttribute('aria-hidden', 'true');
-      const fill = element('span', 'detail-review-bar-fill');
-      fill.style.width = `${(bucket.share * 100).toFixed(1)}%`;
-      track.append(fill);
-      row.append(label, track);
-      bars.append(row);
-    }
-    summaryBlock.append(score, bars);
-    section.append(summaryBlock);
-  }
-  const list = element('ul', 'detail-review-list');
-  let currentOrder: ReviewSort = 'newest';
-  const renderItems = (order: ReviewSort) => {
-    currentOrder = order;
-    list.replaceChildren(...sortReviews(reviews, order).map((review) => {
-      const version = review.kid ? pictures.get(review.kid) : undefined;
-      const item = reviewItem(review, review.kid && version !== undefined
-        ? reviewerPictureAddress(thisSite(), review.kid, version) : undefined);
-      // A review by a linked key is changed with the current one, which Mangrove takes from the same identity.
-      const exact = review.kid ? own.get(review.kid) : undefined;
-      const key = exact ?? (review.kid && linked.has(review.kid) ? current : undefined);
-      if (account && key) {
-        const mine = element('div', 'detail-review-own');
-        const edit = element('button', 'text-button', 'Edit');
-        edit.type = 'button';
-        edit.addEventListener('click', () => {
-          item.replaceChildren(reviewForm(place, account, (posted) => (posted ? again() : renderItems(currentOrder)),
-            { review, key, nickname: exact ? accountName(account) : review.nickname }));
-          item.querySelector<HTMLInputElement>('input:checked, input')?.focus();
-        });
-        const remove = element('button', 'text-button', 'Delete');
-        remove.type = 'button';
-        remove.addEventListener('click', () => {
-          deleteOwnReview(place, review, key).then((deleted) => { if (deleted) again(); },
-            (error: unknown) => window.alert(message(error)));
-        });
-        mine.append(edit, remove);
-        item.append(mine);
-      }
-      return item;
-    }));
-  };
-  if (reviews.length >= 2) {
-    const sortLabel = element('label', 'detail-reviews-sort');
-    const select = element('select');
-    select.setAttribute('aria-label', 'Sort reviews');
-    select.append(
-      new Option('Newest', 'newest'),
-      new Option('Highest rating', 'highest'),
-      new Option('Lowest rating', 'lowest'),
-    );
-    select.addEventListener('change', () => renderItems(select.value as ReviewSort));
-    sortLabel.append('Sort by', select);
-    section.append(sortLabel);
-  }
-  renderItems('newest');
-  section.append(list);
-  panel.append(section);
-}
-
 function savePlaceButton(place: Place, notice: HTMLElement, compact = false) {
   return savedLists.saveButton(place, notice, compact);
 }
@@ -1452,7 +1221,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
     detail.append(transit.panel);
     void transit.load().catch(() => {});
   }
-  void renderPlaceReviews(reviewsPanel, place);
+  void placeReviewsSection.render(reviewsPanel, place);
 }
 function clearAreaTrail() {
   if (!areaOrigin) return;
@@ -1791,7 +1560,8 @@ function directionsTo(place: Place) {
 }
 function clickMap(point: Point, place?: Place, fly = true, keyboard = false) {
   if (view === 'route') {
-    if (routeSuggestionSide) chooseRoutePlace(routeSuggestionSide, place ?? pin(point));
+    const side = routeSuggestions.side();
+    if (side) routeSuggestions.choose(side, place ?? pin(point));
     return;
   }
   if (!place) {
@@ -2036,92 +1806,6 @@ function isDeviceEndpoint(place?: Place) {
   return place?.kind === 'Coordinates' && place.name === deviceLocationLabel;
 }
 
-function closeRouteSuggestions() {
-  window.clearTimeout(routeSuggestionTimer);
-  currentRouteSuggestions?.abort();
-  routeSuggestionSide = undefined;
-  routeSuggestions.hidden = true;
-  document.documentElement.classList.remove('picking');
-}
-
-function rememberRoutePlace(place: Place) {
-  if (place.kind === 'Coordinates') return;
-  recentRoutePlaces = [place, ...recentRoutePlaces.filter((item) => !samePlace(item, place))].slice(0, 8);
-  storeLocal('route-recent', recentRoutePlaces);
-}
-
-function chooseRoutePlace(side: Endpoint, place: Place) {
-  if (!onMap(place.point)) {
-    routeStatus.textContent = 'Choose a point on the map.';
-    return;
-  }
-  directions.reset();
-  closeRouteSuggestions();
-  setEndpoint(side, place);
-  rememberRoutePlace(place);
-  if (!isDeviceEndpoint(place)) mapView?.mark(place.point, false, place.kind === 'Coordinates' ? undefined : place);
-  const next = routeStops.sides().find((endpoint) => !routeInputs[endpoint].value.trim());
-  routeStatus.textContent = '';
-  if (next) routeInputs[next].focus();
-  else if (!directions.planSelectedEndpoints()) byId('route-submit').focus({ preventScroll: true });
-}
-
-function showRouteSuggestions(side: Endpoint) {
-  closeRouteSuggestions();
-  routeSuggestionSide = side;
-  if (routeStops.list.length === 1) byId('route-endpoints').append(routeSuggestions);
-  else routeStops.row(side).after(routeSuggestions);
-  routeSuggestions.hidden = false;
-  document.documentElement.classList.add('picking');
-  const query = endpoints[side] ? '' : routeInputs[side].value.trim();
-  routeLocation.hidden = routeStops.sides().some((endpoint) => endpoint !== side && isDeviceEndpoint(endpoints[endpoint]));
-  routeLocation.disabled = false;
-  routeSuggestionStatus.textContent = '';
-  const controller = new AbortController();
-  currentRouteSuggestions = controller;
-  const { signal } = controller;
-  const sides = routeStops.sides();
-  const index = sides.indexOf(side);
-  const other = endpoints[sides[index - 1]] ?? endpoints[sides[index + 1]];
-  const center = other?.point ?? biasPoint();
-  const recents = [...recentRoutePlaces, ...recentSearches.flatMap((entry) => 'place' in entry ? [entry.place] : [])];
-  const matchingRecents = query ? recents.filter((place) => normalize([place.name, place.address].filter(Boolean).join(' ')).includes(normalize(query))) : recents;
-  const showPlaces = (places: Place[]) => {
-    if (signal.aborted) return;
-    const matches: Place[] = [];
-    for (const place of [...matchingRecents, ...places]) {
-      if (place.kind !== 'Coordinates' && !onMap(place.point)) continue;
-      if (!matches.some((item) => samePlace(item, place))) matches.push(place);
-    }
-    const suggestions = matches.slice(0, 8);
-    searchPanel.renderSuggestions(routePlaces, suggestions, (place) => chooseRoutePlace(side, place), center);
-    routeSuggestionStatus.textContent = query && !suggestions.length ? 'No matching places.' : '';
-  };
-  if (!query) {
-    showPlaces(savedLists.allPlaces());
-    return;
-  }
-  showPlaces([]);
-  const coordinates = parseCoordinates(query);
-  if (coordinates) {
-    showPlaces([coordinates]);
-    return;
-  }
-  routeSuggestionTimer = window.setTimeout(async () => {
-    try {
-      const remote = query.length >= 3 ? geocodeEverywhere(query, center, signal) : undefined;
-      showPlaces(await searchPlaces(query, center, [], 8));
-      for (const answers of remote ? [remote.local, remote.all] : []) {
-        const matches = await answers;
-        if (signal.aborted) return;
-        if (matches.length) showPlaces(await searchPlaces(query, center, matches, 8));
-      }
-    } catch {
-      if (!signal.aborted) routeSuggestionStatus.textContent = 'Place suggestions are unavailable.';
-    }
-  }, 140);
-}
-
 const searchPanel = createSearchPanel(byId('view-explore'), {
   resultsPanel,
   searchInput,
@@ -2182,13 +1866,13 @@ const routeStops = createRouteStops(routeForm, {
   endpoints,
   mode,
   cyclingElevation: () => directions.cyclingElevation,
-  closeSuggestions: () => closeRouteSuggestions(),
+  closeSuggestions: () => routeSuggestions.close(),
   resetRoute: () => directions.reset(),
   clearStatus: () => { routeStatus.textContent = ''; },
   planSelectedEndpoints: () => { directions.planSelectedEndpoints(); },
-  bindInput: (side) => bindRouteInput(side),
+  bindInput: (side) => routeSuggestions.bind(side),
   setEndpoint: (side, place) => setEndpoint(side, place),
-  rememberPlace: (place) => rememberRoutePlace(place),
+  rememberPlace: (place) => routeSuggestions.remember(place),
 });
 
 // Trip times use the clock where the trip starts (see trip-clock.ts).
@@ -2263,7 +1947,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   destination: () => routeStops.list.at(-1)!,
   waypointName: (side) => routeStops.waypointName(side),
   updateStops: () => routeStops.update(),
-  closeSuggestions: () => closeRouteSuggestions(),
+  closeSuggestions: () => routeSuggestions.close(),
   clearPendingOrigin: () => { pendingRouteOrigin = undefined; },
   clearAlong: () => routeAlongPanel.clear(),
   refreshAlong: () => routeAlongPanel.refresh(),
@@ -2278,7 +1962,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   instant: (value) => tripClock.instant(value),
   biasPoint: () => biasPoint(),
   setEndpoint: (side, place) => setEndpoint(side, place),
-  rememberPlace: (place) => rememberRoutePlace(place),
+  rememberPlace: (place) => routeSuggestions.remember(place),
   searchPlaces,
   coverageProblem,
   planRoute,
@@ -2321,7 +2005,7 @@ function openView(next: View) {
 async function openDirections(destination?: Place) {
   if (destination) {
     directions.reset();
-    closeRouteSuggestions();
+    routeSuggestions.close();
     showRouteOptions(false, false);
     routeStatus.textContent = '';
     if (routeStops.list.length > 1) routeStops.setCount(1);
@@ -2562,28 +2246,14 @@ const accountDialog = byId<HTMLDialogElement>('account');
 const shortcutsDialog = byId<HTMLDialogElement>('shortcuts-dialog');
 const accountButton = byId<HTMLButtonElement>('account-button');
 const { toggle: openAccount, followAddress: followAccountAddress } = setupAccount(accountDialog, accountButton);
+const placeReviewsSection = createPlaceReviews({ openAccount: () => openAccount(), accountDialog });
 onAccountChange((account) => {
-  if (account?.id !== reviewAccount?.id) forgetReviewKeys();
-  // Undefined is a server without accounts, or one not heard from yet; null is signed out.
-  const changed = account === null || reviewAccount === null ? account !== reviewAccount : account?.id !== reviewAccount?.id;
-  reviewAccount = account;
   syncListsFor(account?.id ?? undefined, account === null);
-  const writeReview = account ? reviewAfterSignIn : undefined;
-  if (!writeReview) {
-    if (changed) redrawReviews?.();
-    return;
-  }
-  reviewAfterSignIn = undefined;
-  // Close the account panel first, so the form opens in view and keeps the focus.
-  if (accountDialog.open) {
-    accountDialog.addEventListener('close', writeReview, { once: true });
-    accountDialog.close();
-  } else writeReview();
+  placeReviewsSection.accountChanged(account);
 });
 accountButton.addEventListener('click', () => openAccount());
 for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog, byId<HTMLDialogElement>('offline-maps')]) dialog.addEventListener('close', focusRecentSearchInput);
-// Closing the account panel without signing in drops the review that sent them there.
-accountDialog.addEventListener('close', () => { if (!reviewAccount) reviewAfterSignIn = undefined; });
+accountDialog.addEventListener('close', () => placeReviewsSection.signInClosed());
 accountDialog.addEventListener('close', scheduleAddressSync);
 // Apart from the map's own part of the address, so the settings open even while the map is still loading.
 window.addEventListener('popstate', followAccountAddress);
@@ -2845,55 +2515,15 @@ routeForm.addEventListener('change', (event) => {
 });
 const optionsToggle = byId('route-options-toggle');
 function showRouteOptions(open: boolean, moveFocus = true) {
-  closeRouteSuggestions();
+  routeSuggestions.close();
   optionsToggle.setAttribute('aria-expanded', String(open));
   byId('route-options').hidden = !open;
   if (moveFocus) (open ? byId('route-options-close') : optionsToggle).focus({ preventScroll: true });
 }
 optionsToggle.addEventListener('click', () => showRouteOptions(optionsToggle.getAttribute('aria-expanded') !== 'true'));
 byId('route-options-close').addEventListener('click', () => showRouteOptions(false));
-function bindRouteInput(side: Endpoint) {
-  const input = routeInputs[side];
-  input.addEventListener('focus', () => {
-    showRouteSuggestions(side);
-  });
-  input.addEventListener('click', () => {
-    if (routeSuggestionSide !== side) showRouteSuggestions(side);
-  });
-  routeStops.row(side).querySelector('.route-search')!.addEventListener('click', () => {
-    input.focus();
-    if (routeSuggestionSide !== side) showRouteSuggestions(side);
-  });
-  input.addEventListener('input', () => {
-    delete endpoints[side];
-    directions.reset();
-    routeStatus.textContent = '';
-    showRouteSuggestions(side);
-  });
-  input.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowDown' || routeSuggestions.hidden) return;
-    const next = routeLocation.hidden ? routePlaces.querySelector('button') : routeLocation;
-    if (!next) return;
-    event.preventDefault();
-    next.focus();
-  });
-}
-bindRouteInput('from');
-bindRouteInput('to');
-routeLocation.addEventListener('click', async () => {
-  const side = routeSuggestionSide;
-  const signal = currentRouteSuggestions?.signal;
-  if (!side || !signal) return;
-  routeLocation.disabled = true;
-  try {
-    const point = await deviceLocation();
-    if (signal.aborted) return;
-    if (point) chooseRoutePlace(side, pin(point, deviceLocationLabel));
-    else routeSuggestionStatus.textContent = 'Could not find your location on the map.';
-  } finally {
-    if (!signal.aborted) routeLocation.disabled = false;
-  }
-});
+routeSuggestions.bind('from');
+routeSuggestions.bind('to');
 byId('zoom-in').addEventListener('click', () => mapView?.zoomIn());
 byId('zoom-out').addEventListener('click', () => mapView?.zoomOut());
 const editMapButton = byId<HTMLButtonElement>('edit-map');
@@ -2974,7 +2604,7 @@ byId('locate').addEventListener('click', async () => {
     showMapStatus('');
     mapView?.centerOn(devicePoint);
     if (view === 'route') {
-      chooseRoutePlace(routeSuggestionSide ?? 'from', pin(devicePoint, deviceLocationLabel));
+      routeSuggestions.choose(routeSuggestions.side() ?? 'from', pin(devicePoint, deviceLocationLabel));
     }
   } catch {
     showMapStatus('Could not read your location. Check browser permissions.', { dismissible: true, autoHideMs: 6000 });
@@ -3042,7 +2672,7 @@ window.addEventListener('keydown', (event) => {
     else if (!resultsPanel.hidden) {
       event.preventDefault();
       if (view === 'route') {
-        if (routeSuggestionSide) closeRouteSuggestions();
+        if (routeSuggestions.side()) routeSuggestions.close();
         else if (!byId('route-details').hidden) directions.returnToList();
         else closeDirections();
       } else if (boardBack) {
