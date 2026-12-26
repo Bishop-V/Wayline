@@ -131,6 +131,13 @@ fun PlaceSheet(
     /** The lists this place is on, to show Saved instead of Save. */
     savedIn: List<String> = emptyList(),
     onSave: () -> Unit = {},
+    placeQuestion: io.github.bishop_v.wayline.core.PlaceQuestion? = null,
+    osmSignedIn: Boolean = false,
+    osmBusy: Boolean = false,
+    onAnswerQuestion: (io.github.bishop_v.wayline.core.PlaceQuestion, io.github.bishop_v.wayline.core.PlaceQuestionChoice) -> Unit = { _, _ -> },
+    onDismissQuestion: (io.github.bishop_v.wayline.core.PlaceQuestion) -> Unit = {},
+    onSuggestEdit: (() -> Unit)? = null,
+    onAddMissingPlaceHere: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -383,6 +390,20 @@ fun PlaceSheet(
                                 )
                             }
                         }
+                        if (place.isDroppedPin && onAddMissingPlaceHere != null) {
+                            OutlinedButton(onClick = onAddMissingPlaceHere, shape = CircleShape) {
+                                Text("Add a missing place here")
+                            }
+                        }
+                        if (placeQuestion != null) {
+                            PlaceQuestionCard(
+                                question = placeQuestion,
+                                signedIn = osmSignedIn,
+                                busy = osmBusy,
+                                onChoose = { choice -> onAnswerQuestion(placeQuestion, choice) },
+                                onDismiss = { onDismissQuestion(placeQuestion) },
+                            )
+                        }
                     }
                     PlaceTab.REVIEWS -> ReviewsTab(reviews, reviewsError, serverPlaceId(place) != null, open)
                     PlaceTab.ABOUT -> {
@@ -405,6 +426,14 @@ fun PlaceSheet(
                             wheelchairLabel?.let {
                                 PlaceDetailRow(icon = Icons.Filled.Accessible, label = it, contentDescription = "Accessibility")
                             }
+                            place.checkDate?.takeIf { it.isNotBlank() }?.let {
+                                PlaceDetailRow(icon = Icons.Filled.Schedule, label = "Last checked $it", contentDescription = "Last checked")
+                            }
+                        }
+                        if (place.isDroppedPin && onAddMissingPlaceHere != null) {
+                            TextButton(onClick = onAddMissingPlaceHere) { Text("Add a missing place here") }
+                        } else if (onSuggestEdit != null && !place.isDroppedPin) {
+                            TextButton(onClick = onSuggestEdit) { Text("Suggest an edit") }
                         }
                         TextButton(onClick = { open(viewLink) }) { Text("View or edit in OpenStreetMap") }
                         TextButton(onClick = { open(reportLink) }) { Text("Report a map issue") }

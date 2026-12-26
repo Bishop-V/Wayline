@@ -41,6 +41,13 @@ struct PlaceSheet: View {
     /// The lists this place is on, to show Saved instead of Save.
     var savedIn: [String] = []
     var onSave: () -> Void = {}
+    var placeQuestion: PlaceQuestion?
+    var osmSignedIn = false
+    var osmBusy = false
+    var onAnswerQuestion: (PlaceQuestion, PlaceQuestionChoice) -> Void = { _, _ in }
+    var onDismissQuestion: (PlaceQuestion) -> Void = { _ in }
+    var onSuggestEdit: (() -> Void)?
+    var onAddMissingPlaceHere: (() -> Void)?
     let onClose: () -> Void
 
     @Environment(\.openURL) private var openURL
@@ -256,6 +263,22 @@ struct PlaceSheet: View {
                 )
             }
         }
+        if place.isDroppedPin, let onAddMissingPlaceHere {
+            Button(action: onAddMissingPlaceHere) {
+                Label("Add a missing place here", systemImage: "plus.circle")
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+        }
+        if let placeQuestion {
+            PlaceQuestionCard(
+                question: placeQuestion,
+                signedIn: osmSignedIn,
+                busy: osmBusy,
+                onChoose: { choice in onAnswerQuestion(placeQuestion, choice) },
+                onDismiss: { onDismissQuestion(placeQuestion) }
+            )
+        }
     }
 
     @ViewBuilder private func about(wheelchairLabel: String?) -> some View {
@@ -274,8 +297,20 @@ struct PlaceSheet: View {
             if let wheelchairLabel {
                 DetailRow(icon: "figure.roll", label: wheelchairLabel, description: "Accessibility")
             }
+            if let checkDate = place.checkDate, !checkDate.trimmingCharacters(in: .whitespaces).isEmpty {
+                DetailRow(icon: "checkmark.circle", label: "Last checked \(checkDate)", description: "Last checked")
+            }
         }
         VStack(alignment: .leading, spacing: 10) {
+            if place.isDroppedPin, let onAddMissingPlaceHere {
+                Button(action: onAddMissingPlaceHere) {
+                    Label("Add a missing place here", systemImage: "plus.circle")
+                }
+            } else if let onSuggestEdit {
+                Button(action: onSuggestEdit) {
+                    Label("Suggest an edit", systemImage: "pencil")
+                }
+            }
             if let url = URL(string: links.view) {
                 Link(destination: url) { Label("View or edit in OpenStreetMap", systemImage: "arrow.up.right.square") }
             }

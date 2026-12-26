@@ -197,6 +197,13 @@ fun DraggableHomeSheet(
     modifier: Modifier = Modifier,
     /** The You tab's lists and recent places. */
     youContent: @Composable () -> Unit = {},
+    /** The Contribute tab's OSM account, actions and quick questions. */
+    contributeContent: @Composable () -> Unit = {
+        EmptyTabContent(
+            title = "Contribute",
+            body = "Suggest place edits and add missing places to OpenStreetMap here.",
+        )
+    },
 ) {
     DraggableSheetContainer(
         detent = detent,
@@ -215,10 +222,7 @@ fun DraggableHomeSheet(
                 onRetryNearby = onRetryNearby,
             )
             HomeTab.YOU -> youContent()
-            HomeTab.CONTRIBUTE -> EmptyTabContent(
-                title = "Contribute",
-                body = "Suggest place edits and add missing places to OpenStreetMap here.",
-            )
+            HomeTab.CONTRIBUTE -> contributeContent()
         }
     }
 }

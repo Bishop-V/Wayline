@@ -248,6 +248,42 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var listSyncMode by mutableStateOf(ListSyncMode.OFF)
         private set
+
+    // OpenStreetMap contributions: edits, missing places, one-tap questions, and public notes.
+    val contributionsConfig = app.contributionsConfig
+    private val osmContribute = app.osmContribute
+    private val osmSessionStore = OsmSessionStore(application)
+    var osmUseTestServer by mutableStateOf(osmSessionStore.loadUseTestServer())
+        private set
+    val osmEndpoint get() = contributionsConfig.endpoint(osmUseTestServer)
+    var osmSession by mutableStateOf(
+        osmSessionStore.loadSession()?.takeIf { it.server == contributionsConfig.endpoint(osmSessionStore.loadUseTestServer()).api },
+    )
+        private set
+    var osmBusy by mutableStateOf(false)
+        private set
+    var osmError by mutableStateOf<String?>(null)
+        private set
+    var handledOsmIds by mutableStateOf(osmSessionStore.loadHandledOsmIds())
+        private set
+    var suggestEditPlace by mutableStateOf<Place?>(null)
+        private set
+    var suggestEditInitialNote by mutableStateOf("")
+        private set
+    var suggestEditLoaded by mutableStateOf<io.github.bishop_v.wayline.core.LoadedOsmElement?>(null)
+        private set
+    var suggestEditLoading by mutableStateOf(false)
+        private set
+    var pickingNewPlacePin by mutableStateOf(false)
+        private set
+    var newPlacePoint by mutableStateOf<LonLat?>(null)
+        private set
+    var nearbyOsmDuplicates by mutableStateOf<List<io.github.bishop_v.wayline.core.NearbyOsmFeature>>(emptyList())
+        private set
+    var loadingOsmDuplicates by mutableStateOf(false)
+        private set
+    var publicNoteOpen by mutableStateOf(false)
+        private set
     var accountBusy by mutableStateOf(false)
         private set
     var accountError by mutableStateOf<String?>(null)
@@ -749,6 +785,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleBack(): Boolean {
+        if (pickingNewPlacePin) {
+            cancelAddMissingPlace()
+            return true
+        }
         val result = homeState.back()
         when (result.action) {
             HomeBackAction.CLOSE_OFFLINE_AREAS -> closeOfflineAreas()
@@ -814,9 +854,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Set by the map: current zoom level for "Search this area" threshold calculation. */
     var cameraZoom: () -> Double = { 13.0 }
+    var currentZoom by mutableStateOf(13.0)
+        private set
 
     fun onMapViewportChanged(center: LonLat, zoom: Double? = null) {
         viewCenter = center
+        currentZoom = zoom ?: cameraZoom()
         if (searchResultPlaces.isEmpty() && !searchResultsLoading) {
             showSearchThisArea = false
             return
@@ -1620,6 +1663,344 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     null
                 } ?: continue
                 directions = directions?.let { it.copy(modeTimes = it.modeTimes + (mode to best)) }
+            }
+        }
+    }
+
+    // --- OpenStreetMap contributions ---
+
+    fun updateOsmUseTestServer(enabled: Boolean) {
+        if (osmUseTestServer == enabled) return
+        osmUseTestServer = enabled
+        osmSessionStore.saveUseTestServer(enabled)
+        osmSession = osmSessionStore.loadSession()?.takeIf { it.server == osmEndpoint.api }
+        osmError = null
+    }
+
+    /** Builds the system-browser PKCE authorization URL and persists the pending state + verifier. */
+    fun beginOsmSignIn(): String? {
+        val ep = osmEndpoint
+        if (!ep.loginAvailable) {
+            message = "OpenStreetMap sign-in is not set up for this server."
+            return null
+        }
+        val state = io.github.bishop_v.wayline.core.OsmPkce.generateState()
+        val verifier = io.github.bishop_v.wayline.core.OsmPkce.generateVerifier()
+        val challenge = io.github.bishop_v.wayline.core.OsmPkce.codeChallenge(verifier)
+        osmSessionStore.savePendingAuth(PendingOsmAuth(state = state, verifier = verifier, server = ep.api))
+        return io.github.bishop_v.wayline.core.OsmPkce.authorizeUrl(ep, state = state, challenge = challenge)
+    }
+
+    fun completeOsmSignIn(callbackUri: String) {
+        val pending = osmSessionStore.loadPendingAuth() ?: return
+        osmSessionStore.savePendingAuth(null)
+        val ep = osmEndpoint
+        if (pending.server != ep.api) {
+            message = "This sign-in link has expired. Start again from Wayline."
+            return
+        }
+        when (val result = io.github.bishop_v.wayline.core.OsmPkce.parseCallback(callbackUri, pending.state)) {
+            is io.github.bishop_v.wayline.core.OsmAuthCallbackResult.Cancelled -> {
+                message = "Sign-in was cancelled."
+            }
+            is io.github.bishop_v.wayline.core.OsmAuthCallbackResult.Error -> {
+                message = result.message
+            }
+            is io.github.bishop_v.wayline.core.OsmAuthCallbackResult.Code -> {
+                osmBusy = true
+                osmError = null
+                viewModelScope.launch {
+                    try {
+                        val session = osmContribute.exchangeCode(ep, result.code, pending.verifier)
+                        osmSession = session
+                        osmSessionStore.saveSession(session)
+                        message = "Signed in to OpenStreetMap as ${session.userName}."
+                    } catch (err: Exception) {
+                        message = err.message ?: "The sign-in could not be completed."
+                    } finally {
+                        osmBusy = false
+                    }
+                }
+            }
+        }
+    }
+
+    fun signOutOsm() {
+        val current = osmSession
+        osmSession = null
+        osmSessionStore.saveSession(null)
+        if (current != null) {
+            val ep = osmEndpoint
+            viewModelScope.launch { osmContribute.revokeToken(ep, current.token) }
+        }
+    }
+
+    fun questionFor(place: Place): io.github.bishop_v.wayline.core.PlaceQuestion? =
+        io.github.bishop_v.wayline.core.PlaceQuestionPicker.pick(place, contributionsConfig, handledOsmIds)
+
+    fun nearbyQuestions(limit: Int = 5): List<Pair<Place, io.github.bishop_v.wayline.core.PlaceQuestion>> =
+        nearbyPlaces.mapNotNull { place -> questionFor(place)?.let { place to it } }.take(limit)
+
+    fun dismissQuestion(question: io.github.bishop_v.wayline.core.PlaceQuestion) {
+        osmSessionStore.markHandled(question.osmId)
+        handledOsmIds = osmSessionStore.loadHandledOsmIds()
+    }
+
+    fun answerQuestion(
+        place: Place,
+        question: io.github.bishop_v.wayline.core.PlaceQuestion,
+        choice: io.github.bishop_v.wayline.core.PlaceQuestionChoice,
+    ) {
+        if (choice.opensHoursEditor) {
+            openSuggestEdit(place, initialNote = "Opening hours: ")
+            return
+        }
+        val session = osmSession
+        val ep = osmEndpoint
+        val today = io.github.bishop_v.wayline.core.PlaceQuestionPicker.todayIso()
+        val locale = Locale.getDefault().toLanguageTag()
+        osmBusy = true
+        osmError = null
+        viewModelScope.launch {
+            try {
+                val comment = choice.comment
+                val noteReport = choice.noteReport
+                if (session != null && choice.tagChanges.isNotEmpty() && comment != null) {
+                    val loaded = osmContribute.loadElement(ep, question.osmId)
+                    if (choice.onlyIfMissingKey != null && !loaded.tags[choice.onlyIfMissingKey].isNullOrBlank()) {
+                        dismissQuestion(question)
+                        message = "Someone already added this. Thanks!"
+                    } else {
+                        val res = osmContribute.saveTags(ep, session.token, loaded, choice.tagChanges, comment, survey = true, locale = locale)
+                        dismissQuestion(question)
+                        message = if (res != null) "Thanks. Your answer is on OpenStreetMap." else "Someone already added this. Thanks!"
+                    }
+                } else if (noteReport != null) {
+                    val text = io.github.bishop_v.wayline.core.PlaceQuestionPicker.formatNoteText(
+                        place.name, question.osmId, noteReport, today, ep.website,
+                    )
+                    osmContribute.createNote(ep, session?.token, place.point, text)
+                    dismissQuestion(question)
+                    message = "Thanks. Local mappers can now see your note."
+                } else {
+                    dismissQuestion(question)
+                    message = "Sign in with OpenStreetMap to save that answer directly."
+                }
+            } catch (err: io.github.bishop_v.wayline.core.OsmContributeException) {
+                if (err.status == 401 || err.status == 403) signOutOsm()
+                message = err.message
+            } catch (err: Exception) {
+                message = err.message ?: "Could not save your answer."
+            } finally {
+                osmBusy = false
+            }
+        }
+    }
+
+    fun openSuggestEdit(place: Place, initialNote: String = "") {
+        suggestEditPlace = place
+        suggestEditInitialNote = initialNote
+        suggestEditLoaded = null
+        osmError = null
+        val osmId = place.osmId?.takeIf { io.github.bishop_v.wayline.core.PlaceQuestionPicker.isValidOsmId(it) }
+        if (osmSession != null && osmId != null) {
+            suggestEditLoading = true
+            val ep = osmEndpoint
+            viewModelScope.launch {
+                try {
+                    suggestEditLoaded = osmContribute.loadElement(ep, osmId)
+                } catch (err: Exception) {
+                    osmError = err.message
+                } finally {
+                    suggestEditLoading = false
+                }
+            }
+        } else {
+            suggestEditLoading = false
+        }
+    }
+
+    fun closeSuggestEdit() {
+        suggestEditPlace = null
+        suggestEditLoaded = null
+        suggestEditLoading = false
+        suggestEditInitialNote = ""
+        osmError = null
+    }
+
+    fun savePlaceEdit(draft: io.github.bishop_v.wayline.core.PlaceEditDraft) {
+        val session = osmSession ?: return
+        val loaded = suggestEditLoaded ?: return
+        val ep = osmEndpoint
+        val changes = io.github.bishop_v.wayline.core.OsmEditRules.buildEditTagChanges(loaded.tags, draft)
+        if (changes.isEmpty()) {
+            closeSuggestEdit()
+            return
+        }
+        osmBusy = true
+        osmError = null
+        viewModelScope.launch {
+            try {
+                osmContribute.saveTags(ep, session.token, loaded, changes, draft.comment, draft.survey, Locale.getDefault().toLanguageTag())
+                closeSuggestEdit()
+                message = "Saved your edit to OpenStreetMap."
+            } catch (err: io.github.bishop_v.wayline.core.OsmContributeException) {
+                if (err.status == 401 || err.status == 403) signOutOsm()
+                osmError = err.message
+            } catch (err: Exception) {
+                osmError = err.message ?: "Could not save your edit."
+            } finally {
+                osmBusy = false
+            }
+        }
+    }
+
+    fun sendPlaceNote(place: Place, report: String) {
+        val ep = osmEndpoint
+        val today = io.github.bishop_v.wayline.core.PlaceQuestionPicker.todayIso()
+        val text = io.github.bishop_v.wayline.core.PlaceQuestionPicker.formatNoteText(
+            place.name, place.osmId, report, today, ep.website,
+        )
+        osmBusy = true
+        osmError = null
+        viewModelScope.launch {
+            try {
+                osmContribute.createNote(ep, osmSession?.token, place.point, text)
+                closeSuggestEdit()
+                message = "Thanks. Local mappers can now see your note."
+            } catch (err: Exception) {
+                osmError = err.message ?: "Could not send note."
+            } finally {
+                osmBusy = false
+            }
+        }
+    }
+
+    fun beginAddMissingPlace(at: LonLat? = null) {
+        osmError = null
+        if (at != null) {
+            pickingNewPlacePin = false
+            openNewPlaceSheet(at)
+        } else {
+            selected = null
+            directions = null
+            currentZoom = cameraZoom()
+            pickingNewPlacePin = true
+            syncHomeOverlays()
+        }
+    }
+
+    fun cancelAddMissingPlace() {
+        pickingNewPlacePin = false
+        newPlacePoint = null
+        nearbyOsmDuplicates = emptyList()
+        osmError = null
+    }
+
+    fun confirmNewPlacePin() {
+        pickingNewPlacePin = false
+        openNewPlaceSheet(cameraCenter())
+    }
+
+    private fun openNewPlaceSheet(point: LonLat) {
+        newPlacePoint = point
+        nearbyOsmDuplicates = emptyList()
+        loadingOsmDuplicates = true
+        val ep = osmEndpoint
+        viewModelScope.launch {
+            try {
+                nearbyOsmDuplicates = osmContribute.featuresNear(ep, point, 60.0)
+            } catch (_: Exception) {
+                nearbyOsmDuplicates = emptyList()
+            } finally {
+                loadingOsmDuplicates = false
+            }
+        }
+    }
+
+    fun createMissingPlace(
+        category: io.github.bishop_v.wayline.core.MissingPlaceCategory,
+        name: String,
+        hours: String,
+        phone: String,
+        website: String,
+        wheelchair: String,
+        comment: String,
+        survey: Boolean,
+    ) {
+        val point = newPlacePoint ?: return
+        val session = osmSession ?: return
+        val ep = osmEndpoint
+        val tags = buildMap {
+            putAll(category.tags)
+            if (name.trim().isNotEmpty()) put("name", name.trim())
+            if (hours.trim().isNotEmpty()) put("opening_hours", hours.trim())
+            if (phone.trim().isNotEmpty()) put("phone", phone.trim())
+            if (website.trim().isNotEmpty()) put("website", website.trim())
+            if (wheelchair.isNotEmpty()) put("wheelchair", wheelchair)
+        }
+        osmBusy = true
+        osmError = null
+        viewModelScope.launch {
+            try {
+                osmContribute.createPlace(ep, session.token, point, tags, comment, survey, Locale.getDefault().toLanguageTag())
+                cancelAddMissingPlace()
+                message = "Added to OpenStreetMap."
+            } catch (err: io.github.bishop_v.wayline.core.OsmContributeException) {
+                if (err.status == 401 || err.status == 403) signOutOsm()
+                osmError = err.message
+            } catch (err: Exception) {
+                osmError = err.message ?: "Could not add this place."
+            } finally {
+                osmBusy = false
+            }
+        }
+    }
+
+    fun sendMissingPlaceNote(report: String) {
+        val point = newPlacePoint ?: return
+        val ep = osmEndpoint
+        val today = io.github.bishop_v.wayline.core.PlaceQuestionPicker.todayIso()
+        val text = io.github.bishop_v.wayline.core.PlaceQuestionPicker.formatNoteText(null, null, report, today, ep.website)
+        osmBusy = true
+        osmError = null
+        viewModelScope.launch {
+            try {
+                osmContribute.createNote(ep, osmSession?.token, point, text)
+                cancelAddMissingPlace()
+                message = "Thanks. Local mappers can now see your note."
+            } catch (err: Exception) {
+                osmError = err.message ?: "Could not send note."
+            } finally {
+                osmBusy = false
+            }
+        }
+    }
+
+    fun openPublicNote() {
+        publicNoteOpen = true
+        osmError = null
+    }
+
+    fun closePublicNote() {
+        publicNoteOpen = false
+    }
+
+    fun sendStandaloneNote(report: String) {
+        val point = cameraCenter()
+        val ep = osmEndpoint
+        val today = io.github.bishop_v.wayline.core.PlaceQuestionPicker.todayIso()
+        val text = io.github.bishop_v.wayline.core.PlaceQuestionPicker.formatNoteText(null, null, report, today, ep.website)
+        osmBusy = true
+        viewModelScope.launch {
+            try {
+                osmContribute.createNote(ep, osmSession?.token, point, text)
+                publicNoteOpen = false
+                message = "Thanks. Local mappers can now see your note."
+            } catch (err: Exception) {
+                message = err.message ?: "Could not send note."
+            } finally {
+                osmBusy = false
             }
         }
     }

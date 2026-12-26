@@ -32,6 +32,9 @@ targets:
       # The web app's region, so all three apps read the same map extent and coverage.
       - path: ../config/region.json
         buildPhase: resources
+      # OpenStreetMap contribution settings shared with the web and Android apps.
+      - path: ../config/contributions.json
+        buildPhase: resources
     dependencies:
       - package: WaylineCore
       - package: MapLibre
