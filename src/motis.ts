@@ -3,6 +3,8 @@ import type { Place, Point } from './places';
 import { serverReverse, thisSite } from './server-api';
 import type { DriveAvoidOption } from './drive-options';
 import { visitorLanguage } from './language';
+import { serverStops } from './server-geocode';
+import { unanswered, worldSearch } from './world-search';
 
 export type { DriveAvoidOption };
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
@@ -70,7 +72,26 @@ async function get<T>(path: string, params: Record<string, string>, signal?: Abo
   return await response.json() as T;
 }
 
+/**
+ * The nearby half of a name search: this server's stops, since `/search` (`worldSearch`) finds everything else. A
+ * server without a search index or timetables has MOTIS's geocoder answer for both, as before.
+ */
 export async function geocode(text: string, center: Point, signal?: AbortSignal): Promise<Place[]> {
+  return await serverStops(text, center, signal) ?? motisGeocode(text, center, signal);
+}
+
+/** For a trip's end that was typed and not picked: stops, and addresses and places too. */
+export async function geocodeTrip(text: string, center: Point, signal?: AbortSignal): Promise<Place[]> {
+  // `worldSearch` needs three characters.
+  const stops = text.trim().length >= 3 ? await serverStops(text, center, signal) : undefined;
+  if (stops) {
+    const found = await worldSearch(text, center);
+    if (found !== unanswered) return [...stops, ...found];
+  }
+  return motisGeocode(text, center, signal);
+}
+
+async function motisGeocode(text: string, center: Point, signal?: AbortSignal): Promise<Place[]> {
   const matches = await get<Match[]>('api/v1/geocode', {
     text, place: latLon(center), language: visitorLanguage(), numResults: '10',
   }, signal);

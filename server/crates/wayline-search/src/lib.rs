@@ -1,8 +1,7 @@
 //! The `search` module: finding places by name. It holds the search index, which the data
 //! build writes with [`IndexWriter`] and the server reads with [`SearchIndex`], the
 //! `/search`, `/search/suggest`, `/search/categories` and `/reverse` endpoints, and the Photon
-//! fallback for places outside the index, also served at the web app's old `/api/geocode`
-//! path.
+//! fallback for places outside the index.
 //!
 //! Layer 2. See `README.md` beside this file, `docs/backend/data.md` and
 //! `docs/backend/port-plan.md`.
@@ -16,16 +15,10 @@ mod map;
 mod photon;
 mod read_only;
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context as _;
-use axum::{
-    Router,
-    extract::{Query as QueryString, State},
-    http::{HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response},
-    routing::get,
-};
+use axum::{Router, routing::get};
 use serde::Deserialize;
 use wayline_kit::{Module, Readiness, Release, Shared, UpstreamSettings, Validate};
 use wayline_model::Source;
@@ -236,49 +229,5 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 impl Search {
     pub(crate) async fn index(&self) -> Option<Arc<SearchIndex>> {
         self.index.read().await.clone()
-    }
-
-    /// The web app's old `GET /api/geocode`, answered as the Node middleware answered it, so
-    /// it can stop with no change in the browser. Not served when the fallback is off.
-    pub fn legacy_routes(self: &Arc<Self>) -> Router {
-        if self.photon.is_none() {
-            return Router::new();
-        }
-        Router::new()
-            .route("/api/geocode", get(geocode))
-            .with_state(Arc::clone(self))
-    }
-}
-
-async fn geocode(
-    State(search): State<Arc<Search>>,
-    QueryString(params): QueryString<HashMap<String, String>>,
-) -> Response {
-    let Some(photon) = &search.photon else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let Some(query) = photon::upstream_query(&params) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    match photon.search(&query).await {
-        Ok(body) => (
-            [
-                (
-                    header::CONTENT_TYPE,
-                    HeaderValue::from_static("application/json; charset=utf-8"),
-                ),
-                (
-                    header::CACHE_CONTROL,
-                    HeaderValue::from_static("public, max-age=3600"),
-                ),
-            ],
-            body,
-        )
-            .into_response(),
-        Err(refusal) => (
-            refusal.status(),
-            [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
-        )
-            .into_response(),
     }
 }
