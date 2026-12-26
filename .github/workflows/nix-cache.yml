@@ -1,8 +1,8 @@
 name: Nix binary cache
 
-# Builds the flake's `wayline` and `wayline-web` packages for x86-64 and ARM, and pushes them to a
-# Cachix cache, so a NixOS host downloads them instead of compiling them
-# (docs/backend/releases.md#downloading-builds-instead-of-compiling-them).
+# Builds every package of the flake for x86-64 and ARM (`wayline`, `wayline-web` and the web app for
+# each basemap) and pushes them to a Cachix cache, so a NixOS host downloads them instead of
+# compiling them.
 #
 # It runs on each commit of main, beside checks.yml rather than after it, so the build is usually
 # in the cache by the time `unstable` moves to that commit. It can't run on `unstable` itself:
@@ -54,12 +54,24 @@ jobs:
           name: ${{ env.CACHE }}
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           # The action would push everything Nix builds, such as the 340 MB archive of compiled
-          # dependencies that no host downloads. The step below pushes only the two packages and
-          # what they need to run.
+          # dependencies that no host downloads. The step below pushes only the packages and what
+          # they need to run.
           skipPush: true
       - name: Build and push what a host downloads
         if: env.HAS_TOKEN == 'true'
         run: |
-          paths=$(nix build .#wayline .#wayline-web -L --no-link --print-out-paths)
+          system=$(nix eval --raw --impure --expr builtins.currentSystem)
+          packages=$(nix eval --raw ".#packages.$system" --apply 'p: toString (map (n: ".#" + n) (builtins.attrNames p))')
+          paths=$(nix build $packages -L --no-link --print-out-paths | sort -u)
           # Paths that cache.nixos.org already serves are skipped.
           cachix push "$CACHE" $paths
+          echo "paths=$(echo $paths)" >> "$GITHUB_ENV"
+      - name: Check a host can download them without a token
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          for path in $paths; do
+            hash=$(basename "$path" | cut -d- -f1)
+            curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors \
+              "https://$CACHE.cachix.org/$hash.narinfo" >/dev/null
+            echo "$path is in the cache."
+          done
