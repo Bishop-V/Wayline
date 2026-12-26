@@ -414,3 +414,14 @@ test('the world view names countries in ordinary letters and no cities', () => {
     assert.deepEqual(color.slice(3), [4, mapPalette(theme).world_water, 6, mapPalette(theme).water]);
   }
 });
+
+test('nothing for a covered way is drawn over a building', () => {
+  const ids = mapStyle('light').layers.map((layer) => layer.id);
+  for (const id of ['roads_minor', 'roads_major', 'roads_other_path', 'roads_other_walkway', 'roads_tunnels_major']) {
+    assert.ok(ids.indexOf(id) < ids.indexOf('buildings'), id);
+  }
+  assert.ok(ids.indexOf('buildings') < ids.indexOf('roads_bridges_major'));
+  for (const id of ['roads_oneway', 'roads_oneway_local', 'roads_labels_major', 'roads_labels_minor']) {
+    assert.match(JSON.stringify(mapStyle('light').layers.find((layer) => layer.id === id)), /\["!has","is_tunnel"\]/, id);
+  }
+});
