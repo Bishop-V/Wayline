@@ -10,7 +10,7 @@ import {
 import type { BrowseQuery, NearbySearchArea, Place, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
 import { renderRows, suggestionSubtitle } from './place-results';
-import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame } from './place-search';
+import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame, courierNote } from './place-search';
 import { placeRatings as defaultPlaceRatings } from './reviews';
 import { formatDistance } from './route-presentation';
 import { action, element, externalLink, icon, message, websiteUrl } from './ui';
@@ -195,6 +195,8 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       const baseMetadata = [kindLabel(place), place.priceLevel && '$'.repeat(place.priceLevel), nearby];
       setMetadataParts(metadata, baseMetadata);
       summary.append(element('strong', '', place.name), rating, metadata, availability);
+      const note = noteFor(place);
+      if (note) summary.append(element('span', 'browse-meta', note));
       button.append(summary);
       const actions = element('div', 'browse-actions');
       actions.append(action('Directions', 'corner-up-right', () => host.directionsTo(place)));
@@ -334,7 +336,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     resultsComplete = false;
     resultsBackToTop.hidden = true;
     resultsList.removeAttribute('tabindex');
-    renderRows(resultsList, result, host.selectSearchResult);
+    renderRows(resultsList, result, host.selectSearchResult, undefined, noteFor);
     if (host.isExploreView()) host.syncResultPins();
   }
 
@@ -346,7 +348,8 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     }
     const isDuplicate = (place: Place) => (counts.get(normalize(place.name)) ?? 0) > 1;
     renderRows(list, places, choose, (place) =>
-      suggestionSubtitle(place, origin, { disambiguate: isDuplicate(place) }));
+      suggestionSubtitle(place, origin, { disambiguate: isDuplicate(place) }),
+    (place) => noteFor(place, host.searchInput.value.trim()));
     const buttons = [...list.querySelectorAll<HTMLButtonElement>('.result-row')];
     places.forEach((place, index) => {
       const button = buttons[index];
@@ -368,9 +371,9 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         });
         const label = button.querySelector('.result-label');
         if (!label) return;
-        let small = label.querySelector('small');
+        let small = label.querySelector('small:not(.result-note)');
         if (next) {
-          if (!small) { small = element('small'); label.append(small); }
+          if (!small) { small = element('small'); label.insertBefore(small, label.querySelector('.result-note')); }
           small.textContent = next;
         }
       });
@@ -385,6 +388,9 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
 
   /** The last search that was read as what to look for and an area. */
   let split: { query: string; what: string } | undefined;
+  /** Why a result is listed when its name doesn't say, for the words the results are for. */
+  const noteFor = (place: Place, typed = (host.submittedSearch() ?? host.searchInput.value).trim()) =>
+    courierNote(split?.query === typed ? split.what : typed, place);
 
   async function loadSuggestions(query: string) {
     const controller = new AbortController();

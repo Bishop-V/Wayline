@@ -360,6 +360,8 @@
     & strong, & small { display: inline; }
     & strong { font-weight: 600; }
     & small { margin: 0 0 0 0.3rem; }
+    /* Why a result is listed stays on a line of its own, since after a long name it would be cut off. */
+    & small.result-note { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
   }
 }
 .suggestions .result-list { margin: 0; }

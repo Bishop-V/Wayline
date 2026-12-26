@@ -131,6 +131,36 @@ function matchTier(query: Field, candidate: Field) {
   return Infinity;
 }
 
+/**
+ * Whether a place is found by a courier it handles, such as a shop that takes in parcels: every word typed is in
+ * the courier's name, the place's own or where it is, and at least one is the courier's.
+ */
+function courierMatch(query: Field, place: Place) {
+  if (!place.couriers?.length) return false;
+  const couriers = normalize(place.couriers.map(({ name }) => name).join(' ')).split(' ');
+  const other = normalize(`${place.name} ${place.area ?? ''} ${place.street ?? ''}`).split(' ');
+  const starts = (words: string[], word: string) => words.some((token) => token.startsWith(word));
+  return query.words.some((word) => starts(couriers, word))
+    && query.words.every((word) => starts(couriers, word) || starts(other, word));
+}
+
+/**
+ * The line saying why a place that isn't called what was searched for is listed: what it does for the courier
+ * that was. Nothing for a place found by its own name, or a search that names none of its couriers.
+ */
+export function courierNote(input: string, place: Place) {
+  if (!place.couriers?.length) return;
+  const words = normalize(input).split(' ');
+  const names = normalize([place.name, ...(place.aliases ?? [])].join(' ')).split(' ');
+  for (const { name, drop_off: dropOff, pickup } of place.couriers) {
+    const first = normalize(name).split(' ')[0];
+    const typed = words.find((word) => word === first || (word.length >= 3 && first.startsWith(word)));
+    if (!typed || names.some((token) => token.startsWith(typed))) continue;
+    const service = dropOff && pickup ? 'drop-off and pickup' : dropOff ? 'drop-off' : pickup ? 'pickup' : 'partner';
+    return `${name} ${service}`;
+  }
+}
+
 function importance(place: Place) {
   if (['college', 'university', 'locality', 'city', 'town'].includes(place.kind)) return 0;
   if (railKinds.has(place.kind) || ['hospital', 'mall', 'airport', 'aerodrome'].includes(place.kind)) return 1;
@@ -196,10 +226,15 @@ function rankMatches(input: string, center: Point, places: Place[]) {
     }
     // The worldwide geocoder matches names more loosely (other spellings and languages), so keep what it found last.
     if (!Number.isFinite(tier) && place.source === 'world') tier = 5;
+    // Ranked with the places that have the word in their name, as though twice as far off as it is.
+    const byCourier = !Number.isFinite(tier) && courierMatch(query, place);
+    if (byCourier) tier = 1;
     if (!Number.isFinite(tier)) continue;
     const reach = Number(fromIndex && place.source === 'world');
     const intentPenalty = addressQuery ? Number(place.kind !== 'address') : Number(Boolean(intent && !matchesIntent));
-    const result = { place, tier, reach, intent: intentPenalty, prominence: importance(place), distance: distanceTo(place.point) };
+    const result = { place, tier, reach, intent: intentPenalty, prominence: importance(place),
+      // The distance is squared, so four times it is twice as far.
+      distance: distanceTo(place.point) * (byCourier ? 4 : 1) };
     const key = osm ?? place.id;
     const existing = ranked.get(key);
     if (existing) {
