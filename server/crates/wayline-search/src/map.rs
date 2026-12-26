@@ -4,7 +4,12 @@
 use wayline_basemap::Poi;
 use wayline_model::{FoundIn, ResultType, SearchResult};
 
-use crate::{Search, abbreviations::same_word, index::without_apostrophes, normalise};
+use crate::{
+    Search,
+    abbreviations::same_word,
+    index::{other_readings, without_apostrophes},
+    normalise,
+};
 
 /// The most map tiles a search reads around the point: about 15 km each way in a mid-latitude
 /// town.
@@ -62,9 +67,13 @@ pub(crate) async fn within(
         return Vec::new();
     }
     let kinds = kinds.to_vec();
+    // As in the index, "sam's" is also looked for as "sams".
+    let mut readings = other_readings(text);
+    readings.push(words);
     let found = tokio::task::spawn_blocking(move || {
         basemap.pois(bbox, tiles, |poi| {
-            (kinds.is_empty() || kinds.contains(&poi.kind)) && has_words(poi, &words, typing)
+            (kinds.is_empty() || kinds.contains(&poi.kind))
+                && readings.iter().any(|words| has_words(poi, words, typing))
         })
     })
     .await;
@@ -160,4 +169,30 @@ pub(crate) fn with_worldwide(
     results.extend(others);
     results.truncate(limit);
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_on_the_map_is_found_with_an_apostrophe_added_or_left_out() {
+        let finds = |typed: &str, name: &str| {
+            let poi = Poi {
+                id: "osm:node:1".to_owned(),
+                name: name.to_owned(),
+                english: None,
+                kind: "supermarket".to_owned(),
+                lon: 0.0,
+                lat: 0.0,
+                cuisine: Vec::new(),
+            };
+            let mut readings = other_readings(typed);
+            readings.push(normalise(typed));
+            readings.iter().any(|words| has_words(&poi, words, false))
+        };
+        assert!(finds("sam's club", "Sams Club"));
+        assert!(finds("sams club", "Sam's Club"));
+        assert!(!finds("sam's club", "Samuel Club"));
+    }
 }

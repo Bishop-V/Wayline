@@ -490,3 +490,39 @@ fn an_apostrophe_may_be_left_out_or_added() {
     }
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn a_postcode_is_found_with_or_without_its_space() {
+    let folder = tempfolder("postcodes");
+    let mut writer = IndexWriter::create(&folder).expect("a new index");
+    let point = [-63.57, 44.65];
+    for (id, name, postcode) in [
+        ("osm:way:1", "12 Harbour Road", "B3J 1P7"),
+        ("osm:way:2", "14 Harbour Road", "B3J1P8"),
+        ("osm:way:3", "3 Mill Lane", "SW1A 1AA"),
+        ("osm:way:4", "9 Kade", "1012 AB"),
+    ] {
+        let mut address = entry(id, Record::Address, name, "", point);
+        address.other_words = vec![postcode.to_owned()];
+        writer.add(&address).expect("an entry");
+    }
+    writer.finish().expect("a finished index");
+    let index = SearchIndex::open(&folder).expect("opening the index");
+    for (typed, expected) in [
+        ("b3j1p7", "osm:way:1"),
+        ("B3J 1P7", "osm:way:1"),
+        ("12 harbour road b3j1p7", "osm:way:1"),
+        ("b3j 1p8", "osm:way:2"),
+        ("sw1a1aa", "osm:way:3"),
+        ("1012ab", "osm:way:4"),
+    ] {
+        for prefix in [false, true] {
+            assert_eq!(
+                ids(&search(&index, typed, prefix, None)),
+                [expected],
+                "{typed}"
+            );
+        }
+    }
+    let _ = fs::remove_dir_all(&folder);
+}
