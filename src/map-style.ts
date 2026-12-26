@@ -10,6 +10,7 @@ import { withShortStreetNames } from './street-names';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { crossingDepth, streetMarkingColors, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
+import { streetCornersLayer, streetCornersSource, streetCornersSourceSpec } from './street-corners';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 
@@ -533,7 +534,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // Crosswalks draw over the road they cross, with the lane lines and turn arrows, above every road at ground level.
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
-  const surfaceMarkings = [surfaceCrossing(theme, crossing, lazyDetails), ...streetMarkingLayers(theme, crossing)];
+  // Corners are worked out in the browser, so only the web map has them, under the crosswalks and lines.
+  const corners = lazyDetails ? [streetCornersLayer(palette.streetClose)] : [];
+  const surfaceMarkings = [...corners, surfaceCrossing(theme, crossing, lazyDetails), ...streetMarkingLayers(theme, crossing)];
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
@@ -597,6 +600,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       ...(mainRoadsArchive ? { [mainRoadsSource]: { type: 'vector', url: 'pmtiles://' + mainRoadsArchive } as const } : {}),
       ...(sideStreetsArchive ? { [sideStreetsSource]: { type: 'vector', url: 'pmtiles://' + sideStreetsArchive } as const } : {}),
       [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
+      ...(lazyDetails ? { [streetCornersSource]: streetCornersSourceSpec() } : {}),
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
     layers: [
