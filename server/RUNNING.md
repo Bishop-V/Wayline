@@ -60,7 +60,7 @@ docker compose exec wayline wayline data sync --no-reload
 docker compose kill -s HUP wayline
 ```
 
-The image has no `osmium`, so `[data] areas` works in a container only with a single province or territory. For several areas or a city, give an extract or [build the data on another machine](#building-data-on-another-machine).
+The image has `osmium`, so `[data] areas` works in a container too: joining several areas, or cutting out a city.
 
 Keep `listen` at its default, `127.0.0.1:8100`, with this compose file: Caddy and the container's health check both reach the server there.
 
