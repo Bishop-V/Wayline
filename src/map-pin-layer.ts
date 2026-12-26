@@ -6,8 +6,9 @@ import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from '
 import { labelGlow } from './map-palette';
 import type { Theme } from './map-palette';
 import {
-  isBadgeKind, pinOutlinePath, pinShadow, poiGlyph, poiSymbol, resultDot, resultPinColors, selectedPinColors, selectedPinDot, selectedPinPath, selectedPinSymbol,
+  isBadgeKind, isRoundBadgeKind, pinOutlinePath, pinShadow, poiGlyph, poiSymbol, resultDot, resultPinColors, selectedPinColors, selectedPinDot, selectedPinPath, selectedPinSymbol,
 } from './poi-symbols';
+import { drawFacility, facilityBadgeSize } from './facility-icons';
 import type { Place, Point } from './places';
 import type { SavedMark } from './saved-lists';
 import { motionAllowed, playPinMotion, selectionMotion } from './pin-animation';
@@ -65,6 +66,7 @@ function pinShape(glyph: Glyph, selected: boolean, dot = false, red = false, mar
   if (dot) return 'result';
   if (red) return 'result-pin';
   if (mark) return 'pin';
+  if (isRoundBadgeKind(glyph.kind)) return 'round';
   return glyph.kind === 'parking' ? 'parking' : isBadgeKind(glyph.kind) ? 'badge' : 'pin';
 }
 
@@ -106,7 +108,8 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
         name: label.side ? label.text : '',
         detail: label.side && label.detail ? '\n' + label.detail : '',
         scale: title ? label.scale ?? 1 : 1,
-        anchor, offset, iconOffset: [0, drop],
+        // The pin layer hangs icons above the point, so a round badge is moved down to sit centred on it.
+        anchor, offset, iconOffset: [0, !selected && !dot && !red && !mark && isRoundBadgeKind(place.kind) ? facilityBadgeSize / 2 : drop],
         ink: selected || red ? themeColors[theme].selectedLabel : pinInk(mark?.color ?? poiSymbol(place.kind, place.campus).color, theme),
         dim: frame.emphasize && !result && !selected,
         top: result || selected,
@@ -196,6 +199,15 @@ function glyphPath(icon: IconNode) {
 function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRatio: number) {
   const colors = themeColors[theme];
   const shape = pinShape(glyph, selected, dot, red, mark);
+  if (shape === 'round') {
+    // The same badge as an information desk inside a building.
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.ceil(facilityBadgeSize * pixelRatio);
+    const context = canvas.getContext('2d')!;
+    context.scale(pixelRatio, pixelRatio);
+    drawFacility(context, 'information', theme);
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  }
   const color = shape === 'result-pin' ? resultPinColors.fill : mark?.color ?? poiSymbol(glyph.kind, glyph.campus).color;
   // Every pin, the selected one included, is drawn at one size.
   const scale = poiMarkerSize / 30 * pixelRatio;
@@ -436,6 +448,9 @@ export function mapPinLayer(
     if (label.side === 'center' && !selected && label.bounds) {
       const { left, top, right, bottom } = label.bounds;
       return { left: x + left, top: y + top, width: right - left, height: bottom - top };
+    }
+    if (!selected && isRoundBadgeKind(place.kind) && !frame?.savedMarks.has(id) && !(frame && isResultPin(id, frame))) {
+      return { left: x - facilityBadgeSize / 2, top: y - facilityBadgeSize / 2, width: facilityBadgeSize, height: facilityBadgeSize };
     }
     return { left: x - poiMarkerSize / 2, top: y - poiMarkerHeight, width: poiMarkerSize, height: poiMarkerHeight };
   }

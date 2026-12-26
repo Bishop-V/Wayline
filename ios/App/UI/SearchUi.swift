@@ -29,11 +29,12 @@ struct SearchBar: View {
     let onClear: () -> Void
     let onSubmit: () -> Void
     var onAccount: (() -> Void)? = nil
+    var showBack: Bool? = nil
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
-            if open {
+            if showBack ?? open {
                 Button(action: onBack) {
                     Image(systemName: "chevron.backward").frame(width: 48, height: 48)
                 }
@@ -226,6 +227,9 @@ struct SearchResultsSheet: View {
     let filter: SearchFilter
     let loading: Bool
     let error: String?
+    var detent: SheetDetent = .half
+    var availableHeight: CGFloat = 640
+    var onDetentChange: (SheetDetent) -> Void = { _ in }
     let onToggleOpenNow: () -> Void
     let onCycleRating: () -> Void
     let onCyclePrice: () -> Void
@@ -239,90 +243,101 @@ struct SearchResultsSheet: View {
         let showRating = SearchFilter.hasRatings(allResults)
         let categories = SearchFilter.availableCategories(allResults)
 
-        VStack(alignment: .leading, spacing: 0) {
-            SheetHandle()
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline).lineLimit(1).foregroundStyle(WaylineColors.onSurface)
-                    Text(filteredResults.count == 1 ? "1 result" : "\(filteredResults.count) results")
-                        .font(.caption)
-                        .foregroundStyle(WaylineColors.onSurfaceVariant)
-                }
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark").frame(width: 40, height: 40)
-                }
-                .accessibilityLabel("Close results")
-                .foregroundStyle(WaylineColors.onSurfaceVariant)
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 4)
-
-            if loading {
-                ProgressView().progressViewStyle(.linear).padding(.horizontal, 20).padding(.vertical, 4)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    SearchFilterChip(label: "Open now", systemImage: "clock", selected: filter.openNow, action: onToggleOpenNow)
-                    if showRating {
-                        let ratingLabel = filter.minRating.map { value in
-                            let raw = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), value)
-                            return (raw.hasSuffix(".0") ? String(raw.dropLast(2)) : raw) + "+"
-                        } ?? "Rating"
-                        SearchFilterChip(label: ratingLabel, systemImage: "star", selected: filter.minRating != nil, action: onCycleRating)
-                    }
-                    if !availablePrices.isEmpty {
-                        let priceLabel = filter.maxPrice.map { String(repeating: "$", count: $0) } ?? "Price"
-                        SearchFilterChip(label: priceLabel, systemImage: nil, selected: filter.maxPrice != nil, action: onCyclePrice)
-                    }
-                    ForEach(categories, id: \.self) { kind in
-                        let pretty = kind == "cafe" ? "Café" : kind.replacingOccurrences(of: "_", with: " ").capitalized
-                        SearchFilterChip(
-                            label: pretty,
-                            systemImage: nil,
-                            selected: filter.category?.caseInsensitiveCompare(kind) == .orderedSame
-                        ) { onToggleCategory(kind) }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-            }
-
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(filteredResults) { place in
-                        let icon = place.kind == "station" || place.kind == "stop" ? "tram" : "mappin"
-                        let ratingText = place.rating.map { String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), $0) }
-                        let priceText = place.priceLevel.map { String(repeating: "$", count: $0) }
-                        let subtitle = [
-                            place.subtitle.isEmpty ? nil : place.subtitle,
-                            ratingText,
-                            priceText,
-                            place.foundWorldwide ? "Worldwide" : nil,
-                        ].compactMap { $0 }.joined(separator: " · ")
-                        ResultRow(icon: icon, title: place.name, subtitle: subtitle.isEmpty ? nil : subtitle) { onChoose(place) }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                        Divider().overlay(WaylineColors.outlineVariant)
-                    }
-                    if !loading && filteredResults.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(error ?? "No matching places found.")
+        DraggableSheetContainer(
+            detent: detent,
+            availableHeight: availableHeight,
+            minHeight: 148,
+            ignoresBottomSafeArea: true,
+            onDetentChange: onDetentChange,
+            header: {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).font(.headline).lineLimit(1).foregroundStyle(WaylineColors.onSurface)
+                            Text(filteredResults.count == 1 ? "1 result" : "\(filteredResults.count) results")
+                                .font(.caption)
                                 .foregroundStyle(WaylineColors.onSurfaceVariant)
-                            if !filter.isEmpty {
-                                Button("Clear filters", action: onClearFilters)
+                        }
+                        Spacer()
+                        Button(action: onClose) {
+                            Image(systemName: "xmark").frame(width: 40, height: 40)
+                        }
+                        .accessibilityLabel("Close results")
+                        .foregroundStyle(WaylineColors.onSurfaceVariant)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 4)
+
+                    if loading {
+                        ProgressView().progressViewStyle(.linear).padding(.horizontal, 20).padding(.vertical, 4)
+                    }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            SearchFilterChip(label: "Open now", systemImage: "clock", selected: filter.openNow, action: onToggleOpenNow)
+                            if showRating {
+                                let ratingLabel = filter.minRating.map { value in
+                                    let raw = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), value)
+                                    return (raw.hasSuffix(".0") ? String(raw.dropLast(2)) : raw) + "+"
+                                } ?? "Rating"
+                                SearchFilterChip(label: ratingLabel, systemImage: "star", selected: filter.minRating != nil, action: onCycleRating)
+                            }
+                            if !availablePrices.isEmpty {
+                                let priceLabel = filter.maxPrice.map { String(repeating: "$", count: $0) } ?? "Price"
+                                SearchFilterChip(label: priceLabel, systemImage: nil, selected: filter.maxPrice != nil, action: onCyclePrice)
+                            }
+                            ForEach(categories, id: \.self) { kind in
+                                let pretty = kind == "cafe" ? "Café" : kind.replacingOccurrences(of: "_", with: " ").capitalized
+                                SearchFilterChip(
+                                    label: pretty,
+                                    systemImage: nil,
+                                    selected: filter.category?.caseInsensitiveCompare(kind) == .orderedSame
+                                ) { onToggleCategory(kind) }
                             }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
                     }
                 }
+            },
+            content: {
+                if detent != .small {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(filteredResults) { place in
+                                let icon = place.kind == "station" || place.kind == "stop" ? "tram" : "mappin"
+                                let ratingText = place.rating.map { String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), $0) }
+                                let priceText = place.priceLevel.map { String(repeating: "$", count: $0) }
+                                let subtitle = [
+                                    place.subtitle.isEmpty ? nil : place.subtitle,
+                                    ratingText,
+                                    priceText,
+                                    place.foundWorldwide ? "Worldwide" : nil,
+                                ].compactMap { $0 }.joined(separator: " · ")
+                                ResultRow(icon: icon, title: place.name, subtitle: subtitle.isEmpty ? nil : subtitle) { onChoose(place) }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 10)
+                                Divider().overlay(WaylineColors.outlineVariant)
+                            }
+                            if !loading && filteredResults.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(error ?? "No matching places found.")
+                                        .foregroundStyle(WaylineColors.onSurfaceVariant)
+                                    if !filter.isEmpty {
+                                        Button("Clear filters", action: onClearFilters)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 16)
+                            }
+                        }
+                        .padding(.bottom, 16)
+                    }
+                    .frame(maxHeight: .infinity)
+                }
             }
-            .frame(maxHeight: 320)
-            .fixedSize(horizontal: false, vertical: true)
-        }
+        )
     }
 }
 

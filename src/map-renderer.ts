@@ -8,9 +8,10 @@ import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
 import {
-  earlyKinds, earlyKindsZoom, hasKindLine, innerAreaKinds, innerAreaLabelScale, isBadgeKind, isTransitKind, poiLabelKey,
+  earlyKinds, earlyKindsZoom, hasKindLine, innerAreaKinds, innerAreaLabelScale, isBadgeKind, isRoundBadgeKind, isTransitKind, poiLabelKey,
   poiMinZoom, poiPriority, vehicleStandKinds,
 } from './poi-symbols';
+import { facilityBadgeSize } from './facility-icons';
 import type { SavedMark } from './saved-lists';
 import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
@@ -202,7 +203,12 @@ export type PoiViewport = {
 };
 
 export type Rect = { left: number; top: number; right: number; bottom: number };
-function pinBounds(x: number, y: number): Rect {
+/** Room kept round a round badge, which sits centred on its place rather than above it. */
+const roundBadgeReach = facilityBadgeSize / 2 + 1;
+function pinBounds(x: number, y: number, kind?: string): Rect {
+  if (kind && isRoundBadgeKind(kind)) {
+    return { left: x - roundBadgeReach, top: y - roundBadgeReach, right: x + roundBadgeReach, bottom: y + roundBadgeReach };
+  }
   return { left: x - pinHalfWidth, top: y - poiMarkerHeight - pinPadding, right: x + pinHalfWidth, bottom: y + pinPadding };
 }
 type PositionedPlace = { place: Place; x: number; y: number };
@@ -493,7 +499,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         if (park) return false;
       }
       // Keep each pin on its coordinates and reserve space in priority order.
-      const rect = pinBounds(x, y);
+      const rect = pinBounds(x, y, id === selectedKey || resultKeys.has(id) || savedMarks.has(id) ? undefined : place.kind);
       const radius = required ? minPinSpacing / 2 : iconSpacing;
       const spacing = pinSpacing(x, y, radius);
       if (!space.fits(rect) || !iconSpace.fits(spacing) || !dotSpace.fits(rect) || (avoidLabels && labelCollides(rect))) return false;
@@ -560,6 +566,8 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const asked = id === selectedKey || resultKeys.has(id);
       if (!stopNames && stopKinds.has(place.kind) && !asked) return hidden;
       if (vehicleStandKinds.has(place.kind) && !asked) return hidden;
+      // A round badge's name is on its hover card and place panel; only a saved one shows it on the map.
+      if (isRoundBadgeKind(place.kind) && !asked && !savedMarks.has(id)) return hidden;
       if (!required && hasNearbyName(pin)) return hidden;
       const padding = labelPadding;
       const campus = isCampus(place);
@@ -648,7 +656,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
           const label = positionLabel(pin, true);
           if (!label.side) {
             if (isParkArea(pin.place) || (!carried && needsName(pin.place))) continue;
-            const bounds = pinBounds(pin.x, pin.y);
+            const bounds = pinBounds(pin.x, pin.y, pin.place.kind);
             if (!space.fits(bounds)) continue;
             space.add(bounds);
           }
@@ -659,7 +667,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const pending: PlacedPoi[] = [];
       for (const pin of pins) {
         if (pin.label.side === 'center' || !canPlace(pin.id)) continue;
-        const bounds = pinBounds(pin.x, pin.y);
+        const bounds = pinBounds(pin.x, pin.y, pin.place.kind);
         const spacing = pinSpacing(pin.x, pin.y, iconSpacing);
         // A pin carried from further out keeps its place; a new one also keeps its distance.
         if (!space.fits(bounds) || (!carried && !isTransitKind(pin.place.kind) && !iconSpace.fits(spacing))) continue;
@@ -701,7 +709,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     }
 
     /** A newcomer found while the map is moving, held to what it will need once the map rests. */
-    const fitsMoving = (pin: PlacedPoi) => pin.label.side === 'center' || (space.fits(pinBounds(pin.x, pin.y)) &&
+    const fitsMoving = (pin: PlacedPoi) => pin.label.side === 'center' || (space.fits(pinBounds(pin.x, pin.y, pin.place.kind)) &&
       (isTransitKind(pin.place.kind) || iconSpace.fits(pinSpacing(pin.x, pin.y, iconSpacing))));
 
     return { addDot, addVisible, finishDots, canPlace, fitsMoving, needsName, keep, labels, placeNewLabels,
@@ -861,7 +869,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const previous = hold ? markers.get(id) : undefined;
       if (previous && !previous.selected && !previous.result) {
         const bounds = previous.layout.bounds && translatedBounds(previous.layout.bounds, pin.x, pin.y);
-        if ((!bounds || foreground.space.fits(bounds)) && foreground.space.fits(pinBounds(pin.x, pin.y))) {
+        if ((!bounds || foreground.space.fits(bounds)) && foreground.space.fits(pinBounds(pin.x, pin.y, pin.place.kind))) {
           foreground.keep({ ...pin, id, label: previous.layout });
           continue;
         }
@@ -891,7 +899,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     if (still) {
       for (const pin of carried) {
         const bounds = pin.label.bounds && translatedBounds(pin.label.bounds, pin.x, pin.y);
-        if ((!bounds || foreground.space.fits(bounds)) && (pin.label.side === 'center' || foreground.space.fits(pinBounds(pin.x, pin.y)))) {
+        if ((!bounds || foreground.space.fits(bounds)) && (pin.label.side === 'center' || foreground.space.fits(pinBounds(pin.x, pin.y, pin.place.kind)))) {
           foreground.keep(pin);
         }
       }
@@ -914,7 +922,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
             if (previous && !previous.selected) {
               const bounds = previous.layout.bounds && translatedBounds(previous.layout.bounds, pin.x, pin.y);
               if ((!bounds || foreground.space.fits(bounds)) &&
-                (previous.layout.side === 'center' || foreground.space.fits(pinBounds(pin.x, pin.y)))) {
+                (previous.layout.side === 'center' || foreground.space.fits(pinBounds(pin.x, pin.y, pin.place.kind)))) {
                 foreground.keep({ ...pin, id, label: previous.layout });
                 continue;
               }

@@ -257,7 +257,8 @@ category(Siren, colors.civic, 15, ['police', 'fire_station']);
 category(Gavel, colors.civic, 15, ['courthouse']);
 category(Shield, colors.civic, 16, ['ranger_station']);
 category(HandHeart, colors.civic, 16, ['social_facility', 'social_centre', 'animal_shelter']);
-category(Info, colors.sights, 16, ['information']);
+// Signs, boards and information points: a small round badge close in, not a pin.
+category(Info, colors.sights, 17, ['information']);
 category(venueSign, colors.attractions, 15, ['conference_centre', 'events_venue', 'exhibition_centre'], 13.5);
 category(Building2, colors.services, 16, ['studio', 'research_institute']);
 
@@ -349,7 +350,7 @@ function sizeMinZoom(place: Place) {
 
 // Small outdoor spots and places of worship make way for businesses when pins compete for room,
 // as on Google Maps. Big gardens and parks still come first, because their size gives them an early zoom.
-const yieldingKinds = new Set(['garden', 'dog_park', 'playground', 'place_of_worship']);
+const yieldingKinds = new Set(['garden', 'dog_park', 'playground', 'place_of_worship', 'information']);
 
 export function poiPriority(place: Pick<Place, 'kind' | 'campus'>, minZoom: number) {
   // An off-leash area or playground is placed after the park it sits in, so the park's name wins any overlap.
@@ -373,6 +374,9 @@ export const vehicleStandKinds = new Set(['bicycle_rental', 'bicycle_parking', '
 
 /** Kinds drawn as a square badge rather than a pointed pin: everything you board or ride from. */
 export const isBadgeKind = (kind: string) => transitKinds.has(kind) || vehicleStandKinds.has(kind);
+
+/** Kinds drawn as a small round badge centred on the place, with no pointer and no name beside it. */
+export const isRoundBadgeKind = (kind: string) => kind === 'information';
 
 export function poiLabelKey(place: Place) {
   const kind = transitKinds.has(place.kind) ? 'transit' : place.kind;

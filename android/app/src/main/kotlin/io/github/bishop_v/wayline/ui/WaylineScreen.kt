@@ -281,7 +281,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     onOptions = { tripOptionsShown = true },
                     modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
                 )
-            } else {
+            } else if (home.showsTopSearchChrome) {
                 val placeholder = when (vm.searchTarget) {
                     SearchTarget.ORIGIN -> "Choose a starting point"
                     SearchTarget.DESTINATION -> "Choose a destination"
@@ -298,6 +298,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     SearchBar(
                         query = vm.query,
                         open = vm.searchOpen,
+                        showBack = home.searchBarShowsBack,
                         placeholder = placeholder,
                         onQueryChange = vm::updateQuery,
                         onOpen = { vm.openSearch() },
@@ -308,14 +309,16 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                     if (!vm.searchOpen) {
-                        Spacer(Modifier.height(6.dp))
-                        CategoryChips(
-                            activeCategoryId = vm.activeCategoryId,
-                            onSelect = { category ->
-                                focus.clearFocus()
-                                vm.selectCategory(category)
-                            },
-                        )
+                        if (home.showsCategoryChips) {
+                            Spacer(Modifier.height(6.dp))
+                            CategoryChips(
+                                activeCategoryId = vm.activeCategoryId,
+                                onSelect = { category ->
+                                    focus.clearFocus()
+                                    vm.selectCategory(category)
+                                },
+                            )
+                        }
                         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                             if (vm.showSearchThisArea && directions == null && guidance == null) {
                                 SearchThisAreaButton(onClick = vm::searchThisArea, modifier = Modifier.align(Alignment.Center))
@@ -332,7 +335,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
         // Bottom: active guidance, the place, the routes, or the persistent tab sheet and bottom bar.
         if (!vm.searchOpen) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                if (guidance == null) {
+                if (home.showsMapFabs) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                         MapCredits(vm.layerCatalog.shown(shownLayers), Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp))
                         Column(
@@ -365,7 +368,8 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     }
                 }
                 guidance?.drive?.let { SpeedPanel(it, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
-                val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                val overlaySheetHeight = (screenHeight - 48.dp).coerceAtLeast(260.dp)
+                val directionsSheetHeight = (screenHeight - with(density) { topHeight.toDp() } - 16.dp).coerceAtLeast(220.dp)
                 when {
                     guidance != null -> GuidanceBottomBar(
                         guidance = guidance,
@@ -377,99 +381,93 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                             .onSizeChanged { sheetHeight = it.height }
                             .windowInsetsPadding(WindowInsets.navigationBars),
                     )
-                    directions != null -> Surface(
-                        shape = sheetShape, shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface,
+                    directions != null -> RouteList(
+                        directions = directions,
+                        region = vm.region,
+                        detent = home.directionsDetent,
+                        availableHeight = directionsSheetHeight,
+                        onDetentChange = vm::setDirectionsDetent,
+                        onSelect = vm::selectJourney,
+                        onPreviewStep = vm::previewStep,
+                        onStartGuidance = {
+                            if (!locationGranted) requestLocation(follow = false)
+                            vm.startGuidance()
+                        },
+                        onRetry = vm::retryDirections,
+                        onUseMyLocation = if (!locationGranted) ({ requestLocation(follow = false) }) else null,
+                        modifier = Modifier
+                            .onSizeChanged { sheetHeight = it.height }
+                            .windowInsetsPadding(WindowInsets.navigationBars),
+                    )
+                    selected != null -> Box(
                         modifier = Modifier.fillMaxWidth().onSizeChanged { sheetHeight = it.height },
                     ) {
-                        RouteList(
-                            directions = directions,
-                            region = vm.region,
-                            onSelect = vm::selectJourney,
-                            onPreviewStep = vm::previewStep,
-                            onStartGuidance = {
+                        PlaceSheet(
+                            place = selected,
+                            detent = home.placeDetent,
+                            availableHeight = overlaySheetHeight,
+                            onDetentChange = vm::setPlaceDetent,
+                            detailsLoading = vm.detailsLoading,
+                            departures = vm.departures,
+                            departuresLoading = vm.departuresLoading,
+                            departuresError = vm.departuresError,
+                            photos = vm.photos,
+                            reviews = vm.reviews,
+                            reviewsError = vm.reviewsError,
+                            hourZone = vm.hourZoneFor(selected.point),
+                            use24Hour = DateFormat.is24HourFormat(context),
+                            canStart = locationGranted && vm.canStartGuidance(selected),
+                            onDirections = {
                                 if (!locationGranted) requestLocation(follow = false)
-                                vm.startGuidance()
+                                vm.startDirections(selected)
                             },
-                            onRetry = vm::retryDirections,
-                            onUseMyLocation = if (!locationGranted) ({ requestLocation(follow = false) }) else null,
-                            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                            onStart = { vm.startGuidance(selected) },
+                            onShare = { share(context, selected) },
+                            savedIn = vm.savedListNames(selected),
+                            onSave = vm::openSavePicker,
+                            onClose = { vm.handleBack() },
                         )
-                    }
-                    selected != null -> Surface(
-                        shape = sheetShape, shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxWidth().onSizeChanged { sheetHeight = it.height },
-                    ) {
-                        Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                            PlaceSheet(
+                        if (vm.savePickerOpen) {
+                            SavePickerDialog(
                                 place = selected,
-                                detailsLoading = vm.detailsLoading,
-                                departures = vm.departures,
-                                departuresLoading = vm.departuresLoading,
-                                departuresError = vm.departuresError,
-                                photos = vm.photos,
-                                reviews = vm.reviews,
-                                reviewsError = vm.reviewsError,
-                                hourZone = vm.hourZoneFor(selected.point),
-                                use24Hour = DateFormat.is24HourFormat(context),
-                                canStart = locationGranted && vm.canStartGuidance(selected),
-                                onDirections = {
-                                    if (!locationGranted) requestLocation(follow = false)
-                                    vm.startDirections(selected)
-                                },
-                                onStart = { vm.startGuidance(selected) },
-                                onShare = { share(context, selected) },
-                                savedIn = vm.savedListNames(selected),
-                                onSave = vm::openSavePicker,
-                                onClose = { vm.handleBack() },
-                            )
-                            if (vm.savePickerOpen) {
-                                SavePickerDialog(
-                                    place = selected,
-                                    lists = vm.savedLists,
-                                    onToggle = vm::toggleSaved,
-                                    onNewList = vm::newList,
-                                    onDismiss = vm::closeSavePicker,
-                                )
-                            }
-                        }
-                    }
-                    home.hasSearchResults -> Surface(
-                        shape = sheetShape, shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxWidth().onSizeChanged { sheetHeight = it.height },
-                    ) {
-                        Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                            SearchResultsSheet(
-                                title = vm.searchResultsTitle.ifBlank { vm.query },
-                                allResults = vm.searchResultPlaces,
-                                filteredResults = filteredResults,
-                                filter = vm.searchFilter,
-                                loading = vm.searchResultsLoading,
-                                error = vm.searchResultsError,
-                                onToggleOpenNow = vm::toggleOpenNowFilter,
-                                onCycleRating = vm::cycleRatingFilter,
-                                onCyclePrice = vm::cyclePriceFilter,
-                                onToggleCategory = vm::toggleCategoryFilter,
-                                onClearFilters = vm::clearSearchFilters,
-                                onChoose = { place -> focus.clearFocus(); vm.choose(place) },
-                                onClose = vm::clearSearchResults,
+                                lists = vm.savedLists,
+                                onToggle = vm::toggleSaved,
+                                onNewList = vm::newList,
+                                onDismiss = vm::closeSavePicker,
                             )
                         }
                     }
+                    home.hasSearchResults -> SearchResultsSheet(
+                        title = vm.searchResultsTitle.ifBlank { vm.query },
+                        allResults = vm.searchResultPlaces,
+                        filteredResults = filteredResults,
+                        filter = vm.searchFilter,
+                        loading = vm.searchResultsLoading,
+                        error = vm.searchResultsError,
+                        detent = home.resultsDetent,
+                        availableHeight = overlaySheetHeight,
+                        onDetentChange = vm::setResultsDetent,
+                        onToggleOpenNow = vm::toggleOpenNowFilter,
+                        onCycleRating = vm::cycleRatingFilter,
+                        onCyclePrice = vm::cyclePriceFilter,
+                        onToggleCategory = vm::toggleCategoryFilter,
+                        onClearFilters = vm::clearSearchFilters,
+                        onChoose = { place -> focus.clearFocus(); vm.choose(place) },
+                        onClose = vm::clearSearchResults,
+                        modifier = Modifier
+                            .onSizeChanged { sheetHeight = it.height }
+                            .windowInsetsPadding(WindowInsets.navigationBars),
+                    )
                     home.showsTabSheet -> Column(
                         modifier = Modifier.fillMaxWidth().onSizeChanged { sheetHeight = it.height },
                     ) {
                         DraggableHomeSheet(
                             tab = home.tab,
                             detent = home.detent,
-                            activeCategoryId = vm.activeCategoryId,
                             nearbyPlaces = vm.nearbyPlaces,
                             nearbyLoading = vm.nearbyLoading,
                             nearbyError = vm.nearbyError,
                             onDetentChange = vm::setSheetDetent,
-                            onSelectCategory = { category ->
-                                focus.clearFocus()
-                                vm.selectCategory(category)
-                            },
                             onSelectPlace = { place ->
                                 focus.clearFocus()
                                 vm.selectMapPlace(place)
