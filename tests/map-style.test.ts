@@ -230,6 +230,23 @@ test('buildings first show at the zoom Google Maps shows them, and main roads st
   }
 });
 
+test('at city zoom each class of main street has its own width, above a side street\'s', async () => {
+  const { roadWidth, widthAt } = await server.ssrLoadModule('/src/map-detail.ts') as typeof import('../src/map-detail.ts');
+  const layer = mapStyle('light').layers.find((l) => l.id === 'roads_major') as { paint: Record<string, unknown> };
+  const parsed = createExpression(layer.paint['line-width'], { type: 'number', 'property-type': 'data-constant',
+    expression: { interpolated: true, parameters: ['zoom', 'feature'] } } as never);
+  assert.equal(parsed.result, 'success');
+  const width = (zoom: number, kind_detail: string) => (parsed.value as { evaluate: (...args: unknown[]) => number })
+    .evaluate({ zoom }, { type: 2, properties: { kind: 'major_road', kind_detail } });
+  for (const zoom of [12, 13, 14, 15, 16]) {
+    assert.ok(width(zoom, 'primary') > width(zoom, 'secondary'), `primary at ${zoom}`);
+    assert.ok(width(zoom, 'secondary') > width(zoom, 'tertiary'), `secondary at ${zoom}`);
+    assert.ok(width(zoom, 'tertiary') > widthAt(roadWidth.local, zoom), `tertiary at ${zoom}`);
+    assert.ok(width(zoom, 'primary') <= widthAt(roadWidth.highway, zoom), `primary under highway at ${zoom}`);
+  }
+  for (const [zoom, expected] of [[12, 1.8], [15, 5.4]]) assert.equal(width(zoom, 'secondary'), expected);
+});
+
 test('a selected area\'s own map label can be found by kind in every place label layer', () => {
   // The WebGL map copies the selected city or neighbourhood's label above the pins, limited to the kinds its layer draws.
   const layers = mapStyle('light').layers;
@@ -426,6 +443,15 @@ test('the world view names countries in ordinary letters and no cities', () => {
     const color = water.paint?.['fill-color'] as unknown[];
     assert.deepEqual(color.slice(3), [4, mapPalette(theme).world_water, 6, mapPalette(theme).water]);
   }
+});
+
+test('the basemap’s own pins and names are the size of Wayline’s, so no pin changes size as one takes over', async () => {
+  const { labelSize } = await server.ssrLoadModule('/src/map-pin-layer.ts') as typeof import('../src/map-pin-layer.ts');
+  const { poiMarkerHeight, poiMarkerSize } = await server.ssrLoadModule('/src/map-renderer.ts') as typeof import('../src/map-renderer.ts');
+  const { poiTileSize } = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof import('../src/poi-symbols.ts');
+  const pois = mapStyle('light').layers.find((layer) => layer.id === 'pois') as { layout: Record<string, unknown> };
+  assert.equal(pois.layout['text-size'], labelSize(16));
+  assert.deepEqual(poiTileSize, { width: poiMarkerSize, height: poiMarkerHeight });
 });
 
 test('close in, a link road is as wide as a side street and school grounds are plain land', () => {

@@ -419,6 +419,41 @@ fn finds_a_place_by_the_couriers_it_handles() {
 }
 
 #[test]
+fn short_forms_find_the_words_written_out() {
+    let folder = tempfolder("short-forms");
+    let mut writer = IndexWriter::create(&folder).expect("a new index");
+    let point = [-72.6, 44.3];
+    for (id, record, name) in [
+        ("osm:way:1", Record::Address, "40 Main Street"),
+        ("osm:way:2", Record::Address, "40 North Birch Avenue"),
+        ("osm:node:3", Record::Place, "St. Ann Library"),
+        ("osm:node:4", Record::Place, "Saint Mary Hall"),
+    ] {
+        writer
+            .add(&entry(id, record, name, "", point))
+            .expect("an entry");
+    }
+    writer.finish().expect("a finished index");
+    let index = SearchIndex::open(&folder).expect("opening the index");
+    for (typed, expected) in [
+        ("40 main st", "osm:way:1"),
+        ("40 n birch ave", "osm:way:2"),
+        ("st ann library", "osm:node:3"),
+        ("saint ann library", "osm:node:3"),
+        ("st mary hall", "osm:node:4"),
+    ] {
+        for prefix in [false, true] {
+            assert_eq!(
+                ids(&search(&index, typed, prefix, None)),
+                [expected],
+                "{typed}"
+            );
+        }
+    }
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn an_apostrophe_may_be_left_out_or_added() {
     let folder = tempfolder("apostrophes");
     let mut writer = IndexWriter::create(&folder).expect("a new index");
