@@ -1,7 +1,7 @@
 import { departures } from './transit';
 import type { Departure, DepartureBoard, ServiceKind } from './server-api';
 import { departureKinds, serviceKindLabels } from './transit-lines';
-import { kindLabel } from './places';
+import { categories, kindLabel } from './places';
 import { transitousCredit } from './route-presentation';
 import type { Place } from './places';
 import { element, externalLink, icon, message } from './ui';
@@ -37,6 +37,22 @@ function transitRouteBadge({ name, longName, colors, kind }: {
 }
 
 let boardCount = 0;
+
+/** Kinds of place that get a departure board: the Transit category, and the places served by one other kind. */
+export const hasDepartures = (place: Pick<Place, 'kind' | 'stopIds'>) => Boolean(place.stopIds?.length)
+  || [...categories.transit.kinds, 'bus_station', 'ferry_terminal'].includes(place.kind);
+
+// An open board drops what has left and reads the times again. Transitous is a shared service with a daily limit, so
+// it's asked less often.
+const checkEvery = 10_000;
+const readEvery = 60_000;
+const readTransitousEvery = 5 * 60_000;
+/** A departure stays on the board for the minute it leaves in, since times are shown to the minute. */
+const leavingFor = 60_000;
+
+const isCancelled = (row: Departure) => Boolean(row.cancelled || row.trip_cancelled);
+const shownTime = (row: Departure) => isCancelled(row) ? row.scheduled_departure || row.departure : row.departure;
+const isComing = (row: Departure) => !(Date.parse(shownTime(row)) + leavingFor < Date.now());
 
 export function stationDepartures(
   place: Place,
@@ -135,31 +151,80 @@ export function stationDepartures(
     credit.hidden = true;
     try {
       const board = await load();
-      const { departures: rows, has_real_time: live, alerts: notices = [] } = board;
       if (opened !== boardRequest || !panel.isConnected || panel.hidden) return;
-      const zone = regionClockLabel(place.point);
-      const clock = zone ? zone + ' · ' : '';
-      status.textContent = board.no_timetable ? 'Wayline has no timetable for this stop.'
-        : !rows.length ? 'No upcoming departures for this stop.'
-        : clock + (live ? 'Includes live estimates' : 'Scheduled departures');
-      credit.hidden = board.answered_by !== 'transitous';
-      boardRows = rows;
+      present(board);
       renderKinds();
-      alerts.replaceChildren(...notices.map(({ title, description }) => {
-        const item = element('li');
-        if (description) {
-          const details = element('details');
-          details.append(element('summary', '', title), element('p', '', description));
-          item.append(details);
-        } else item.append(element('strong', '', title));
-        return item;
-      }));
-      alerts.hidden = !notices.length;
+      keepCurrent(opened);
     } catch (error) {
       if (opened === boardRequest && panel.isConnected && !panel.hidden) status.textContent = message(error);
     } finally {
       finish();
     }
+  }
+
+  let shownAlerts = '';
+
+  /** Shows what a board says, but for its rows. What hasn't changed is left alone, so it isn't read out again. */
+  function present({ departures: rows, has_real_time: live, alerts: notices = [], no_timetable: unknown, answered_by: source }: DepartureBoard) {
+    boardRows = rows;
+    const zone = regionClockLabel(place.point);
+    const clock = zone ? zone + ' · ' : '';
+    const text = unknown ? 'Wayline has no timetable for this stop.'
+      : !rows.length ? 'No upcoming departures for this stop.'
+      : clock + (live ? 'Includes live estimates' : 'Scheduled departures');
+    if (status.textContent !== text) status.textContent = text;
+    credit.hidden = source !== 'transitous';
+    alerts.hidden = !notices.length;
+    const next = JSON.stringify(notices);
+    if (alerts.childElementCount && next === shownAlerts) return;
+    shownAlerts = next;
+    alerts.replaceChildren(...notices.map(({ title, description }) => {
+      const item = element('li');
+      if (description) {
+        const details = element('details');
+        details.append(element('summary', '', title), element('p', '', description));
+        item.append(details);
+      } else item.append(element('strong', '', title));
+      return item;
+    }));
+  }
+
+  /** Keeps the open board up to date until it closes. A read that fails leaves the times as they are. */
+  function keepCurrent(opened: number) {
+    let readAt = Date.now();
+    let reading = false;
+    const timer = window.setInterval(async () => {
+      if (opened !== boardRequest || !panel.isConnected || panel.hidden) {
+        window.clearInterval(timer);
+        return;
+      }
+      if (document.hidden) return;
+      if (!boardRows.every(isComing)) {
+        boardRows = boardRows.filter(isComing);
+        // Nothing left to show, so read on right away.
+        if (!boardRows.length) readAt = 0;
+        updateRows();
+      }
+      if (reading || Date.now() - readAt < (credit.hidden ? readEvery : readTransitousEvery)) return;
+      reading = true;
+      const board = await load().catch(() => undefined);
+      readAt = Date.now();
+      reading = false;
+      if (!board || opened !== boardRequest || !panel.isConnected || panel.hidden) return;
+      present(board);
+      updateRows();
+    }, checkEvery);
+  }
+
+  /** Draws the rows again without moving the keyboard focus or changing the open tab. */
+  function updateRows() {
+    const focused = document.activeElement?.closest<HTMLElement>('.departure-row');
+    const trip = focused && list.contains(focused) ? focused.dataset.trip : undefined;
+    const kinds = departureKinds(boardRows);
+    const tabs = [...kindTabs.querySelectorAll<HTMLElement>('[role="tab"]')].map((tab) => tab.dataset.kind);
+    if (kinds.length > 1 ? kinds.join() === tabs.join() : !tabs.length) showKind();
+    else renderKinds();
+    if (trip) [...list.querySelectorAll<HTMLElement>('.departure-row')].find((row) => row.dataset.trip === trip)?.querySelector('button')?.focus({ preventScroll: true });
   }
 
   function departureRow(row: Departure) {
@@ -170,6 +235,7 @@ export function stationDepartures(
     const heading = element('div', 'departure-heading');
     const destination = row.headsign || row.route_long_name || row.stop_name;
     const trip = row.trip_id;
+    if (trip) item.dataset.trip = trip;
     if (trip && pick) {
       // The button stretches over the whole row.
       const choose = element('button', 'departure-destination departure-choose', destination);
@@ -189,9 +255,8 @@ export function stationDepartures(
       heading.append(label);
     }
     service.append(heading);
-    const cancelled = row.cancelled || row.trip_cancelled;
-    const date = cancelled ? row.scheduled_departure || row.departure : row.departure;
-    const departureTime = routeTime(date, undefined, 'departure-time', [row.time_zone]);
+    const cancelled = isCancelled(row);
+    const departureTime = routeTime(shownTime(row), undefined, 'departure-time', [row.time_zone]);
     const timing = element('div', 'departure-timing');
     timing.append(departureTime);
     if (cancelled || row.real_time) timing.append(element('small', cancelled ? 'hours-closed' : 'hours-open', cancelled ? 'Cancelled' : 'Live'));
