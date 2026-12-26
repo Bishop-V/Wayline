@@ -66,7 +66,7 @@ A [tantivy](https://github.com/quickwit-oss/tantivy) index in one folder, opened
 
 ## Searching
 
-Every word of a query must match a name, a kind or an area, with names counting the most. With `prefix` set, as while someone is typing, the last word also matches the start of a longer word. A common short form also matches the word written out, so "40 main st" finds "40 Main Street" and "n birch ave" finds "North Birch Avenue"; [`abbreviations.rs`](src/abbreviations.rs) lists them. Words of five letters or more also match with one letter wrong, added, missing or swapped, except words that are all digits, since a postcode or house number one digit off is somewhere else.
+Every word of a query must match a name, a kind or an area, with names counting the most. With `prefix` set, as while someone is typing, the last word also matches the start of a longer word. A common short form also matches the word written out, so "40 main st" finds "40 Main Street" and "n birch ave" finds "North Birch Avenue"; [`abbreviations.rs`](src/abbreviations.rs) lists them. Numbered streets match however the number is written: "17th ave" finds "17 Avenue", and "fifth street" finds "5th Street". Words of five letters or more also match with one letter wrong, added, missing or swapped, except words that are all digits, since a postcode or house number one digit off is somewhere else.
 
 A query's `kinds` keeps only entries of those kinds. With kinds and no words, every entry of those kinds matches equally, and importance and distance alone rank them.
 

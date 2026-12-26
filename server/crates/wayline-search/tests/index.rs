@@ -452,3 +452,39 @@ fn short_forms_find_the_words_written_out() {
     }
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn a_numbered_street_is_found_however_its_number_is_written() {
+    let folder = tempfolder("ordinals");
+    let mut writer = IndexWriter::create(&folder).expect("a new index");
+    let point = [-96.8, 46.9];
+    for (id, name) in [
+        ("osm:way:1", "17 Avenue"),
+        ("osm:way:2", "5th Street"),
+        ("osm:way:3", "Second Lane"),
+        ("osm:way:4", "21st Road"),
+    ] {
+        writer
+            .add(&entry(id, Record::Address, name, "", point))
+            .expect("an entry");
+    }
+    writer.finish().expect("a finished index");
+    let index = SearchIndex::open(&folder).expect("opening the index");
+    for (typed, expected) in [
+        ("17th ave", "osm:way:1"),
+        ("17 avenue", "osm:way:1"),
+        ("5 st", "osm:way:2"),
+        ("fifth street", "osm:way:2"),
+        ("2nd ln", "osm:way:3"),
+        ("21 rd", "osm:way:4"),
+    ] {
+        for prefix in [false, true] {
+            assert_eq!(
+                ids(&search(&index, typed, prefix, None)),
+                [expected],
+                "{typed}"
+            );
+        }
+    }
+    let _ = fs::remove_dir_all(&folder);
+}
