@@ -48,9 +48,18 @@ export function sidewalkLayers(line: LineLayerSpecification, palette: Palette, n
   return [...band(line, palette, name), jointsAcross(line, name + '_joints', palette.sidewalkJoint, 1)];
 }
 
-/** A footpath is a dotted band. */
-export function footpathLayers(line: LineLayerSpecification, palette: Palette, name = 'footpath'): LayerSpecification[] {
-  return [...band({ ...line, id: name }, palette, name), ...dots(line, name, palette.sidewalkDot)];
+/**
+ * A footpath is a dotted band. The pieces that carry some on to the sidewalk, `links`, join it with no edge between:
+ * their edges lie under every band, and each covers the last dots of its path with its own.
+ */
+export function footpathLayers(line: LineLayerSpecification, palette: Palette, links?: LineLayerSpecification): LayerSpecification[] {
+  const [edge, path] = band({ ...line, id: 'footpath' }, palette, 'footpath');
+  const drawn = [path, ...dots(line, 'footpath', palette.sidewalkDot)];
+  if (!links) return [edge, ...drawn];
+  const [linkEdge, link] = band(links, palette, links.id);
+  // Square at its start, so it covers no dots but the ones it draws again.
+  link.layout = { ...link.layout, 'line-cap': 'butt' };
+  return [edge, linkEdge, ...drawn, link, ...dots(links, links.id, palette.sidewalkDot)];
 }
 
 /**

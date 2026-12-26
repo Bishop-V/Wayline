@@ -552,10 +552,10 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // Close in, the web map draws them again at the curb.
   if (lazyDetails) for (const layer of mappedSidewalks) layer.maxzoom = streetShapesZoom;
   styled.splice(styled.findIndex((layer) => layer.id === 'buildings'), 0,
-    ...footpathLayers({ ...mapped, filter: mappedFootpaths }, palette),
+    ...footpathLayers({ ...mapped, filter: mappedFootpaths }, palette,
+      lazyDetails ? ground('footpath_links', curbSidewalksSource, streetShapesZoom, isPath('footpath')) : undefined),
     ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetShapesZoom,
       ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette),
-    ...(lazyDetails ? footpathLayers(ground('footpath_links', curbSidewalksSource, streetShapesZoom, isPath('footpath')), palette, 'footpath_links') : []),
     ...mappedSidewalks,
     ...sidewalkLayers(tagged, palette, tagged.id),
     ...surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetShapesZoom }, palette),

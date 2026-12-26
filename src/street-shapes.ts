@@ -3,7 +3,7 @@ import { curbSidewalks } from './curb-sidewalks';
 import { length, segmentGrid, segmentsOf, nearest, sub, touch } from './ground-geometry';
 import type { Position, Street } from './ground-geometry';
 import { roadWidth, sidewalkWidth, widthAt } from './map-detail';
-import { cornerFillets } from './street-corners';
+import { streetCorners } from './street-corners';
 import { streetMarkingsSource } from './street-markings';
 
 /**
@@ -65,6 +65,8 @@ function nearView(map: MapLibreMap) {
     && !outside(line.map(([, lat]) => lat), south - y, north + y);
 }
 
+/** Where a footpath stops, and its next point back. */
+type PathEnd = { end: Position; inside: Position };
 type Sidewalk = { line: Position[]; surface?: string };
 
 /** The streets, sidewalks and footpath ends loaded near the view, in metres, and the way back from metres to the map. */
@@ -76,13 +78,14 @@ function waysNearView(map: MapLibreMap) {
   const inView = nearView(map);
   const metres = (geometry: GeoJSON.Geometry) => linesOf(geometry).filter(inView)
     .map((line) => line.map(([lon, lat]): Position => [lon * east, lat * metresPerDegree]));
-  const streets: Street[] = [], sidewalks: Sidewalk[] = [], ends: Position[] = [];
+  const streets: Street[] = [], sidewalks: Sidewalk[] = [], ends: PathEnd[] = [];
   for (const { geometry, properties } of map.querySourceFeatures('basemap', { sourceLayer: 'roads' })) {
     const basemap = properties as Basemap;
     const pixels = pixelsAt18(basemap);
     if (pixels !== undefined) streets.push(...metres(geometry).map((line) => ({ line, width: pixels * metresPerPixel })));
     else if (isSidewalk(basemap)) sidewalks.push(...metres(geometry).map((line) => ({ line })));
-    else if (isFootpath(basemap)) ends.push(...metres(geometry).flatMap((line) => [line[0], line[line.length - 1]]));
+    else if (isFootpath(basemap)) ends.push(...metres(geometry).flatMap((line): PathEnd[] => [
+      { end: line[0], inside: line[1] }, { end: line[line.length - 1], inside: line[line.length - 2] }]));
   }
   const surfaced = map.querySourceFeatures(streetMarkingsSource, { filter: ['all', ['==', ['get', 'marking'], 'path'], ['==', ['get', 'path'], 'sidewalk']] });
   for (const { geometry, properties } of surfaced) {
@@ -93,10 +96,10 @@ function waysNearView(map: MapLibreMap) {
 }
 
 /** The footpath ends that lie on a mapped sidewalk, once each. */
-function endsOnSidewalks(ends: Position[], sidewalks: Sidewalk[]) {
+function endsOnSidewalks(ends: PathEnd[], sidewalks: Sidewalk[]) {
   const near = segmentGrid(segmentsOf(sidewalks.map(({ line }) => ({ line, width: 0 }))));
-  return ends.filter((end, i) => near(end).some((segment) => nearest(end, segment).distance <= touch)
-    && !ends.slice(0, i).some((other) => length(sub(other, end)) < touch));
+  return ends.filter(({ end }, i) => near(end).some((segment) => nearest(end, segment).distance <= touch)
+    && !ends.slice(0, i).some((other) => length(sub(other.end, end)) < touch));
 }
 
 /** Keeps the shapes in step with the streets on screen. */
@@ -117,13 +120,14 @@ export function followStreetShapes(map: MapLibreMap) {
     const { streets, sidewalks, ends, back, sidewalkWidth: width } = waysNearView(map);
     const line = (coordinates: Position[], properties: Record<string, string>): GeoJSON.Feature =>
       ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates: back(coordinates) } });
-    show(streetCornersSource, cornerFillets(streets).map((ring) =>
+    const corners = streetCorners(streets);
+    show(streetCornersSource, corners.map(({ ring }) =>
       ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [back(ring)] } })));
-    const curb = curbSidewalks(streets, width);
+    const curb = curbSidewalks(streets, corners, width);
     show(curbSidewalksSource, [
       ...sidewalks.map(({ line: mapped, surface }) => line(curb.line(mapped), { path: 'sidewalk', ...(surface ? { surface } : {}) })),
-      ...endsOnSidewalks(ends, sidewalks).flatMap((end) => {
-        const link = curb.link(end);
+      ...endsOnSidewalks(ends, sidewalks).flatMap(({ end, inside }) => {
+        const link = curb.link(inside, end);
         return link ? [line(link, { path: 'footpath' })] : [];
       }),
     ]);

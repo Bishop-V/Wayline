@@ -5,6 +5,8 @@
 import { along, length, nearest, push, segmentGrid, segmentsOf, sub, touch } from './ground-geometry';
 import type { Position, Segment, Street } from './ground-geometry';
 
+/** A rounded corner: the shape that fills it, and the curb's arc, `sweep` radians on from the angle `from`. */
+export type Corner = { ring: Position[]; centre: Position; radius: number; from: number; sweep: number };
 type Arm = { angle: number; direction: Position; half: number; length: number };
 
 /** The curb's radius on the ground. */
@@ -68,8 +70,8 @@ function armsAt(point: Position, segments: Segment[], streets: Street[]) {
   return arms.sort((a, b) => a.angle - b.angle);
 }
 
-/** The fillet between an arm and the next one counterclockwise, as a ring. */
-function fillet(point: Position, first: Arm, second: Arm): Position[] | undefined {
+/** The rounded corner between an arm and the next one counterclockwise. */
+function fillet(point: Position, first: Arm, second: Arm): Corner | undefined {
   const turn = (second.angle - first.angle + Math.PI * 2) % (Math.PI * 2);
   if (turn < sharpest || turn > flattest) return;
   const a = first.direction, b = second.direction;
@@ -96,7 +98,7 @@ function fillet(point: Position, first: Arm, second: Arm): Position[] | undefine
   });
   // Tucked a little into both streets, so no hairline of what lies under shows along the joins.
   const tuck = (p: Position) => along(p, bisector, -0.6);
-  return [tuck(corner), tuck(start), ...arc, tuck(end), tuck(corner)];
+  return { ring: [tuck(corner), tuck(start), ...arc, tuck(end), tuck(corner)], centre, radius, from, sweep };
 }
 
 /** Points that may be junctions: street ends, vertices and places where two lines cross. */
@@ -133,20 +135,19 @@ function pointSet() {
 function junctionFillets(arms: Arm[], point: Position) {
   if (arms.length < 3) return [];
   return arms.flatMap((arm, i) => {
-    const ring = fillet(point, arm, arms[(i + 1) % arms.length]);
-    return ring ? [ring] : [];
+    return fillet(point, arm, arms[(i + 1) % arms.length]) ?? [];
   });
 }
 
-/** The corner fillets of every junction, for streets given in metres. */
-export function cornerFillets(streets: Street[]): Position[][] {
+/** The rounded corners of every junction, for streets given in metres. */
+export function streetCorners(streets: Street[]): Corner[] {
   const segments = segmentsOf(streets);
   const near = segmentGrid(segments);
   const done = pointSet();
   return candidates(streets, segments).flatMap((point) => {
     if (done.has(point)) return [];
-    const rings = junctionFillets(armsAt(point, near(point), streets), point);
-    if (rings.length) done.add(point);
-    return rings;
+    const corners = junctionFillets(armsAt(point, near(point), streets), point);
+    if (corners.length) done.add(point);
+    return corners;
   });
 }
