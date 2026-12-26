@@ -172,6 +172,33 @@ test('two devices converge after editing offline, and the server sees only ciphe
   for (const data of shared.seen) assert.ok(!Buffer.from(data, 'base64url').toString('latin1').includes('Place'));
 });
 
+test('a place saved while a sync is under way is kept and sent', async () => {
+  const shared = fakeServer();
+  let duringPull: (() => void) | undefined;
+  const laptop = device({
+    ...shared,
+    fetch: async (input, init) => {
+      const answer = await shared.fetch(input, init);
+      if (String(input).includes('sync/changes') && init?.method !== 'POST') {
+        duringPull?.();
+        duringPull = undefined;
+      }
+      return answer;
+    },
+  });
+  const phone = device(shared);
+  await laptop.run();
+  await phone.run();
+  phone.state = lists.togglePlace(phone.state, 'favourites', place(1), 2000);
+  await phone.run();
+  duringPull = () => { laptop.state = lists.togglePlace(laptop.state, 'favourites', place(2), 3000); };
+  await laptop.run();
+  assert.equal(duringPull, undefined);
+  assert.deepEqual(names(laptop.state).sort(), ['Place 1', 'Place 2']);
+  await phone.run();
+  assert.deepEqual(names(phone.state).sort(), ['Place 1', 'Place 2']);
+});
+
 test('a new device that signs in takes the account’s lists and adds what only it has', async () => {
   const shared = fakeServer();
   const laptop = device(shared);
