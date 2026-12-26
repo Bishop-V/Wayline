@@ -6,6 +6,7 @@
 //! Layer 2. See `README.md` beside this file, `docs/backend/data.md` and
 //! `docs/backend/port-plan.md`.
 
+mod abbreviations;
 mod api;
 mod area;
 mod categories;

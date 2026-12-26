@@ -348,7 +348,7 @@ export function mapPinLayer(
   viewport: () => PoiViewport,
   click: MapClick,
   hover: MapPlaceHover,
-  onReady?: () => void,
+  onReady?: (fromServer?: boolean) => void,
 ) {
   let theme: Theme = 'light';
   let frame: PinFrame | undefined;

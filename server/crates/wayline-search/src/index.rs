@@ -14,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::abbreviations::{also_written, same_word};
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use tantivy::{
@@ -581,8 +582,9 @@ impl SearchIndex {
         Ok(nearest)
     }
 
-    /// Every word must match a name, a kind or an area. The last word may also be the start
-    /// of a word, and longer words may have one letter wrong.
+    /// Every word must match a name, a kind or an area. A short form such as "rd" also matches
+    /// the word written out, the last word may also be the start of a word, and longer words
+    /// may have one letter wrong.
     fn text_query(&self, words: &[String], prefix: bool) -> BooleanQuery {
         let fields = self.fields;
         let weighted = [
@@ -604,6 +606,16 @@ impl SearchIndex {
                         weight,
                     )),
                 ));
+                for long in also_written(word) {
+                    let term = Term::from_field_text(field, long);
+                    any.push((
+                        Occur::Should,
+                        Box::new(BoostQuery::new(
+                            Box::new(TermQuery::new(term, IndexRecordOption::WithFreqs)),
+                            weight,
+                        )),
+                    ));
+                }
                 if last && prefix {
                     any.push((
                         Occur::Should,
@@ -720,7 +732,7 @@ fn whole_name(typed: &[String], prefix: bool, name: &[String]) -> Option<usize> 
     let mut mistakes = 0;
     for (index, (word, meant)) in typed.iter().zip(name).enumerate() {
         let unfinished = prefix && index + 1 == typed.len();
-        if word == meant || (unfinished && meant.starts_with(word.as_str())) {
+        if same_word(word, meant) || (unfinished && meant.starts_with(word.as_str())) {
             continue;
         }
         if !can_be_misspelt(word) || !one_mistake(word, meant) {
