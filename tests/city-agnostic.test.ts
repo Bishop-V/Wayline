@@ -143,6 +143,18 @@ test('outside the prepared catalog, a place page reads its details from OpenStre
   assert.ok(!requests.some(({ url }) => url.includes('/api/0.6/')));
 });
 
+test('a place kept on this device drops details the map no longer has, and keeps its copy when nothing answers', async () => {
+  const kept = { id: 'pois:' + tileNode(125), name: 'Harbour Café', point: vancouver, kind: 'cafe', source: 'map' as const,
+    address: '200 Burrard Street, Vancouver, BC', description: 'an old remark', phone: '+1 604 555 0100' };
+  assert.deepEqual(await places.savedPlaceDetails(kept), kept);
+  routes.push([/GET .*\/api\/0\.6\/node\/125$/, () => osmNode(125, { amenity: 'cafe', name: 'Harbour Café', phone: '+1 604 555 0199' })]);
+  const record = await places.savedPlaceDetails(kept);
+  assert.equal(record.description, undefined);
+  assert.equal(record.phone, '+1 604 555 0199');
+  assert.equal(record.address, kept.address);
+  assert.equal(record.id, kept.id);
+});
+
 test('opening hours use the place\'s own clock, in any city', async () => {
   assert.equal(time.timeZoneAt(calgary), 'America/Edmonton');
   await time.loadTimeZones();
