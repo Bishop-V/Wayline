@@ -108,7 +108,11 @@ fn the_stage_writes_cells_of_markings() {
                     ("turn:lanes:forward", "left|through"),
                 ],
             ),
-            way(11, &[4, 1, 5], &[("highway", "residential")]),
+            way(
+                11,
+                &[4, 1, 5],
+                &[("highway", "residential"), ("oneway", "yes")],
+            ),
             way(12, &[6, 3, 7], &[("highway", "residential")]),
         ],
     );
@@ -146,6 +150,12 @@ fn the_stage_writes_cells_of_markings() {
     assert_eq!(
         kinds.iter().filter(|kind| *kind == "arrow").count(),
         2,
+        "{kinds:?}"
+    );
+    // Only the junction on the one-way street is marked, to keep the map's arrows out of it.
+    assert_eq!(
+        kinds.iter().filter(|kind| *kind == "junction").count(),
+        1,
         "{kinds:?}"
     );
     assert!(!context.work_file("street-markings.buckets").exists());

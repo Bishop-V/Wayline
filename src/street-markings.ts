@@ -85,6 +85,26 @@ export function streetMarkingLayers(theme: Theme, crossing: { color: string; wid
   ];
 }
 
+/**
+ * Keeps one-way arrows out of junctions and off crosswalks: an unseen letter about as wide as a side street at each,
+ * which takes its space in the label placement before the arrows do. Names and pins are placed before it, and keep the
+ * arrows off that space themselves where they take it.
+ */
+export function arrowClearLayers(): LayerSpecification[] {
+  const layer = (id: string, marked: string, placement: 'point' | 'line-center') => ({
+    id, type: 'symbol', source: streetMarkingsSource, minzoom: streetMarkingsFetchZoom, filter: marking(marked),
+    layout: {
+      'symbol-placement': placement, 'text-field': 'O', 'text-font': ['Noto Sans Regular'],
+      'text-size': ['interpolate', ['exponential', 2], ['zoom'],
+        ...[17, 18, 20].flatMap((zoom) => [zoom, widthAt(roadWidth.local, zoom)])],
+      'text-rotation-alignment': 'viewport', 'text-pitch-alignment': 'viewport',
+      'text-padding': 0,
+    },
+    paint: { 'text-opacity': 0 },
+  }) as LayerSpecification;
+  return [layer('arrows_clear_junctions', 'junction', 'point'), layer('arrows_clear_crossings', 'crossing', 'line-center')];
+}
+
 /** How far a crosswalk reaches along the road, about 3 m, doubling in pixels with each zoom as the ground does. */
 const crossingDepth: [number, number][] = [[17, 8], [18, 15], [20, 60]];
 

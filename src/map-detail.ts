@@ -84,6 +84,8 @@ export const labelPriority = {
   trail: 7,
   access: 8,
   address: 9,
+  // Invisible boxes over junctions and crosswalks, placed just before the arrows so no arrow lands there.
+  arrowClear: 9.5,
   arrow: 10,
 };
 

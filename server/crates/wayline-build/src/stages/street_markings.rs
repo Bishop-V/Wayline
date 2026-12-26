@@ -408,6 +408,11 @@ pub enum Marking {
         /// The stretch.
         line: Vec<[f64; 2]>,
     },
+    /// Where three or more road ends meet on a one-way road, so the map keeps its arrows clear.
+    Junction {
+        /// The junction.
+        point: [f64; 2],
+    },
     /// The arrow in one turn lane.
     Arrow {
         /// The kind of road.
@@ -443,6 +448,7 @@ impl Marking {
             Self::Crossing { .. } => "crossing",
             Self::Sidewalk { .. } => "sidewalk",
             Self::Lanes { .. } => "lanes",
+            Self::Junction { .. } => "junction",
             Self::Arrow { .. } => "arrow",
         }
     }
@@ -465,6 +471,11 @@ impl Marking {
                 road.name(),
                 points_json(line)
             ),
+            Self::Junction { point: [x, y] } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"junction"}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
+                number(*x),
+                number(*y)
+            ),
             Self::Arrow { road, rings } => {
                 let polygons: Vec<String> = rings
                     .iter()
@@ -484,6 +495,7 @@ impl Marking {
             Self::Crossing { line, .. }
             | Self::Sidewalk { line, .. }
             | Self::Lanes { line, .. } => Box::new(line.iter()),
+            Self::Junction { point } => Box::new(std::iter::once(point)),
             Self::Arrow { rings, .. } => Box::new(rings.iter().flatten()),
         }
     }
@@ -838,7 +850,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -872,6 +884,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         roads,
         mut table,
         crosswalks,
+        junctions,
     } = roads;
     let mut pending: HashMap<String, Vec<String>> = HashMap::new();
     let mut buffered = 0_usize;
@@ -908,7 +921,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
             add(marking)?;
         }
     }
-    for marking in crosswalks {
+    for marking in crosswalks.into_iter().chain(junctions) {
         add(marking)?;
     }
     flush(&mut pending)?;
@@ -948,6 +961,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
     tracing::info!(
         lanes = totals.get("lanes").copied().unwrap_or(0),
         arrows = totals.get("arrow").copied().unwrap_or(0),
+        junctions = totals.get("junction").copied().unwrap_or(0),
         crossings = totals.get("crossing").copied().unwrap_or(0),
         unmarked_crossings = totals.get("crossing_unmarked").copied().unwrap_or(0),
         sidewalks = totals.get("sidewalk").copied().unwrap_or(0),

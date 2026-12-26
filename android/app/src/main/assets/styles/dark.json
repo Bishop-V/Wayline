@@ -10501,6 +10501,92 @@
    }
   },
   {
+   "id": "arrows_clear_junctions",
+   "type": "symbol",
+   "source": "street-markings",
+   "minzoom": 16.5,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "junction"
+   ],
+   "layout": {
+    "symbol-placement": "point",
+    "text-field": "O",
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     11,
+     18,
+     21,
+     20,
+     84
+    ],
+    "text-rotation-alignment": "viewport",
+    "text-pitch-alignment": "viewport",
+    "text-padding": 0
+   },
+   "paint": {
+    "text-opacity": 0
+   }
+  },
+  {
+   "id": "arrows_clear_crossings",
+   "type": "symbol",
+   "source": "street-markings",
+   "minzoom": 16.5,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "crossing"
+   ],
+   "layout": {
+    "symbol-placement": "line-center",
+    "text-field": "O",
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     11,
+     18,
+     21,
+     20,
+     84
+    ],
+    "text-rotation-alignment": "viewport",
+    "text-pitch-alignment": "viewport",
+    "text-padding": 0
+   },
+   "paint": {
+    "text-opacity": 0
+   }
+  },
+  {
    "id": "address_label",
    "type": "symbol",
    "source": "basemap",
