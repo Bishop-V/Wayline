@@ -38,15 +38,18 @@ export type WidthStops = readonly (readonly [zoom: number, width: number])[];
  * streets fill the space between their sidewalks and a divided road's two sides meet in one shape at junctions.
  */
 export const roadWidth = {
-  local: [[12, 0.4], [13, 0.8], [14, 1.7], [15, 3.5], [16, 6], [17, 18], [18, 36], [20, 144]],
-  major: [[6, 0], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 30], [18, 60], [20, 240]],
+  local: [[12, 0.4], [13, 0.8], [14, 1.7], [15, 3.5], [16, 8], [17, 18], [18, 36], [20, 144]],
+  // Main streets step down by class at city zoom, so a through street reads apart from a smaller one, and meet again
+  // close in. `major` is a secondary road, and any main road of no other class here.
+  major: [[6, 0], [12, 1.8], [14, 3.6], [15, 5.4], [16, 13], [17, 30], [18, 60], [20, 240]],
+  tertiary: [[6, 0], [12, 1.2], [14, 2.6], [15, 4.2], [16, 12], [17, 30], [18, 60], [20, 240]],
   // Primary roads link towns across a province, so they show as thin lines from the overview, where the basemap first
   // carries them (zoom 7), instead of fading in with secondary roads.
-  primary: [[6, 0], [7, 0.6], [9, 1], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 30], [18, 60], [20, 240]],
+  primary: [[6, 0], [7, 0.6], [9, 1], [12, 1.9], [14, 3.8], [15, 5.7], [16, 13.5], [17, 30], [18, 60], [20, 240]],
   // Motorways and trunk roads keep a clear width when zoomed out, so a highway reads as one unbroken line.
-  highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 9.5], [17, 31], [18, 62], [20, 248]],
+  highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
   // Service roads, driveways and parking aisles share one width, as on Google Maps, where they all draw alike.
-  service: [[15.5, 2.5], [16, 3.5], [17, 11], [18, 24], [20, 96]],
+  service: [[15.5, 2.5], [16, 5], [17, 11], [18, 24], [20, 96]],
 } satisfies Record<string, WidthStops>;
 
 /** The same exponential (base 1.6) curve MapLibre draws between `stops`. */
