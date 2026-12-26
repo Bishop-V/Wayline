@@ -2,19 +2,16 @@ import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom, vehicleSizes
 import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
-import { LngLat, LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'maplibre-gl';
+import { LngLat, LngLatBounds, Map, Marker } from 'maplibre-gl';
 import { createScaleBar } from './map-scale';
 import { onDistanceUnitsChange, resolveDistanceUnits, saveDistanceUnitPreference } from './distance-units';
 import { distanceUnits } from './map-measure';
-import type { AddProtocolAction, ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from 'maplibre-gl';
+import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from 'maplibre-gl';
 import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
 import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyle, neighbourhoodFilter } from './map-style';
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
-import { sparseProtocol } from './sparse-basemap';
 import { railLineColor, railLinesOnce } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
@@ -25,7 +22,7 @@ import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { MapArea } from './areas';
-import { Basemap } from './offline-map';
+import { ensurePmtilesProtocol } from './pmtiles-protocol';
 import { arrivalGeoJson } from './arrival';
 import type { ArrivalGuidance } from './arrival';
 import { indoorColors } from './indoor';
@@ -68,10 +65,7 @@ const catalogArea: Polygon = {
 
 export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, startView?: StartView): MapView {
   let navigationMarker: Marker | undefined;
-  setWorkerUrl(workerUrl);
-  const protocol = new Protocol();
-  protocol.add(new Basemap(basemapArchive));
-  addProtocol('pmtiles', onlineBasemap?.wrap ? sparseProtocol(protocol.tilev4 as AddProtocolAction, basemapArchive) : protocol.tile);
+  ensurePmtilesProtocol();
   const map = new Map({
     container: 'map',
     style: mapStyle(theme),
