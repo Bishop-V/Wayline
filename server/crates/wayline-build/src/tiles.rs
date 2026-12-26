@@ -405,7 +405,27 @@ pub fn write_pmtiles(
             }),
         }
     }
-    let (root, leaves) = directories(&entries)?;
+    let counts = [addressed as u64, entries.len() as u64, chunks.len() as u64];
+    let size = assemble(path, &entries, counts, data_length, info, |file| {
+        for chunk in &chunks {
+            file.write_all(chunk)?;
+        }
+        Ok(())
+    })?;
+    Ok((addressed, size))
+}
+
+/// Writes the header and directories of an archive, then its tile data as `data` writes it.
+/// Gives the archive's size.
+fn assemble(
+    path: &Path,
+    entries: &[Entry],
+    counts: [u64; 3],
+    data_length: u64,
+    info: &ArchiveInfo,
+    data: impl FnOnce(&mut std::io::BufWriter<fs::File>) -> anyhow::Result<()>,
+) -> anyhow::Result<u64> {
+    let (root, leaves) = directories(entries)?;
     let meta = gzip(&serde_json::to_vec(&info.metadata)?)?;
     let root_offset = 127_u64;
     let meta_offset = root_offset + root.len() as u64;
@@ -424,8 +444,8 @@ pub fn write_pmtiles(
         header.extend_from_slice(&offset.to_le_bytes());
         header.extend_from_slice(&length.to_le_bytes());
     }
-    for count in [addressed, entries.len(), chunks.len()] {
-        header.extend_from_slice(&(count as u64).to_le_bytes());
+    for count in counts {
+        header.extend_from_slice(&count.to_le_bytes());
     }
     // Clustered, gzip directories, gzip tiles, vector tiles.
     header.extend_from_slice(&[1, 2, 2, 1, info.min_zoom, info.max_zoom]);
@@ -454,13 +474,82 @@ pub fn write_pmtiles(
         for piece in [&header, &root, &meta, &leaves] {
             file.write_all(piece)?;
         }
-        for chunk in &chunks {
-            file.write_all(chunk)?;
-        }
+        data(&mut file)?;
         file.flush()?;
         Ok(())
     })?;
-    Ok((addressed, data_offset + data_length))
+    Ok(data_offset + data_length)
+}
+
+/// Writes an archive a tile at a time, for one too large to hold in memory. Tiles come in order
+/// of their ids; their data waits in a file beside the archive until the directories are known.
+#[derive(Debug)]
+pub struct TileWriter {
+    path: std::path::PathBuf,
+    spool: std::io::BufWriter<fs::File>,
+    entries: Vec<Entry>,
+    length: u64,
+}
+
+impl TileWriter {
+    /// Starts the archive that will be written at `path`.
+    pub fn create(path: &Path) -> anyhow::Result<Self> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+        }
+        let spool = Self::spool_path(path);
+        let file =
+            fs::File::create(&spool).with_context(|| format!("creating {}", spool.display()))?;
+        Ok(Self {
+            path: path.to_owned(),
+            spool: std::io::BufWriter::new(file),
+            entries: Vec::new(),
+            length: 0,
+        })
+    }
+
+    fn spool_path(path: &Path) -> std::path::PathBuf {
+        let mut spool = path.as_os_str().to_owned();
+        spool.push(".tiles");
+        spool.into()
+    }
+
+    /// Adds one gzip-compressed tile, whose id must be higher than the one before.
+    pub fn add(&mut self, id: u64, data: &[u8]) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.entries.last().is_none_or(|last| last.tile_id < id),
+            "tiles are out of order"
+        );
+        self.spool.write_all(data)?;
+        self.entries.push(Entry {
+            tile_id: id,
+            offset: self.length,
+            length: data.len() as u64,
+            run_length: 1,
+        });
+        self.length += data.len() as u64;
+        Ok(())
+    }
+
+    /// Writes the archive. Gives the number of tiles and its size.
+    pub fn finish(mut self, info: &ArchiveInfo) -> anyhow::Result<(usize, u64)> {
+        self.spool.flush()?;
+        let spool = Self::spool_path(&self.path);
+        let count = self.entries.len() as u64;
+        let size = assemble(
+            &self.path,
+            &self.entries,
+            [count; 3],
+            self.length,
+            info,
+            |file| {
+                std::io::copy(&mut fs::File::open(&spool)?, file)?;
+                Ok(())
+            },
+        )?;
+        fs::remove_file(&spool).with_context(|| format!("removing {}", spool.display()))?;
+        Ok((self.entries.len(), size))
+    }
 }
 
 /// Zoom range and geographic bounds read from a PMTiles v3 header.

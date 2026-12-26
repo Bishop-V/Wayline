@@ -88,6 +88,10 @@ restart = []
 # Build only these stages, in the build's order. Empty means every stage.
 stages = []
 
+# With the basemap, also build its side streets for city zoom (the `side-streets` stage), a
+# small archive beside it, under a hundredth of the basemap's size. false leaves it out.
+side_streets = true
+
 [data.basemap]
 # The basemap the web app draws, cut out of a larger PMTiles archive by the `basemap` stage
 # with the `pmtiles` program, which must be on PATH. It reads only the parts it needs, so a

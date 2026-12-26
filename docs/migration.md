@@ -149,7 +149,7 @@ Before you start:
    		reverse_proxy 127.0.0.1:8002
    	}
 
-   	@journeys path /wayline/api/v1/geocode /wayline/api/v1/reverse-geocode /wayline/api/v6/plan /wayline/api/v6/stoptimes
+   	@journeys path /wayline/api/v1/geocode /wayline/api/v1/reverse-geocode /wayline/api/v6/plan
    	handle @journeys {
    		uri strip_prefix /wayline
    		reverse_proxy 127.0.0.1:8097

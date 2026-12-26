@@ -75,8 +75,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.semantics.Role
 import io.github.bishop_v.wayline.core.PlacePhoto
 import io.github.bishop_v.wayline.core.PlaceReviews
+import io.github.bishop_v.wayline.core.SheetDetent
 import io.github.bishop_v.wayline.core.departureGroups
 import io.github.bishop_v.wayline.core.osmLinks
 import io.github.bishop_v.wayline.core.serverPlaceId
@@ -95,12 +105,16 @@ fun SheetHandle() {
 private enum class PlaceTab(val label: String) { OVERVIEW("Overview"), REVIEWS("Reviews"), ABOUT("About") }
 
 /**
- * A place's sheet, laid out like the web place page: Overview, Reviews and About tabs, with the main actions docked
- * at the bottom while the sheet scrolls.
+ * A place's sheet, laid out like the web place page: draggable between small, half and full height, with
+ * Overview, Reviews and About tabs above photos and pill-shaped main actions docked at the bottom.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlaceSheet(
     place: Place,
+    detent: SheetDetent = SheetDetent.HALF,
+    availableHeight: Dp = 640.dp,
+    onDetentChange: (SheetDetent) -> Unit = {},
     detailsLoading: Boolean = false,
     departures: List<io.github.bishop_v.wayline.core.Departure> = emptyList(),
     departuresLoading: Boolean = false,
@@ -120,7 +134,6 @@ fun PlaceSheet(
     onClose: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     val wheelchairKey = place.wheelchair?.trim()?.lowercase()
     val wheelchairLabel = io.github.bishop_v.wayline.core.GoodToKnow.wheelchairLabels[wheelchairKey]
     val wheelchairBadge = wheelchairKey == "yes" || wheelchairKey == "designated" || wheelchairKey == "limited"
@@ -142,24 +155,19 @@ fun PlaceSheet(
     }
     val dial = place.phone?.split(';')?.firstOrNull()?.filter { it.isDigit() || it == '+' }?.takeIf { it.isNotEmpty() }
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = (screenHeightDp * 0.62f).dp)
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 12.dp),
-    ) {
-        SheetHandle()
-        Column(
-            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            photos.firstOrNull()?.let { PhotoTile(it, 150.dp, Modifier.fillMaxWidth(), open) }
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f).padding(top = 4.dp)) {
+    DraggableSheetContainer(
+        detent = detent,
+        availableHeight = availableHeight,
+        minHeight = 176.dp,
+        onDetentChange = onDetentChange,
+        header = {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(place.name, style = MaterialTheme.typography.headlineSmall)
                     if (place.subtitle.isNotBlank() || wheelchairBadge) {
-                        Spacer(Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (place.subtitle.isNotBlank()) {
                                 Text(
@@ -180,6 +188,23 @@ fun PlaceSheet(
                             }
                         }
                     }
+                    if (evaluatedHours != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (evaluatedHours.open) "Open" else "Closed",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                color = if (evaluatedHours.open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            )
+                            if (evaluatedHours.transition.isNotBlank()) {
+                                Text(
+                                    text = " · ${evaluatedHours.transition}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                     val summary = reviews?.summary
                     val average = summary?.average
                     if (summary != null && average != null && summary.count > 0) {
@@ -192,207 +217,256 @@ fun PlaceSheet(
                 }
                 IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close") }
             }
-            TabRow(selectedTabIndex = tab.ordinal) {
+        },
+    ) {
+        if (detent != SheetDetent.SMALL) {
+            TabRow(selectedTabIndex = tab.ordinal, modifier = Modifier.padding(horizontal = 20.dp)) {
                 PlaceTab.entries.forEach { item ->
                     Tab(selected = tab == item, onClick = { tab = item }, text = { Text(item.label) })
                 }
             }
-            if (detailsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            when (tab) {
-                PlaceTab.OVERVIEW -> {
-                    val hasContact = place.address != null || place.openingHours != null || place.website != null || place.phone != null
-                    if (hasContact) {
-                        Card {
-                            place.address?.let { PlaceDetailRow(icon = Icons.Filled.Place, label = it, contentDescription = "Address") }
-                            if (evaluatedHours != null) {
-                                Column(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { hoursExpanded = !hoursExpanded }
-                                        .padding(vertical = 4.dp),
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Filled.Schedule,
-                                            contentDescription = "Hours",
-                                            modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Spacer(Modifier.width(12.dp))
-                                        val statusColor = if (evaluatedHours.open) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.error
-                                        }
-                                        Text(
-                                            text = if (evaluatedHours.open) "Open" else "Closed",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                            color = statusColor,
-                                        )
-                                        if (evaluatedHours.transition.isNotBlank()) {
-                                            Text(
-                                                text = " · ${evaluatedHours.transition}",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.weight(1f),
+            if (detailsLoading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (tab) {
+                    PlaceTab.OVERVIEW -> {
+                        if (photos.size == 1) {
+                            PhotoTile(photos.first(), 150.dp, Modifier.fillMaxWidth(), open)
+                        } else if (photos.size > 1) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                photos.forEach { PhotoTile(it, 148.dp, Modifier.width(220.dp), open) }
+                            }
+                        }
+                        val hasContact = place.address != null || place.openingHours != null || place.website != null || place.phone != null
+                        if (hasContact) {
+                            Card {
+                                place.address?.let { PlaceDetailRow(icon = Icons.Filled.Place, label = it, contentDescription = "Address") }
+                                if (evaluatedHours != null) {
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { hoursExpanded = !hoursExpanded }
+                                            .padding(vertical = 4.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                Icons.Filled.Schedule,
+                                                contentDescription = "Hours",
+                                                modifier = Modifier.size(20.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
-                                        } else {
-                                            Spacer(Modifier.weight(1f))
+                                            Spacer(Modifier.width(12.dp))
+                                            val statusColor = if (evaluatedHours.open) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.error
+                                            }
+                                            Text(
+                                                text = if (evaluatedHours.open) "Open" else "Closed",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                                color = statusColor,
+                                            )
+                                            if (evaluatedHours.transition.isNotBlank()) {
+                                                Text(
+                                                    text = " · ${evaluatedHours.transition}",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            } else {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                            Icon(
+                                                if (hoursExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                                contentDescription = if (hoursExpanded) "Hide hours" else "Show all hours",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                        Icon(
-                                            if (hoursExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                            contentDescription = if (hoursExpanded) "Hide hours" else "Show all hours",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    if (hoursExpanded) {
-                                        Spacer(Modifier.height(8.dp))
-                                        Column(
-                                            Modifier.padding(start = 32.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            evaluatedHours.schedule.forEach { dayRow ->
-                                                val weight = if (dayRow.current) {
-                                                    androidx.compose.ui.text.font.FontWeight.SemiBold
-                                                } else {
-                                                    androidx.compose.ui.text.font.FontWeight.Normal
-                                                }
-                                                Row(Modifier.fillMaxWidth()) {
-                                                    Text(
-                                                        dayRow.day,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        fontWeight = weight,
-                                                        modifier = Modifier.width(108.dp),
-                                                    )
-                                                    Text(
-                                                        dayRow.hours,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        fontWeight = weight,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
+                                        if (hoursExpanded) {
+                                            Spacer(Modifier.height(8.dp))
+                                            Column(
+                                                Modifier.padding(start = 32.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                evaluatedHours.schedule.forEach { dayRow ->
+                                                    val weight = if (dayRow.current) {
+                                                        androidx.compose.ui.text.font.FontWeight.SemiBold
+                                                    } else {
+                                                        androidx.compose.ui.text.font.FontWeight.Normal
+                                                    }
+                                                    Row(Modifier.fillMaxWidth()) {
+                                                        Text(
+                                                            dayRow.day,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            fontWeight = weight,
+                                                            modifier = Modifier.width(108.dp),
+                                                        )
+                                                        Text(
+                                                            dayRow.hours,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            fontWeight = weight,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                            } else if (!place.openingHours.isNullOrBlank()) {
-                                PlaceDetailRow(
-                                    icon = Icons.Filled.Schedule,
-                                    label = place.openingHours!!,
-                                    contentDescription = "Hours",
-                                )
-                            }
-                            place.website?.let { website ->
-                                val uriText = if (website.startsWith("http://", ignoreCase = true) ||
-                                    website.startsWith("https://", ignoreCase = true)
-                                ) {
-                                    website
-                                } else {
-                                    "https://$website"
-                                }
-                                PlaceDetailRow(
-                                    icon = Icons.Filled.Language,
-                                    label = website.removePrefix("https://").removePrefix("http://").trimEnd('/'),
-                                    contentDescription = "Website",
-                                    isLink = true,
-                                    onClick = { open(uriText) },
-                                )
-                            }
-                            place.phone?.let { phone ->
-                                PlaceDetailRow(
-                                    icon = Icons.Filled.Phone,
-                                    label = phone,
-                                    contentDescription = "Phone",
-                                    isLink = dial != null,
-                                    onClick = dial?.let { number -> { dialNumber(context, number) } },
-                                )
-                            }
-                        }
-                    }
-                    if (facts.isNotEmpty()) {
-                        Card {
-                            Text("Good to know", style = MaterialTheme.typography.titleSmall)
-                            facts.forEach { fact ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        goodToKnowIcon(fact.icon),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                } else if (!place.openingHours.isNullOrBlank()) {
+                                    PlaceDetailRow(
+                                        icon = Icons.Filled.Schedule,
+                                        label = place.openingHours!!,
+                                        contentDescription = "Hours",
                                     )
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(fact.text, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                place.website?.let { website ->
+                                    val uriText = if (website.startsWith("http://", ignoreCase = true) ||
+                                        website.startsWith("https://", ignoreCase = true)
+                                    ) {
+                                        website
+                                    } else {
+                                        "https://$website"
+                                    }
+                                    PlaceDetailRow(
+                                        icon = Icons.Filled.Language,
+                                        label = website.removePrefix("https://").removePrefix("http://").trimEnd('/'),
+                                        contentDescription = "Website",
+                                        isLink = true,
+                                        onClick = { open(uriText) },
+                                    )
+                                }
+                                place.phone?.let { phone ->
+                                    PlaceDetailRow(
+                                        icon = Icons.Filled.Phone,
+                                        label = phone,
+                                        contentDescription = "Phone",
+                                        isLink = dial != null,
+                                        onClick = dial?.let { number -> { dialNumber(context, number) } },
+                                    )
                                 }
                             }
                         }
-                    }
-                    if (photos.size > 1) {
-                        Text("Photos", style = MaterialTheme.typography.titleSmall)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            photos.drop(1).forEach { PhotoTile(it, 120.dp, Modifier.width(160.dp), open) }
+                        if (facts.isNotEmpty()) {
+                            Card {
+                                Text("Good to know", style = MaterialTheme.typography.titleSmall)
+                                facts.forEach { fact ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            goodToKnowIcon(fact.icon),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(fact.text, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+                        if (place.isTransitStop) {
+                            Card {
+                                DeparturesSection(
+                                    place = place,
+                                    departures = departures,
+                                    loading = departuresLoading,
+                                    error = departuresError,
+                                    zone = hourZone,
+                                    use24Hour = use24Hour,
+                                )
+                            }
                         }
                     }
-                    if (place.isTransitStop) {
+                    PlaceTab.REVIEWS -> ReviewsTab(reviews, reviewsError, serverPlaceId(place) != null, open)
+                    PlaceTab.ABOUT -> {
+                        val (viewLink, reportLink) = osmLinks(place)
                         Card {
-                            DeparturesSection(
-                                place = place,
-                                departures = departures,
-                                loading = departuresLoading,
-                                error = departuresError,
-                                zone = hourZone,
-                                use24Hour = use24Hour,
-                            )
+                            if (place.address == null) {
+                                PlaceDetailRow(
+                                    icon = Icons.Filled.Place,
+                                    label = String.format(java.util.Locale.ROOT, "%.6f, %.6f", place.point.lat, place.point.lon),
+                                    contentDescription = "Coordinates",
+                                )
+                            }
+                            place.operator?.takeIf { it.isNotBlank() && it != place.network }?.let {
+                                PlaceDetailRow(icon = Icons.Filled.Info, label = "Operated by $it", contentDescription = "Operator")
+                            }
+                            place.cuisine?.split(';')
+                                ?.joinToString(", ") { it.trim().replace('_', ' ').replaceFirstChar { c -> c.uppercase() } }
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { PlaceDetailRow(icon = Icons.Filled.Info, label = it, contentDescription = "Cuisine") }
+                            wheelchairLabel?.let {
+                                PlaceDetailRow(icon = Icons.Filled.Accessible, label = it, contentDescription = "Accessibility")
+                            }
                         }
+                        TextButton(onClick = { open(viewLink) }) { Text("View or edit in OpenStreetMap") }
+                        TextButton(onClick = { open(reportLink) }) { Text("Report a map issue") }
                     }
-                }
-                PlaceTab.REVIEWS -> ReviewsTab(reviews, reviewsError, serverPlaceId(place) != null, open)
-                PlaceTab.ABOUT -> {
-                    val (viewLink, reportLink) = osmLinks(place)
-                    Card {
-                        if (place.address == null) {
-                            PlaceDetailRow(
-                                icon = Icons.Filled.Place,
-                                label = String.format(java.util.Locale.ROOT, "%.6f, %.6f", place.point.lat, place.point.lon),
-                                contentDescription = "Coordinates",
-                            )
-                        }
-                        place.operator?.takeIf { it.isNotBlank() && it != place.network }?.let {
-                            PlaceDetailRow(icon = Icons.Filled.Info, label = "Operated by $it", contentDescription = "Operator")
-                        }
-                        place.cuisine?.split(';')
-                            ?.joinToString(", ") { it.trim().replace('_', ' ').replaceFirstChar { c -> c.uppercase() } }
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { PlaceDetailRow(icon = Icons.Filled.Info, label = it, contentDescription = "Cuisine") }
-                        wheelchairLabel?.let {
-                            PlaceDetailRow(icon = Icons.Filled.Accessible, label = it, contentDescription = "Accessibility")
-                        }
-                    }
-                    TextButton(onClick = { open(viewLink) }) { Text("View or edit in OpenStreetMap") }
-                    TextButton(onClick = { open(reportLink) }) { Text("Report a map issue") }
                 }
             }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
         HorizontalDivider()
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp),
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Button(onClick = onDirections) {
-                Icon(Icons.Filled.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Directions")
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClick = onDirections,
+                        onLongClickLabel = if (canStart) "Start guidance" else null,
+                        onLongClick = { if (canStart) onStart() else onDirections() },
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Directions", style = MaterialTheme.typography.labelLarge)
+                }
             }
             if (canStart) {
-                OutlinedButton(onClick = onStart) {
+                FilledTonalButton(
+                    onClick = onStart,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                ) {
                     Icon(Icons.Filled.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Start")
                 }
             }
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onSave,
+                shape = CircleShape,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (savedIn.isEmpty()) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = if (savedIn.isEmpty()) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
                 modifier = Modifier.semantics {
                     contentDescription = if (savedIn.isEmpty()) "Save to a list" else "Saved in " + savedIn.joinToString(", ")
                 },
@@ -406,13 +480,13 @@ fun PlaceSheet(
                 Text(if (savedIn.isEmpty()) "Save" else "Saved")
             }
             if (dial != null) {
-                OutlinedButton(onClick = { dialNumber(context, dial) }) {
+                FilledTonalButton(onClick = { dialNumber(context, dial) }, shape = CircleShape) {
                     Icon(Icons.Filled.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Call")
                 }
             }
-            OutlinedButton(onClick = onShare) {
+            FilledTonalButton(onClick = onShare, shape = CircleShape) {
                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Share")

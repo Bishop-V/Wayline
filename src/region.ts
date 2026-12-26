@@ -24,6 +24,8 @@ export const onlineBasemap = import.meta.env.WAYLINE_ONLINE_BASEMAP as {
 /** Whether this site was built for a Wayline server that serves its places through its API, with no place files under maps/. */
 export const serverData = import.meta.env.WAYLINE_SERVER_DATA === true;
 export const mainRoadsArchive = import.meta.env.WAYLINE_MAIN_ROADS ? asset(import.meta.env.WAYLINE_MAIN_ROADS as string) : undefined;
+/** The side streets for city zoom, when the server has built them. */
+export const sideStreetsArchive = import.meta.env.WAYLINE_SIDE_STREETS ? asset(import.meta.env.WAYLINE_SIDE_STREETS as string) : undefined;
 export const photoAsset = (file: string) => new URL('place-photos/' + file, base).href;
 
 /** Where the basemap draws. The camera, pins, shared links and dropped pins use this extent. */
