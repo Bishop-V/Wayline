@@ -8,6 +8,7 @@ The `transit` module: transit trip planning (with optional Transitous fallback),
 | --- | --- |
 | `POST /api/wayline/v1/trips` | Plan transit trips with **Leave now**, **Depart at** or **Arrive by**, returning Wayline's trip model, the answering source (`local` or `transitous`), and per-stop time zones |
 | `GET /api/wayline/v1/transit/departures` | One board for a station: every `stop` named (it may repeat, up to 24), or the stops within `radius` metres (100, at most 500) of `lat` and `lon`, optionally of one `kind` of service. A stop that fails doesn't empty the board. `alerts` holds the service alerts about it when the [`live`](../wayline-live/README.md) module reads the agency's |
+| `GET /api/wayline/v1/transit/stops?q=` | Stops and stations of the server's own timetables whose names match `q` (nearer `lat` and `lon` first; `lang`; `limit` 10, at most 20), each with its stop `id`, position, kinds of service and areas. Asks the local MOTIS in every mode, so what someone types never goes to Transitous |
 | `GET /api/wayline/v1/transit/stops/{id}` | A stop or station with its lines grouped by kind of service |
 | `GET /api/wayline/v1/transit/stops/{id}/departures` | Departure board for the next two hours (at least 24 departures), with live estimates, platforms and lines grouped by kind of service |
 | `GET /api/wayline/v1/transit/trips/{id}` | One transit trip's legs, stops, times and time zones |
@@ -32,7 +33,7 @@ When `mode` is `hybrid` or `transitous`, requests to Transitous follow its [usag
 
 ## Privacy
 
-- Coordinates, stop IDs, trip IDs and visitor addresses are never logged.
+- Stop name searches, coordinates, stop IDs, trip IDs and visitor addresses are never logged.
 - Trip answers are sent with `Cache-Control: no-store`.
 - Upstream calls use `wayline_kit::Upstream`, which strips all visitor headers.
 

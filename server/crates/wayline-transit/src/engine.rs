@@ -138,6 +138,38 @@ fn default_precision() -> u32 {
     7
 }
 
+/// One match from MOTIS `/api/v1/geocode`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct MotisMatch {
+    /// `STOP`, `PLACE` or `ADDRESS`.
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    /// The stop ID, for a stop.
+    #[serde(default)]
+    pub id: String,
+    /// The name.
+    #[serde(default)]
+    pub name: String,
+    /// Latitude.
+    pub lat: f64,
+    /// Longitude.
+    pub lon: f64,
+    /// The MOTIS modes that call at a stop.
+    #[serde(default)]
+    pub modes: Vec<String>,
+    /// The areas it's in.
+    #[serde(default)]
+    pub areas: Vec<MotisArea>,
+}
+
+/// An area a match is in.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct MotisArea {
+    /// Its name.
+    #[serde(default)]
+    pub name: String,
+}
+
 /// A stop or place inside a MOTIS leg or stop-times entry.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -316,6 +348,30 @@ impl Motis {
             user_agent: None,
             transitous: false,
         }
+    }
+
+    /// Stops whose name matches `text`, best first, preferring those near a `[longitude,
+    /// latitude]` position.
+    pub async fn find_stops(
+        &self,
+        text: &str,
+        near: Option<[f64; 2]>,
+        language: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<MotisMatch>, ApiProblem> {
+        let url = format!("{}/api/v1/geocode", self.base_url);
+        let mut query = vec![
+            ("text".to_owned(), text.to_owned()),
+            ("type".to_owned(), "STOP".to_owned()),
+            ("numResults".to_owned(), limit.to_string()),
+        ];
+        if let Some(near) = near {
+            query.push(("place".to_owned(), lat_lon(near)));
+        }
+        if let Some(language) = language {
+            query.push(("language".to_owned(), language.to_owned()));
+        }
+        self.get_json(&url, &query).await
     }
 
     /// Builds a Transitous adapter at `base_url` with a contact `User-Agent`.
