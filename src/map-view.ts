@@ -49,6 +49,7 @@ const areaId = 'selected-area-outline';
 const searchAreaId = 'nearby-search-area';
 const indoorRoomsId = 'indoor-rooms';
 const indoorNamesId = 'indoor-names';
+const indoorFacilitiesId = 'indoor-facilities';
 const measureId = 'measure-path';
 const emptyArea = { type: 'FeatureCollection' as const, features: [] };
 const neighbourhoodLayer = 'places_subplace';
@@ -474,7 +475,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     map.addSource(indoorRoomsId, { type: 'geojson', data: indoor?.spaces ?? emptyArea });
     map.addLayer({
       id: indoorRoomsId, source: indoorRoomsId, type: 'fill', minzoom: mapDetail.indoor,
-      paint: { 'fill-color': ['case', ['==', ['get', 'kind'], 'room'], floor.room, floor.hall] },
+      paint: { 'fill-color': ['case', ['==', ['get', 'use'], 'toilets'], floor.toilets, ['==', ['get', 'use'], 'stairs'], floor.shut,
+        ['==', ['get', 'kind'], 'room'], floor.room, floor.hall] },
     }, firstSymbol);
     map.addLayer({
       id: indoorRoomsId + '-walls', source: indoorRoomsId, type: 'line', minzoom: mapDetail.indoor, filter: ['==', ['get', 'kind'], 'room'],
@@ -484,6 +486,17 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     map.addLayer({
       id: indoorNamesId, source: indoorNamesId, type: 'symbol', minzoom: mapDetail.indoorNames,
       layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-max-width': 10 },
+      paint: { 'text-color': floor.ink, 'text-halo-color': floor.halo, 'text-halo-width': 1 },
+    });
+    map.addSource(indoorFacilitiesId, { type: 'geojson', data: indoor?.facilities ?? emptyArea });
+    map.addLayer({
+      id: indoorFacilitiesId, source: indoorFacilitiesId, type: 'symbol', minzoom: mapDetail.indoor,
+      layout: {
+        'icon-image': ['get', 'icon'], 'icon-padding': 1,
+        // Restrooms are named once the view is closer still. A name with no room to draw leaves its badge.
+        'text-field': ['step', ['zoom'], '', mapDetail.indoorNames + 0.25, ['coalesce', ['get', 'name'], '']],
+        'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-optional': true,
+      },
       paint: { 'text-color': floor.ink, 'text-halo-color': floor.halo, 'text-halo-width': 1 },
     });
     addRouteLayer();
@@ -938,6 +951,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       indoor = plan;
       (map.getSource(indoorRoomsId) as GeoJSONSource | undefined)?.setData(plan?.spaces ?? emptyArea);
       (map.getSource(indoorNamesId) as GeoJSONSource | undefined)?.setData(plan?.labels ?? emptyArea);
+      (map.getSource(indoorFacilitiesId) as GeoJSONSource | undefined)?.setData(plan?.facilities ?? emptyArea);
       poi.setIndoorRooms(plan?.placeIds);
     },
     setLocation(point) {

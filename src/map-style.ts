@@ -394,7 +394,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
-  }).concat(trafficSignalLayer(), restroomLayer(), ferryNames);
+  }).concat(trafficSignalLayer(), restroomLayer(webPins), ferryNames);
   // Sidewalks lie under the buildings as well as the roads, so neither is ever covered by them.
   const sidewalkIndex = styled.findIndex((layer) => layer.id === 'roads_other_sidewalk');
   const [sidewalkLine] = styled.splice(sidewalkIndex, 1);

@@ -5,14 +5,18 @@ import type { Theme } from './map-style';
 import { pinnedPlaceOsm } from './places';
 import type { Point } from './places';
 import { asset } from './region';
+import { facilityBadge, facilityImage, facilityName } from './facility-icons';
+import type { Facility } from './facility-icons';
 
 type IndoorSpace = Omit<Feature<Polygon | MultiPolygon, {
-  osm: string; kind: 'room' | 'area' | 'corridor'; levels: number[]; name?: string; label?: Point;
+  osm: string; kind: 'room' | 'area' | 'corridor'; levels: number[]; name?: string; label?: Point; use?: 'toilets' | 'stairs';
 }>, 'bbox'> & { bbox: [number, number, number, number] };
 
 export type IndoorPlan = {
   spaces: FeatureCollection<Polygon | MultiPolygon, IndoorSpace['properties']>;
   labels: FeatureCollection<GeoJSONPoint, { name: string }>;
+  /** Stairs, lifts, restrooms and the like on this floor, each with the image of its badge. */
+  facilities: FeatureCollection<GeoJSONPoint, { icon: string; name?: string }>;
   /** Places on other floors, whose pins are hidden while this floor shows. */
   placeIds: ReadonlySet<string>;
 };
@@ -25,16 +29,32 @@ export function indoorRoomLabel(name: string | undefined, osm: string, pinned: (
   return name && !pinned(osm) && unitNumber.test(name.trim()) ? name : undefined;
 }
 
+/**
+ * The badges for one floor. A thing that already has a place pin keeps only the pin, so nothing is marked twice.
+ */
+export function indoorFacilities(all: Feature<GeoJSONPoint, Facility>[], level: number, pinned: (osm: string) => boolean): IndoorPlan['facilities'] {
+  return {
+    type: 'FeatureCollection',
+    features: all.flatMap(({ geometry, properties }) => {
+      const badge = facilityBadge(properties);
+      if (!badge || !properties.levels.includes(level) || pinned(properties.osm)) return [];
+      const name = facilityName(badge);
+      return [{ type: 'Feature' as const, geometry, properties: { icon: facilityImage(badge), ...(name ? { name } : {}) } }];
+    }),
+  };
+}
+
 export function indoorColors(theme: Theme) {
   return theme === 'dark'
-    ? { room: '#455252', hall: '#2d3839', wall: '#738080', ink: '#f2f4f1', halo: '#283033' }
-    : { room: '#e2e9ed', hall: '#f8faf8', wall: '#8c9aa5', ink: '#354851', halo: '#f7f9f8' };
+    ? { room: '#3b382f', hall: '#2a3038', wall: '#6d654f', shut: '#333a42', toilets: '#30354f', ink: '#f2f4f1', halo: '#283033' }
+    : { room: '#fdf9ef', hall: '#ffffff', wall: '#d9ccab', shut: '#f1f3f4', toilets: '#e0e5ff', ink: '#354851', halo: '#ffffff' };
 }
 
 export function setupIndoorMap(map: MapView) {
   const control = document.getElementById('indoor-floor')!;
   const select = control.querySelector('select')!;
   let spaces: IndoorSpace[] = [];
+  let facilities: Feature<GeoJSONPoint, Facility>[] = [];
   let requested = false;
   let level: number | undefined;
   let floorList = '';
@@ -55,10 +75,12 @@ export function setupIndoorMap(map: MapView) {
       requested = true;
       void Promise.all([fetch(asset('indoor.geojson')), pinnedPlaceOsm().catch(() => () => false)]).then(async ([response, isPinned]) => {
         if (!response.ok) return;
-        const data = await response.json() as { features: IndoorSpace[] };
+        const data = await response.json() as { features: IndoorSpace[]; facilities?: Feature<GeoJSONPoint, Facility>[] };
         if (!Array.isArray(data.features)) return;
         pinned = isPinned;
         spaces = data.features;
+        // Files built before facilities have none.
+        facilities = data.facilities ?? [];
         showFloor();
       }).catch(() => {});
     }
@@ -92,6 +114,7 @@ export function setupIndoorMap(map: MapView) {
           return text && label ? [{ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: label }, properties: { name: text } }] : [];
         }) : [],
       },
+      facilities: indoorFacilities(facilities, level, pinned ?? (() => false)),
       // Shops on this floor keep their pins; only places on the other floors step aside.
       placeIds: new Set(visible.filter(({ properties }) => !properties.levels.includes(level!))
         .map(({ properties }) => properties.osm)),
