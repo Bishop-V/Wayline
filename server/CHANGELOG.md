@@ -44,6 +44,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- `wayline init` switches the `search` and `places` modules on when it is given areas or a map extract, and says to run `wayline data sync` next. A server that starts before that says which data is missing. An existing settings file is unchanged.
+- `deploy/compose.yaml` keeps map data in a `data` volume, so `wayline data sync` works in a container: [With containers](RUNNING.md#with-containers). A compose file you already have keeps working as it is.
 - The web app looks names up with `GET /api/wayline/v1/search` and `/transit/stops`, and asks MOTIS's geocoder only on a server without a search index or timetables.
 - The web app marks information points with a small round badge close in, in place of a named pin.
 - The web app takes the address at a dropped point from `GET /api/wayline/v1/reverse`, as the phone apps do, and asks MOTIS only where the server has no search data. It now shows an address up to 60 m away (before, 80 m), and marks a house number worked out from its neighbours with "Near". A pull and a build are enough.

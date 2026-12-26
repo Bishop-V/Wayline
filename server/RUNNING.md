@@ -7,7 +7,7 @@ Everything is one program, `wayline`. It writes its settings, builds the map dat
 ## The short path
 
 1. **Install `wayline`** as a container, a release download or a Nix package: see [With containers](#with-containers), [Without containers](#without-containers) or [On NixOS](#on-nixos).
-2. **`wayline init`** writes `wayline.toml`. It asks for the server's id (your domain), name, operator, contact, kind and area, then for the data folder, the OpenStreetMap extract (a local `.osm.pbf` file or an `https://` address, such as a regional extract from a download site) and the built web app's folder.
+2. **`wayline init`** writes `wayline.toml`. It asks for the server's id (your domain), name, operator, contact, kind and area, then for the data folder, the OpenStreetMap extract (a local `.osm.pbf` file or an `https://` address, such as a regional extract from a download site) and the built web app's folder. Given something to build from, it switches the `search` and `places` modules on.
 3. **`wayline data sync`** builds the search index, place store and map files from the extract into a new release in the data folder, then points `current` at it in one step. Run it again whenever you want newer data; it rebuilds only what changed. `--force` rebuilds everything.
 4. **`wayline serve`** starts the server: the API, and the web app when `[web] root` is set ([Serving the web app too](#serving-the-web-app-too)). A later `wayline data sync` asks the running server to load the new data, without a restart.
 5. **`wayline doctor`** lists what to fix before going public ([Before going public](#before-going-public)).
@@ -46,11 +46,21 @@ curl -fsSLO https://raw.githubusercontent.com/Bishop-V/Wayline/main/server/deplo
 curl -fsSLO https://raw.githubusercontent.com/Bishop-V/Wayline/main/server/deploy/Caddyfile
 printf 'WAYLINE_DOMAIN=maps.example.org\nWAYLINE_VERSION=0.2.0\n' > .env
 docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline init
+docker compose run --rm --no-deps wayline data sync
 docker compose up -d
 docker compose exec wayline wayline doctor
 ```
 
-`wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, then asks where to store data and which map extract to use. It can also ask for the built web app folder and the path it should use. `--data-folder`, `--extract`, `--web-root` and `--web-base-path` can provide these answers without prompts; `--extract` accepts a local `.osm.pbf` path or an `https://` address. The command writes `settings/wayline.toml`, including the `[data]` and optional `[web]` settings. `.env` holds the domain and the release to run. Without `WAYLINE_VERSION` the newest release is used, which makes updates happen whenever the image is pulled, so naming a release is better.
+`wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, then asks where to store data and which map extract to use. It can also ask for the built web app folder and the path it should use. `--data-folder`, `--extract`, `--web-root` and `--web-base-path` can provide these answers without prompts; `--extract` accepts a local `.osm.pbf` path or an `https://` address. A container sees only what is mounted into it, so give an `https://` address, or mount the file. The command writes `settings/wayline.toml`, including the `[data]` and optional `[web]` settings. `.env` holds the domain and the release to run. Without `WAYLINE_VERSION` the newest release is used, which makes updates happen whenever the image is pulled, so naming a release is better.
+
+The map data is kept in the `data` volume, at `/var/lib/wayline`, so keep the data folder under it. To build newer data, and have the running server load it:
+
+```sh
+docker compose exec wayline wayline data sync --no-reload
+docker compose kill -s HUP wayline
+```
+
+The image has no `osmium`, so `[data] areas` works in a container only with a single province or territory. For several areas or a city, give an extract or [build the data on another machine](#building-data-on-another-machine).
 
 Keep `listen` at its default, `127.0.0.1:8100`, with this compose file: Caddy and the container's health check both reach the server there.
 
@@ -81,6 +91,7 @@ sudo mkdir -p /etc/wayline
 sudo ./wayline init --output /etc/wayline/wayline.toml
 sudo ./wayline update --to "$version" --no-restart
 sudo ln -sf /opt/wayline/current/wayline /usr/local/bin/wayline
+sudo wayline data sync
 sudo cp wayline.service /etc/systemd/system/
 sudo systemctl enable --now wayline
 wayline doctor
