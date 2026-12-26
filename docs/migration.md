@@ -412,6 +412,13 @@ For a site with photo uploads behind Caddy. The `/api/wikimedia/oauth2/access_to
 2. Remove the `@wikimediaToken` block from your Caddy settings, including any copy in a public-facing Caddy, and reload or restart Caddy.
 3. Open a place and choose **Add photo** to check the sign-in finishes.
 
+## Removing two unused paths from Caddy
+
+Nothing asks for `/api/geocode` or `/api/v6/stoptimes` through Caddy any more: the web app searches through `/api/wayline/v1/search`, and departure boards come from the Wayline server. The server no longer answers `/api/geocode`.
+
+1. Reload Caddy if it reads `config/Caddyfile` from the checkout. In settings of your own, including any copy in a public-facing Caddy, remove `/api/geocode` and `/api/v6/stoptimes` from their path lists, and reload Caddy.
+2. Search for a city outside your region and check it's listed.
+
 ## Correcting MOTIS time zones
 
 For a server that builds its own transit data (`data.transit.enabled`). MOTIS carries its own copy of the time zone rules, so trips can be an hour out after a government changes its clocks. `wayline data sync` now corrects the timetables it gives MOTIS, which needs one sync after upgrading:
