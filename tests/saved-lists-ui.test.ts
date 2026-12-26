@@ -99,3 +99,34 @@ test('the Saved panel lists every list and opens one to its places', () => {
   document.querySelector<HTMLButtonElement>('.saved-shown-toggle')!.click();
   assert.equal(view.state.lists[3].shown, false);
 });
+
+test('lists arriving from another device leave what is being typed alone', () => {
+  const { view } = setup();
+  const panel = document.getElementById('lists')!;
+  view.render();
+  const arrive = (name: string) => view.replace({
+    ...view.state, lists: view.state.lists.map((list, index) => index ? list : { ...list, name }),
+  });
+  const newList = () => panel.querySelector<HTMLInputElement>('.saved-new-list input')!;
+  newList().focus();
+  newList().value = 'Road tr';
+  arrive('Best places');
+  assert.match(panel.textContent!, /Best places/);
+  assert.equal(newList().value, 'Road tr');
+  assert.equal(document.activeElement, newList());
+
+  panel.querySelector<HTMLButtonElement>('.saved-lists .result-row')!.click();
+  [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Edit')!.click();
+  const name = panel.querySelector<HTMLInputElement>('.saved-list-editor input')!;
+  name.value = 'My favourites';
+  arrive('Best of all');
+  assert.equal(panel.querySelector<HTMLInputElement>('.saved-list-editor input')!.value, 'My favourites');
+
+  // An open Save picker shows the lists as they are now.
+  const button = view.saveButton(nairobi, document.getElementById('notice')!);
+  document.body.append(button);
+  button.click();
+  arrive('Top spots');
+  assert.equal(document.querySelector('.save-picker-row strong')!.textContent, 'Top spots');
+  view.closePicker();
+});
