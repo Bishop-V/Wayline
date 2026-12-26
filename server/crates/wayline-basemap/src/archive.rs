@@ -1,9 +1,11 @@
 //! Reading a `PMTiles` v3 archive: its header, its directories and one tile at a time.
 
+#[cfg(not(unix))]
+use std::io::{Seek as _, SeekFrom};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{Read as _, Seek as _, SeekFrom},
+    io::Read as _,
     path::Path,
     sync::{Arc, Mutex, PoisonError},
 };
@@ -15,6 +17,35 @@ const LARGEST: u64 = 32 << 20;
 /// Leaf directories kept.
 const KEPT_LEAVES: usize = 256;
 
+#[derive(Debug)]
+struct ArchiveFile(#[cfg(unix)] File, #[cfg(not(unix))] Mutex<File>);
+
+impl ArchiveFile {
+    fn new(file: File) -> Self {
+        #[cfg(unix)]
+        {
+            Self(file)
+        }
+        #[cfg(not(unix))]
+        {
+            Self(Mutex::new(file))
+        }
+    }
+
+    fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::FileExt::read_exact_at(&self.0, buf, offset)
+        }
+        #[cfg(not(unix))]
+        {
+            let mut file = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            file.seek(SeekFrom::Start(offset))?;
+            file.read_exact(buf)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Entry {
     tile_id: u64,
@@ -25,7 +56,7 @@ struct Entry {
 
 #[derive(Debug)]
 pub(crate) struct Archive {
-    file: Mutex<File>,
+    file: ArchiveFile,
     metadata: Option<Vec<u8>>,
     root: Vec<Entry>,
     leaves: Mutex<HashMap<u64, Arc<Vec<Entry>>>>,
@@ -72,7 +103,7 @@ impl Archive {
             let bytes = header[at..at + 4].try_into().expect("four bytes");
             f64::from(i32::from_le_bytes(bytes)) / 1e7
         };
-        let file = Mutex::new(file);
+        let file = ArchiveFile::new(file);
         let directory_compression = header[97];
         let root = directory(&decompress(
             read(&file, number(8), number(16))?,
@@ -197,12 +228,10 @@ fn find(entries: &[Entry], id: u64) -> Option<Entry> {
     after.checked_sub(1).map(|index| entries[index])
 }
 
-fn read(file: &Mutex<File>, offset: u64, length: u64) -> anyhow::Result<Vec<u8>> {
+fn read(file: &ArchiveFile, offset: u64, length: u64) -> anyhow::Result<Vec<u8>> {
     anyhow::ensure!(length <= LARGEST, "a part of the archive is too large");
     let mut bytes = vec![0; usize::try_from(length)?];
-    let mut file = file.lock().unwrap_or_else(PoisonError::into_inner);
-    file.seek(SeekFrom::Start(offset))?;
-    file.read_exact(&mut bytes)?;
+    file.read_exact_at(offset, &mut bytes)?;
     Ok(bytes)
 }
 
@@ -272,4 +301,42 @@ pub fn tile_id(z: u8, x: u32, y: u32) -> u64 {
         step >>= 1;
     }
     id
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test assertions")]
+mod tests {
+    use std::io::Write as _;
+
+    use super::*;
+
+    #[test]
+    fn concurrent_positional_reads_return_exact_slices() {
+        let path = std::env::temp_dir().join(format!("wayline-archive-{}.bin", std::process::id()));
+        let payload: Vec<u8> = (0_u8..=255).cycle().take(4096).collect();
+        std::fs::File::create(&path)
+            .unwrap()
+            .write_all(&payload)
+            .unwrap();
+        let file = ArchiveFile::new(File::open(&path).unwrap());
+        let file = &file;
+        let payload = payload.as_slice();
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..4_u64)
+                .map(|worker| {
+                    scope.spawn(move || {
+                        for chunk in 0..16_u64 {
+                            let offset = ((worker * 16 + chunk) % 32) * 128;
+                            let bytes = read(file, offset, 128).unwrap();
+                            assert_eq!(bytes, &payload[offset as usize..(offset + 128) as usize]);
+                        }
+                    })
+                })
+                .collect();
+            for handle in handles {
+                handle.join().unwrap();
+            }
+        });
+        let _ = std::fs::remove_file(&path);
+    }
 }
