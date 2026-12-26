@@ -554,7 +554,12 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         return;
       }
       setStatus('');
-      confirmEdit(loaded, changes, differences, comment.value.trim(), labels, placeTypes);
+      confirmEdit(loaded, changes, differences, comment.value.trim(), labels, () => {
+        // The same form, with everything typed into it.
+        setStatus('');
+        body.replaceChildren(form);
+        review.focus();
+      }, placeTypes);
     });
     body.replaceChildren(form);
     if (focusKey === 'opening_hours' && hours) {
@@ -565,7 +570,7 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
   }
 
   function confirmEdit(loaded: LoadedElement, changes: TagChanges, differences: TagDifference[], comment: string,
-    labels: Record<string, string>, placeTypes?: PlaceTypes) {
+    labels: Record<string, string>, back: () => void, placeTypes?: PlaceTypes) {
     const type = placeTypes && typeForTags(placeTypes, loaded.tags);
     const valueText = placeTypes && type ? questionValueText(placeTypes, type) : undefined;
     const save = button('Save to OpenStreetMap', () => {
@@ -586,7 +591,7 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
     }, 'primary-button');
     const user = signedInUser();
     body.replaceChildren(element('p', '', `These changes will be saved publicly under your OpenStreetMap account${user ? ', ' + user.name : ''}:`),
-      differenceList(differences, labels, (key, value) => key === 'alt_name' ? splitNames(value).join(', ') : valueText?.(key, value) ?? value), actions(save, button('Back', () => editForm(loaded, placeTypes), 'text-button')));
+      differenceList(differences, labels, (key, value) => key === 'alt_name' ? splitNames(value).join(', ') : valueText?.(key, value) ?? value), actions(save, button('Back', back, 'text-button')));
   }
 
   function show(next: 'home' | 'edit' | 'note', start = '') {
