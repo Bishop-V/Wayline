@@ -82,8 +82,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     renderWorldCopies: onlineBasemap?.wrap ?? false,
     // Phones with 3x screens draw over twice the pixels of 2x for no visible gain at map scale.
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-    // Labels settle quickly after a pan or zoom instead of cross-fading for 300 ms.
-    fadeDuration: 150,
+    // No cross-fade: while one ran, a zoom drew the names it was dropping over the ones it was adding.
+    fadeDuration: 0,
     // The style is built in code and checked by tests, so skip validating it again on every load and theme switch.
     validateStyle: false,
     // Local PMTiles archives never expire; don't re-request tiles that are already cached.
