@@ -353,3 +353,19 @@ test('a driveway or bus loop named after its station goes unnamed, and real stre
   assert.equal(shown('Station Road', 'service'), 'Station Rd');
   assert.equal(shown('Old Station', 'residential'), 'Old Station');
 });
+
+test('the world view names countries in ordinary letters and no cities', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const style = mapStyle(theme);
+    const layer = (id: string) => style.layers.find((candidate) => candidate.id === id);
+    const country = layer('places_country');
+    assert.ok(country?.type === 'symbol');
+    assert.equal(country.layout?.['text-transform'], 'none');
+    assert.equal(layer('places_locality')?.minzoom, 3);
+    // The world's colours settle into the town colours by zoom 6.
+    const water = layer('water');
+    assert.ok(water?.type === 'fill');
+    const color = water.paint?.['fill-color'] as unknown[];
+    assert.deepEqual(color.slice(3), [4, mapPalette(theme).world_water, 6, mapPalette(theme).water]);
+  }
+});

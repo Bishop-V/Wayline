@@ -1,7 +1,7 @@
 import { language_script_pairs, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { hiddenTrailKinds, labelPriority, localEdgeFade, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, trailKinds, widthAt } from './map-detail';
+import { hiddenTrailKinds, labelPriority, localEdgeFade, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, trailKinds, widthAt, worldView } from './map-detail';
 import type { WidthStops } from './map-detail';
 import { asset, basemapArchive, mainRoadsArchive } from './region';
 import { neighbourhoodKinds } from './areas';
@@ -216,6 +216,46 @@ const stackedRoad = /^roads_(?:bridges|tunnels)_/;
  */
 export const mapLanguage = mapLabelLanguage(language_script_pairs.map((pair) => pair.lang));
 
+/**
+ * Zoomed out, the map reads as a world map: countries in dark ordinary letters with their borders drawn firmly,
+ * oceans named large and spaced out, and no city names until the continents fill the view.
+ */
+function worldLook(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>) {
+  const [near, far] = worldView.fade;
+  const fade = <T>(world: T, town: T) => ['interpolate', ['linear'], ['zoom'], near, world, far, town] as ExpressionSpecification;
+  if (layer.type === 'fill' && layer.id === 'water') layer.paint = { ...layer.paint, 'fill-color': fade(palette.world_water, palette.water) };
+  if (layer.type === 'fill' && layer.id === 'earth') layer.paint = { ...layer.paint, 'fill-color': fade(palette.world_earth, palette.earth) };
+  if (layer.type === 'line' && layer.id === 'boundaries_country') layer.paint = {
+    'line-color': fade(palette.country_border, palette.boundaries), 'line-width': fade(1, 0.7),
+    'line-dasharray': ['step', ['zoom'], ['literal', [1, 0]], far, ['literal', [2, 1]]],
+  };
+  if (layer.type === 'line' && layer.id === 'boundaries') layer.paint = {
+    'line-color': fade(palette.region_border, palette.boundaries), 'line-width': fade(0.6, 0.4),
+    'line-dasharray': [3, 2],
+  };
+  if (layer.type !== 'symbol' || !layer.layout) return;
+  if (layer.id === 'places_country') {
+    // One size for every country, wrapped tight, so as many as possible fit.
+    Object.assign(layer.layout, { 'text-transform': 'none', 'text-max-width': 6, 'text-padding': 1,
+      'text-size': ['interpolate', ['linear'], ['zoom'], 1, 12, 6, 16] });
+    layer.paint = { ...layer.paint, 'text-color': palette.country_label, 'text-halo-color': palette.country_label_halo };
+  }
+  if (layer.id === 'places_locality') {
+    layer.minzoom = worldView.cityNames;
+    layer.paint = { ...layer.paint,
+      'text-opacity': ['interpolate', ['linear'], ['zoom'], worldView.cityNames, 0, worldView.cityNames + 0.5, 1] };
+  }
+  if (layer.id === 'water_label_ocean') {
+    const ocean = ['==', ['get', 'kind'], 'ocean'] as ExpressionSpecification;
+    Object.assign(layer.layout, {
+      'text-transform': ['step', ['zoom'], 'none', far, 'uppercase'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 1, ['case', ocean, 14, 11], far, ['case', ocean, 18, 11], 10, 12],
+      'text-letter-spacing': ['step', ['zoom'], ['case', ocean, 0.25, 0.05], far, 0.1],
+      'text-max-width': ['step', ['zoom'], ['case', ocean, 6, 9], far, 9],
+    });
+  }
+}
+
 export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage } = {}): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: language });
@@ -342,6 +382,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       layer.layout['text-padding'] = 12;
     }
   }
+  basemapLayers.forEach((layer) => worldLook(layer, palette));
   const ferries: LayerSpecification = {
     id: 'ferry_lines', type: 'line', source: 'basemap', 'source-layer': 'roads', filter: ['==', ['get', 'kind'], 'ferry'],
     // Dashes 10 px long and 3.5 px apart; the basemap gives them in line widths.
