@@ -354,7 +354,7 @@ function screenSpace() {
 export const poiPlaceKey = (place: Place) => osmFeature(place) ?? baseOsmReference(place.id) ?? place.id;
 
 /** Chooses which place pins and labels fit the view, then hands each finished layout to `draw`. */
-export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame) => void, onReady?: () => void) {
+export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame) => void, onReady?: (fromServer?: boolean) => void) {
   let loading = false;
   let placeIndex: Awaited<ReturnType<typeof poiPlaceIndex>> | undefined;
   let results: Place[] = [];
@@ -784,13 +784,13 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       loading = true;
       void poiPlaceIndex().then((index) => {
         placeIndex = index;
-        if (index.hasPlaces) onReady?.();
+        if (index.hasPlaces) onReady?.(index.fromServer);
         // Pins from the server arrive a grid cell at a time.
         let ready = index.hasPlaces;
         index.subscribe?.(() => {
           if (!ready && index.hasPlaces) {
             ready = true;
-            onReady?.();
+            onReady?.(index.fromServer);
           }
           // Layouts made while these places were still on their way lack them.
           placeCells.clear();

@@ -55,7 +55,7 @@ test('with the main roads archive, highways draw from it zoomed out and from the
       assert.equal(overview?.id, id + '_overview', id + ' draws right after its zoomed-out copy');
       assert.ok('source' in overview && overview.source === withArchive.mainRoadsSource);
       assert.equal(overview.maxzoom, handover);
-      assert.ok(overview.minzoom === undefined || overview.minzoom <= 3, id + ' shows from the widest zoom');
+      assert.equal(overview.minzoom, 4, id + ' waits until past the world view');
       // Same look on both sides of the handover.
       assert.deepEqual(overview.paint, style.layers[index].paint);
       assert.equal(style.layers[index].minzoom, handover);
@@ -73,7 +73,7 @@ test('without the archive, the basemap draws every road as before, and main-road
   const style = without.mapStyle('light');
   assert.equal(style.sources[without.mainRoadsSource], undefined);
   assert.ok(!style.layers.some((layer) => layer.id.endsWith('_overview')));
-  assert.equal(byId(style.layers, 'roads_highway')?.minzoom, undefined);
+  assert.equal(byId(style.layers, 'roads_highway')?.minzoom, 4);
   assert.equal(byId(style.layers, 'roads_bridges_major')?.minzoom, without.overviewHighwayZoom);
 });
 
