@@ -21,6 +21,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `wayline data sync` builds the basemap's side streets for city zoom (the `side-streets` stage), and the web app draws them as thin lines. It takes some disk beside the basemap; `data.side_streets = false` leaves it out.
 - `GET /api/wayline/v1/transit/stops?q=` finds stops and stations of the server's own timetables by name, with their stop IDs, positions, kinds of service and areas. It needs the `transit` module and no new setting.
 - A transit trip that ends with a walk from a station says which exit to take, when the walking path goes through an entrance OpenStreetMap numbers or names. The map detail files carry those entrances.
 - Searching for a courier or post also finds the places that handle its parcels or letters, such as a shop with `post_office:parcel_from=FedEx;DHL`, on the server and in offline areas. Search results name them in `couriers`, and the web app says what the place does for the one searched for, such as "FedEx drop-off".
@@ -43,6 +44,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 ### Changed
 
 - The web app looks names up with `GET /api/wayline/v1/search` and `/transit/stops`, and asks MOTIS's geocoder only on a server without a search index or timetables.
+- The web app marks information points with a small round badge close in, in place of a named pin.
 - The web app takes the address at a dropped point from `GET /api/wayline/v1/reverse`, as the phone apps do, and asks MOTIS only where the server has no search data. It now shows an address up to 60 m away (before, 80 m), and marks a house number worked out from its neighbours with "Near". A pull and a build are enough.
 - The web app no longer offers **Edit the map** (the full map editor) on the live map, where it can't save yet. It still opens with `?osm=test`. Suggest an edit, adding a place and moving a pin are unchanged. A pull and a build are enough.
 - A search for a name whose only local matches share a word with it, such as a shop named after a country, also lists the town, country or station called that, from the worldwide geocoder. A search such as “Central station” also finds a station mapped as just “Central”.

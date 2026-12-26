@@ -3,7 +3,8 @@ import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { hiddenTrailKinds, labelPriority, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, trailKinds, widthAt, worldView } from './map-detail';
 import type { WidthStops } from './map-detail';
-import { asset, basemapArchive, mainRoadsArchive } from './region';
+import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './region';
+import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import { mapLabelLanguage } from './language';
@@ -52,6 +53,15 @@ const trail: LegacyFilterSpecification = ['all', publicPath, trailDetail];
 const walkway: LegacyFilterSpecification = ['all', publicPath, ['none', trailDetail]];
 const sidewalk: LegacyFilterSpecification = ['all', ['==', 'kind', 'path'], ['in', 'kind_detail', ...sidewalkKinds]];
 
+/** From this zoom the minor ways in tunnels are left out. */
+const closeStreetTunnels = 16;
+/** Nothing belonging to a road in a tunnel or under a building is written or pointed over what covers it. */
+const notTunnel: LegacyFilterSpecification = ['!has', 'is_tunnel'];
+/** A bike path mapped beside a street under the street's own name, which the street's label already says. */
+const streetBikeway: ExpressionSpecification = ['all', ['==', ['get', 'kind_detail'], 'cycleway'],
+  ['any', ...[' Street', ' Avenue', ' Road', ' Drive', ' Boulevard'].map((ending): ExpressionSpecification =>
+    ['==', ['slice', ['coalesce', ['get', 'name'], ''], -ending.length], ending])]];
+
 /**
  * A sidewalk is a pale band with a thin edge and, close in, a square grid of small dots. The dots are dashes of no
  * length with round ends, so every map app can draw them without an image.
@@ -88,7 +98,7 @@ function roadLayers(layer: LayerSpecification): LayerSpecification[] {
       filter: ['all', base, membership] } as LayerSpecification;
   }
   if (id === 'roads_oneway') {
-    const oneway: LegacyFilterSpecification = ['==', 'oneway', 'yes'];
+    const oneway: LegacyFilterSpecification = ['all', ['==', 'oneway', 'yes'], notTunnel];
     return [
       band('', 16, ['in', 'kind', ...mainRoadKinds], oneway),
       band('_local', roadBands.local.arrowZoom, localRoad, oneway),
@@ -96,12 +106,12 @@ function roadLayers(layer: LayerSpecification): LayerSpecification[] {
     ];
   }
   if (id === 'roads_labels_minor') return [
-    band('', roadBands.local.labelZoom, localRoad),
-    band('_trail', roadBands.trail.labelZoom, trail),
-    band('_access', roadBands.access.labelZoom, accessRoad),
+    band('', roadBands.local.labelZoom, ['all', localRoad, notTunnel]),
+    band('_trail', roadBands.trail.labelZoom, ['all', trail, notTunnel]),
+    band('_access', roadBands.access.labelZoom, ['all', accessRoad, notTunnel]),
   ];
   if (id === 'roads_labels_major') return [
-    band('', 11, ['==', 'kind', 'major_road']),
+    band('', 11, ['all', ['==', 'kind', 'major_road'], notTunnel]),
     band('_highway', 11, ['==', 'kind', 'highway']),
   ];
   // Service roads and driveways draw like parking aisles: one flat colour and width, with no edge, as on Google Maps.
@@ -411,7 +421,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       layer.layout['text-field'] = withShortStreetNames(layer.layout['text-field'], language) as ExpressionSpecification;
     }
     if (layer.id === 'roads_labels_minor') {
-      layer.layout['text-field'] = ['case', stationDrive, ['format', ''], layer.layout['text-field']] as ExpressionSpecification;
+      layer.layout['text-field'] = ['case', ['any', stationDrive, streetBikeway], ['format', ''], layer.layout['text-field']] as ExpressionSpecification;
       layer.minzoom = roadBands.local.labelZoom;
       layer.layout['text-size'] = 12;
       layer.layout['symbol-spacing'] = 325;
@@ -479,9 +489,18 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const sidewalkIndex = styled.findIndex((layer) => layer.id === 'roads_other_sidewalk');
   const [sidewalkLine] = styled.splice(sidewalkIndex, 1);
   styled.splice(styled.findIndex((layer) => layer.id === 'buildings'), 0, ...sidewalkLayers(sidewalkLine as LineLayerSpecification, palette));
+  // Buildings cover the streets and paths on the ground, so a road or a footpath that runs into or under one stops at
+  // its wall. Bridges still cross above them.
+  const isBuilding = ({ id }: LayerSpecification) => id === 'buildings' || id === 'building_parts';
+  const buildings = styled.filter(isBuilding);
+  const uncovered = styled.filter((layer) => !isBuilding(layer));
+  uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0, ...buildings);
+  styled.splice(0, styled.length, ...uncovered);
   // Routes run over the water and under every bridge, pier, road and name.
   styled.splice(styled.findIndex(({ id }) => id === 'water_river') + 1, 0, ferries);
   function styleLayer(layer: LayerSpecification): LayerSpecification[] {
+    // Close in, a tunnel's service roads and paths are left out: their dashes and stubs only clutter its mouth.
+    if (layer.id.startsWith('roads_tunnels_other')) layer.maxzoom = closeStreetTunnels;
     // Main-road bridges draw from the zoom main roads hand over to the basemap, like highway bridges, not from 12,
     // which left a gap in every highway at each river crossing in between.
     if (layer.id === 'roads_bridges_major') layer.minzoom = overviewHighwayZoom;
@@ -507,6 +526,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ];
     return roadLayers(layer);
   }
+  // Under every road the basemap draws.
+  if (sideStreetsArchive) styled.splice(styled.findIndex((layer) => 'source-layer' in layer && layer['source-layer'] === 'roads'), 0,
+    sideStreetsLayer(palette.minor_far));
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
@@ -514,6 +536,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     sources: {
       basemap: { type: 'vector', url: 'pmtiles://' + basemapArchive },
       ...(mainRoadsArchive ? { [mainRoadsSource]: { type: 'vector', url: 'pmtiles://' + mainRoadsArchive } as const } : {}),
+      ...(sideStreetsArchive ? { [sideStreetsSource]: { type: 'vector', url: 'pmtiles://' + sideStreetsArchive } as const } : {}),
       [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },

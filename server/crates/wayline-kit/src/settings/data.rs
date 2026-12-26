@@ -34,6 +34,9 @@ pub struct DataSettings {
     pub stages: Vec<String>,
     /// The basemap the web app draws, cut from a larger archive. Off unless `source` is set.
     pub basemap: BasemapSettings,
+    /// Whether to build the basemap's side streets for city zoom, the `side-streets` stage.
+    /// Needs the basemap. Switch it off on a server short of disk.
+    pub side_streets: bool,
     /// Areas people can keep on their device, by id. They need the basemap.
     pub packs: BTreeMap<String, PackSettings>,
     /// Optional separate source (`.osm.pbf` or `.pmtiles`, local file or `https://`) for the
@@ -274,6 +277,7 @@ impl Default for DataSettings {
             keep_releases: 2,
             stages: Vec::new(),
             basemap: BasemapSettings::default(),
+            side_streets: true,
             packs: BTreeMap::new(),
             main_roads: MainRoadsSettings::default(),
             routing: RoutingDataSettings::default(),
