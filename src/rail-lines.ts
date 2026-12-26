@@ -1,10 +1,24 @@
 import type { FeatureCollection, Position } from 'geojson';
+import type { ExpressionSpecification } from 'maplibre-gl';
 import { asset } from './region';
 
 /** The rail lines file a server's data release writes. */
 export const RAIL_LINES = 'rail-lines.geojson';
 /** The name servers with data built by 0.3.0 and before still use. */
 const OLD_RAIL_LINES = 'ctrain.geojson';
+
+/** The colour of a line whose mapped colour is missing or unreadable. */
+const PLAIN_LINE = '#784c78';
+
+/** Each line in its own mapped colour. On the dark map a very dark one is mixed with white, which keeps its hue. */
+export function railLineColor(dark: boolean): ExpressionSpecification {
+  const own: ExpressionSpecification = ['case', ['to-boolean', ['get', 'colour']], ['to-color', ['get', 'colour'], PLAIN_LINE], ['to-color', PLAIN_LINE]];
+  if (!dark) return own;
+  const part = (index: number): ExpressionSpecification => ['at', index, ['var', 'rgba']];
+  const lifted = (index: number): ExpressionSpecification => ['+', part(index), ['*', 0.45, ['-', 255, part(index)]]];
+  const brightness: ExpressionSpecification = ['+', ['*', 0.2126, part(0)], ['*', 0.7152, part(1)], ['*', 0.0722, part(2)]];
+  return ['let', 'rgba', ['to-rgba', own], ['case', ['<', brightness, 40], ['rgb', lifted(0), lifted(1), lifted(2)], own]];
+}
 
 /** The light rail, subway and tram lines, from the new file name or else the old one. */
 export async function loadRailLines(fetcher: typeof fetch = fetch): Promise<FeatureCollection> {
