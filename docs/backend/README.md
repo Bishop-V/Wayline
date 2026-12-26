@@ -12,18 +12,28 @@ To run a server today, follow [Running a Wayline server](../../server/RUNNING.md
 | --- | --- |
 | [The finished system](design.md) | What Wayline looks like when the port is done: processes, crates, modules, request flow, data stores, configuration, and what the server owns, wraps or leaves alone |
 | [API](api.md) | The rules every endpoint follows, versioning, the endpoint list, errors, auth and the route shapes |
+| [Extending the server](extending.md) | Extension points, conventions and boundaries, with step-by-step walkthroughs for a new endpoint, module, data source, upstream service and client |
 | [Data, packs and shared code](data.md) | The data build, storage, worldwide coverage, offline packs and the Rust core shared with the apps |
+| [Running and checking it](operations.md) | Deployment on NixOS, observability without personal data, performance budgets, stability rules, testing and CI |
+| [Releases and updates](releases.md) | What has a version, what the numbers mean, the changelog, how a release is made and published, and how each kind of server updates to it |
+| [Running on many small servers](many-servers.md) | How the server spreads over several small hosts by role and by area, where data and accounts live, and what that adds to the phases |
+| [Benchmarks](benchmarks.md) | `cargo xtask bench`: search, places in view and place pages timed on made-up data, and the latest results |
+
+### More than one server
+
+| Page | What it answers |
+| --- | --- |
+| [Building the federated system](federation.md) | The build plan for federation: modules per server, the server document, per-module discovery, the `wayline` command and ways to install for other operators, the build order, and a review of the plan |
+| [Many community servers](community-servers.md) | How apps could find and trust very many servers run by others (a campus, a shopping centre, a city): the options for discovery, trust, privacy and browser limits, and the federation plan the port follows |
+| [Decentralising Wayline](decentralising.md) | Options for depending less on one server or operator (the device, self-hosted instances, mirrors, peer to peer, federation, people keeping their own data), compared, with an order. Not decided yet |
+| [Accounts across servers](accounts-across-servers.md) | How a person's account works with many servers: the Wayline address, home servers, signed passes for other servers, private saved places and lists, and one Mangrove reviewer per account. Proposed |
+
+### How it was planned, and working on it with agents
+
+| Page | What it answers |
+| --- | --- |
 | [Port plan](port-plan.md) | Every feature today and where it goes, the phase order, how the web app keeps working during the move, and how each switch is checked and rolled back |
 | [Options weighed](options.md) | The alternatives considered for each big choice, with costs, and why the plan picks what it picks |
-| [Extending the server](extending.md) | Extension points, conventions and boundaries, with step-by-step walkthroughs for a new endpoint, module, data source, upstream service and client |
-| [Running on many small servers](many-servers.md) | How the server spreads over several small hosts by role and by area, where data and accounts live, and what that adds to the phases |
-| [Decentralising Wayline](decentralising.md) | Options for depending less on one server or operator (the device, self-hosted instances, mirrors, peer to peer, federation, people keeping their own data), compared, with an order. Not decided yet |
-| [Many community servers](community-servers.md) | How apps could find and trust very many servers run by others (a campus, a shopping centre, a city): the options for discovery, trust, privacy and browser limits, and the federation plan the port follows |
-| [Building the federated system](federation.md) | The build plan for federation: modules per server, the server document, per-module discovery, the `wayline` command and ways to install for other operators, the build order, and a review of the plan |
-| [Accounts across servers](accounts-across-servers.md) | How a person's account works with many servers: the Wayline address, home servers, signed passes for other servers, private saved places and lists, and one Mangrove reviewer per account. Proposed |
-| [Releases and updates](releases.md) | What has a version, what the numbers mean, the changelog, how a release is made and published, and how each kind of server updates to it |
-| [Running and checking it](operations.md) | Deployment on NixOS, observability without personal data, performance budgets, stability rules, testing and CI |
-| [Benchmarks](benchmarks.md) | `cargo xtask bench`: search, places in view and place pages timed on made-up data, and the latest results |
 | [Docs and agent workflow](agent-workflow.md) | How the server's docs are laid out, what each crate's guide holds, the check commands, and how a contributor or coding agent picks up a phase with no other context |
 
 ## The plan in brief
