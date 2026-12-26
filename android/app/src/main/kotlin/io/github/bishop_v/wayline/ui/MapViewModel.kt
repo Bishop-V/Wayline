@@ -728,6 +728,18 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         homeState = homeState.copy(detent = detent)
     }
 
+    fun setPlaceDetent(detent: SheetDetent) {
+        homeState = homeState.copy(placeDetent = detent)
+    }
+
+    fun setResultsDetent(detent: SheetDetent) {
+        homeState = homeState.copy(resultsDetent = detent)
+    }
+
+    fun setDirectionsDetent(detent: SheetDetent) {
+        homeState = homeState.copy(directionsDetent = detent)
+    }
+
     fun openAccount() {
         homeState = homeState.copy(accountOpen = true)
     }
@@ -743,6 +755,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             HomeBackAction.CLOSE_ACCOUNT -> closeAccount()
             HomeBackAction.END_GUIDANCE -> stopGuidance()
             HomeBackAction.CLOSE_SEARCH -> closeSearch()
+            HomeBackAction.COLLAPSE_OVERLAY_SHEET -> homeState = result.state
             HomeBackAction.CLOSE_DIRECTIONS -> closeDirections()
             HomeBackAction.DISMISS_PLACE -> dismissPlace()
             HomeBackAction.CLEAR_SEARCH_RESULTS -> clearSearchResults()
@@ -881,6 +894,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         selected = null
         directions = null
         query = category.title
+        homeState = homeState.copy(resultsDetent = SheetDetent.HALF)
         runFullSearch(category.title, category = category.id, near = cameraCenter())
     }
 
@@ -897,6 +911,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         selected = null
         directions = null
         recordRecentQuery(text)
+        homeState = homeState.copy(resultsDetent = SheetDetent.HALF)
         runFullSearch(text, category = null, near = cameraCenter())
     }
 
@@ -1117,6 +1132,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             query = place.name
             results = emptyList()
             selected = place
+            homeState = homeState.copy(placeDetent = SheetDetent.HALF)
             recordRecentPlace(place)
             loadPlaceExtras(place)
             val trip = directions
@@ -1128,6 +1144,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         query = place.name
         selected = place
         directions = null
+        homeState = homeState.copy(placeDetent = SheetDetent.HALF)
         recordRecentPlace(place)
         syncHomeOverlays()
         loadPlaceExtras(place)
@@ -1148,6 +1165,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         selected = place
         query = place.name
         directions = null
+        homeState = homeState.copy(placeDetent = SheetDetent.HALF)
         syncHomeOverlays()
         loadPlaceExtras(place)
     }
@@ -1328,6 +1346,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val origin = if (currentLocation() != null) Origin.MyLocation else null
         val mode = if (region.coverageAt(place.point, Service.TRANSIT) != null) TravelMode.TRANSIT else TravelMode.CAR
         val start = Directions(origin ?: Origin.MyLocation, place, mode)
+        homeState = homeState.copy(directionsDetent = SheetDetent.HALF)
         if (!offlineManager.isOnline()) {
             directions = start.copy(error = "Directions need an internet connection.")
             syncHomeOverlays()

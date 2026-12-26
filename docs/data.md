@@ -40,6 +40,8 @@ See [Adding lane lines and crosswalks](migrations-old.md#adding-lane-lines-and-c
 
 The Protomaps basemap keeps only motorways below map zoom 6, so the trunk and primary highways between towns are missing when the map is zoomed out. `wayline data sync` builds the `main-roads.pmtiles` archive from the OpenStreetMap extract for zooms 3 to 8. The map draws it below zoom 9, and regional offline packs include it. To cover more than the region, see [Main roads when zoomed out](migrations-old.md#main-roads-when-zoomed-out).
 
+The basemap also has no side streets before map zoom 12, so a city view shows only its main roads on empty land. With `[data.basemap]` set, `wayline data sync` gathers the zoom 12 streets into `side-streets.pmtiles` (the `side-streets` stage), and the web app draws them as thin pale lines at zoom 11. It reads the basemap on disk and downloads nothing. It takes under a hundredth of the basemap's size in disk; `data.side_streets = false` leaves it out, and the map is then as before.
+
 ## Search filters
 
 Category and cuisine searches use the offline place index. Rating filters use imported Mangrove reviews. The Price control is available when matching places have price tiers, which no part of the data build sets today.

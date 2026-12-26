@@ -7,6 +7,7 @@
 mod archive;
 #[cfg(feature = "fixture")]
 pub mod fixture;
+mod streets;
 mod tile;
 
 use std::{
@@ -20,6 +21,7 @@ use std::{
 
 use anyhow::Context as _;
 pub use archive::tile_id;
+pub use streets::{Line, STREET_ZOOM, StreetTile, each_street_tile};
 
 /// The zoom places are read at: the highest the Protomaps basemap has, where every one is.
 const PLACE_ZOOM: u8 = 15;

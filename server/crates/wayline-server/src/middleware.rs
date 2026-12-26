@@ -225,16 +225,15 @@ fn rate_limit_headers(
     }
 }
 
-/// Per-visitor limit on API, account and old geocoder requests, with `RateLimit` and `RateLimit-Policy` headers.
+/// Per-visitor limit on API and account requests, with `RateLimit` and `RateLimit-Policy` headers.
 pub(crate) async fn rate_limit(
     State(app): State<Arc<App>>,
     request: Request,
     next: Next,
 ) -> Response {
     let path = request.uri().path();
-    // Accounts' routes and the old geocoder's are outside the API base, for the web app, but
-    // count like the rest: the geocoder is asked from all visitors' one shared allowance.
-    if !path.starts_with(API_BASE) && !path.starts_with("/api/account/") && path != "/api/geocode" {
+    // Accounts' routes are outside the API base, for the web app, but count like the rest.
+    if !path.starts_with(API_BASE) && !path.starts_with("/api/account/") {
         return next.run(request).await;
     }
     let key = visitor_of(&request);

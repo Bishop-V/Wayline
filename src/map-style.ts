@@ -3,7 +3,8 @@ import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { hiddenTrailKinds, labelPriority, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, trailKinds, widthAt, worldView } from './map-detail';
 import type { WidthStops } from './map-detail';
-import { asset, basemapArchive, mainRoadsArchive } from './region';
+import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './region';
+import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import { mapLabelLanguage } from './language';
@@ -512,6 +513,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ];
     return roadLayers(layer);
   }
+  // Under every road the basemap draws.
+  if (sideStreetsArchive) styled.splice(styled.findIndex((layer) => 'source-layer' in layer && layer['source-layer'] === 'roads'), 0,
+    sideStreetsLayer(palette.minor_far));
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
@@ -519,6 +523,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     sources: {
       basemap: { type: 'vector', url: 'pmtiles://' + basemapArchive },
       ...(mainRoadsArchive ? { [mainRoadsSource]: { type: 'vector', url: 'pmtiles://' + mainRoadsArchive } as const } : {}),
+      ...(sideStreetsArchive ? { [sideStreetsSource]: { type: 'vector', url: 'pmtiles://' + sideStreetsArchive } as const } : {}),
       [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },

@@ -114,7 +114,8 @@ struct WaylineScreen: View {
                             selected: selected,
                             home: home,
                             filteredResults: filteredResults,
-                            availableSheetHeight: availableSheetHeight
+                            availableSheetHeight: availableSheetHeight,
+                            screenHeight: proxy.size.height
                         )
                     }
                 }
@@ -287,6 +288,7 @@ struct WaylineScreen: View {
 
     @ViewBuilder
     private func top(guidance: GuidanceState?, directions: Directions?) -> some View {
+        let home = vm.homeState
         if let guidance {
             GuidanceTopBanner(guidance: guidance)
         } else if let directions, !vm.searchOpen {
@@ -303,7 +305,7 @@ struct WaylineScreen: View {
                 onMode: { vm.setMode($0) },
                 onOptions: { tripOptionsShown = true }
             )
-        } else {
+        } else if home.showsTopSearchChrome {
             let placeholder: String = {
                 switch vm.searchTarget {
                 case .origin: return "Choose a starting point"
@@ -322,11 +324,14 @@ struct WaylineScreen: View {
                     onBack: { vm.handleBack() },
                     onClear: { vm.clearSearch() },
                     onSubmit: { vm.submitSearch() },
-                    onAccount: { vm.openAccount() }
+                    onAccount: { vm.openAccount() },
+                    showBack: home.searchBarShowsBack
                 )
                 .padding(.horizontal, 12)
                 if !vm.searchOpen {
-                    CategoryChips(activeCategoryId: vm.activeCategoryId, onSelect: { vm.selectCategory($0) })
+                    if home.showsCategoryChips {
+                        CategoryChips(activeCategoryId: vm.activeCategoryId, onSelect: { vm.selectCategory($0) })
+                    }
                     ZStack {
                         if vm.showSearchThisArea && directions == nil && guidance == nil {
                             SearchThisAreaButton { vm.searchThisArea() }
@@ -350,10 +355,13 @@ struct WaylineScreen: View {
         selected: Place?,
         home: HomeNavigationState,
         filteredResults: [Place],
-        availableSheetHeight: CGFloat
+        availableSheetHeight: CGFloat,
+        screenHeight: CGFloat
     ) -> some View {
+        let overlaySheetHeight = max(260, screenHeight - 48)
+        let directionsSheetHeight = max(220, screenHeight - topHeight - 16)
         VStack(spacing: 0) {
-            if guidance == nil {
+            if home.showsMapFabs {
                 HStack(alignment: .bottom) {
                     MapCredits(layers: vm.layerCatalog.shown(vm.shownLayers))
                         .padding(.bottom, 4)
@@ -411,6 +419,9 @@ struct WaylineScreen: View {
                     RouteList(
                         directions: directions,
                         region: vm.region,
+                        detent: home.directionsDetent,
+                        availableHeight: directionsSheetHeight,
+                        onDetentChange: { vm.setDirectionsDetent($0) },
                         onSelect: { vm.selectJourney($0) },
                         onPreviewStep: { vm.previewStep($0) },
                         onStartGuidance: {
@@ -420,11 +431,13 @@ struct WaylineScreen: View {
                         onRetry: { vm.retryDirections() },
                         onUseMyLocation: locationGranted ? nil : { requestLocation(follow: false) }
                     )
-                    .sheetBackground()
                     .reportHeight($sheetHeight)
                 } else if let selected {
                     PlaceSheet(
                         place: selected,
+                        detent: home.placeDetent,
+                        availableHeight: overlaySheetHeight,
+                        onDetentChange: { vm.setPlaceDetent($0) },
                         detailsLoading: vm.detailsLoading,
                         departures: vm.departures,
                         departuresLoading: vm.departuresLoading,
@@ -444,7 +457,6 @@ struct WaylineScreen: View {
                         onSave: { vm.openSavePicker() },
                         onClose: { vm.handleBack() }
                     )
-                    .sheetBackground()
                     .reportHeight($sheetHeight)
                 } else if home.hasSearchResults {
                     SearchResultsSheet(
@@ -454,6 +466,9 @@ struct WaylineScreen: View {
                         filter: vm.searchFilter,
                         loading: vm.searchResultsLoading,
                         error: vm.searchResultsError,
+                        detent: home.resultsDetent,
+                        availableHeight: overlaySheetHeight,
+                        onDetentChange: { vm.setResultsDetent($0) },
                         onToggleOpenNow: { vm.toggleOpenNowFilter() },
                         onCycleRating: { vm.cycleRatingFilter() },
                         onCyclePrice: { vm.cyclePriceFilter() },
@@ -462,20 +477,17 @@ struct WaylineScreen: View {
                         onChoose: { vm.choose($0) },
                         onClose: { vm.clearSearchResults() }
                     )
-                    .sheetBackground()
                     .reportHeight($sheetHeight)
                 } else if home.showsTabSheet {
                     VStack(spacing: 0) {
                         DraggableHomeSheet(
                             tab: home.tab,
                             detent: home.detent,
-                            activeCategoryId: vm.activeCategoryId,
                             nearbyPlaces: vm.nearbyPlaces,
                             nearbyLoading: vm.nearbyLoading,
                             nearbyError: vm.nearbyError,
                             availableHeight: availableSheetHeight,
                             onDetentChange: { vm.setSheetDetent($0) },
-                            onSelectCategory: { vm.selectCategory($0) },
                             onSelectPlace: { vm.selectMapPlace($0) },
                             onRetryNearby: { vm.loadNearbyPlaces(near: vm.cameraCenter(), force: true) },
                             youContent: AnyView(YouTabContent(

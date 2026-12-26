@@ -3766,6 +3766,7 @@ dependencies = [
  "tracing-subscriber",
  "tzf-rs",
  "url",
+ "wayline-basemap",
  "wayline-kit",
  "wayline-model",
  "wayline-packs",

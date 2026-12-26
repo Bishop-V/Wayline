@@ -1,6 +1,9 @@
 package io.github.bishop_v.wayline.core
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
 
 /** The three bottom-bar tabs on the home screen, matching Google Maps' Explore / You / Contribute layout. */
 enum class HomeTab(val title: String) {
@@ -63,11 +66,27 @@ enum class SheetDetent(val fraction: Double) {
     }
 }
 
+/** Shared camera framing helper for keeping a selected pin centred in the visible map area above a sheet. */
+object PlaceFrame {
+    fun pinFrameBounds(point: LonLat, halfSpanDegrees: Double = 0.0025): Bounds {
+        val latDelta = abs(halfSpanDegrees)
+        val cosLat = max(0.1, cos(point.lat * PI / 180.0))
+        val lonDelta = latDelta / cosLat
+        return Bounds(
+            west = (point.lon - lonDelta).coerceIn(-180.0, 180.0),
+            south = (point.lat - latDelta).coerceIn(-85.0, 85.0),
+            east = (point.lon + lonDelta).coerceIn(-180.0, 180.0),
+            north = (point.lat + latDelta).coerceIn(-85.0, 85.0),
+        )
+    }
+}
+
 enum class HomeBackAction {
     CLOSE_OFFLINE_AREAS,
     CLOSE_ACCOUNT,
     END_GUIDANCE,
     CLOSE_SEARCH,
+    COLLAPSE_OVERLAY_SHEET,
     CLOSE_DIRECTIONS,
     DISMISS_PLACE,
     CLEAR_SEARCH_RESULTS,
@@ -95,9 +114,26 @@ data class HomeNavigationState(
     val hasSearchResults: Boolean = false,
     val accountOpen: Boolean = false,
     val offlineAreasOpen: Boolean = false,
+    val placeDetent: SheetDetent = SheetDetent.HALF,
+    val resultsDetent: SheetDetent = SheetDetent.HALF,
+    val directionsDetent: SheetDetent = SheetDetent.HALF,
 ) {
     val showsTabSheet: Boolean get() = !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults
     val showsBottomBar: Boolean get() = !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults
+
+    val activeSheetDetent: SheetDetent
+        get() = when {
+            hasDirections -> directionsDetent
+            hasPlace -> placeDetent
+            hasSearchResults -> resultsDetent
+            else -> detent
+        }
+
+    val showsMapFabs: Boolean get() = !hasGuidance && !searchOpen && activeSheetDetent != SheetDetent.FULL
+    val showsTopSearchChrome: Boolean get() = !hasGuidance && !hasDirections && (searchOpen || activeSheetDetent != SheetDetent.FULL)
+    val showsCategoryChips: Boolean get() = showsTopSearchChrome && !searchOpen && !hasSearchResults && !hasPlace
+    val searchBarShowsBack: Boolean get() = searchOpen || hasSearchResults
+
     val canGoBack: Boolean
         get() = offlineAreasOpen || accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || hasSearchResults || detent != SheetDetent.SMALL || tab != HomeTab.EXPLORE
 
@@ -115,8 +151,14 @@ data class HomeNavigationState(
         accountOpen -> HomeBackResult(copy(accountOpen = false), HomeBackAction.CLOSE_ACCOUNT)
         hasGuidance -> HomeBackResult(copy(hasGuidance = false), HomeBackAction.END_GUIDANCE)
         searchOpen -> HomeBackResult(copy(searchOpen = false), HomeBackAction.CLOSE_SEARCH)
+        hasDirections && directionsDetent == SheetDetent.FULL ->
+            HomeBackResult(copy(directionsDetent = SheetDetent.HALF), HomeBackAction.COLLAPSE_OVERLAY_SHEET)
         hasDirections -> HomeBackResult(copy(hasDirections = false), HomeBackAction.CLOSE_DIRECTIONS)
+        hasPlace && placeDetent == SheetDetent.FULL ->
+            HomeBackResult(copy(placeDetent = SheetDetent.HALF), HomeBackAction.COLLAPSE_OVERLAY_SHEET)
         hasPlace -> HomeBackResult(copy(hasPlace = false), HomeBackAction.DISMISS_PLACE)
+        hasSearchResults && resultsDetent == SheetDetent.FULL ->
+            HomeBackResult(copy(resultsDetent = SheetDetent.HALF), HomeBackAction.COLLAPSE_OVERLAY_SHEET)
         hasSearchResults -> HomeBackResult(copy(hasSearchResults = false), HomeBackAction.CLEAR_SEARCH_RESULTS)
         detent != SheetDetent.SMALL -> HomeBackResult(copy(detent = SheetDetent.SMALL), HomeBackAction.COLLAPSE_SHEET)
         tab != HomeTab.EXPLORE -> HomeBackResult(copy(tab = HomeTab.EXPLORE, detent = SheetDetent.SMALL), HomeBackAction.RETURN_TO_EXPLORE)
