@@ -269,14 +269,18 @@ final class MapViewModel {
     }
 
     /// Makes a new list, and saves the selected place on it when the Save picker is open.
-    func newList(name: String) {
-        guard let made = SavedListRules.createList(savedLists, name: name) else { return }
+    func newList(name: String, description: String = "", icon: String = "bookmark", color: String? = nil) {
+        guard let made = SavedListRules.createList(savedLists, name: name, icon: icon, color: color, description: description) else { return }
         let (next, list) = made
         if savePickerOpen, let place = selected {
             changeLists(SavedListRules.togglePlace(next, list.id, place))
         } else {
             changeLists(next)
         }
+    }
+
+    func editSavedList(id: String, name: String, description: String, icon: String, color: String) {
+        changeLists(SavedListRules.editList(savedLists, id, name: name, description: description, icon: icon, color: color))
     }
 
     func openSavedList(_ id: String?) { openListId = id }

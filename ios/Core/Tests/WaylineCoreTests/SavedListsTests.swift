@@ -89,4 +89,70 @@ final class SavedListsTests: XCTestCase {
         ]
         XCTAssertEqual(recentPlaces(recents).map(\.id), ["b"])
     }
+
+    func testCreatesAndEditsListsWithIconColorAndDescription() {
+        let start = SavedListRules.read(nil, now: 1000)
+        let (createdState, list) = SavedListRules.createList(
+            start, name: "Weekend", icon: "☕", color: "#0e7490", description: "Best spots", now: 2000
+        )!
+        XCTAssertEqual(list.name, "Weekend")
+        XCTAssertEqual(list.icon, "☕")
+        XCTAssertEqual(list.color, "#0e7490")
+        XCTAssertEqual(list.description, "Best spots")
+
+        let edited = SavedListRules.editList(
+            createdState, list.id, name: "Morning spots", description: "Quiet cafes", icon: "coffee", color: "#7c3aed"
+        )
+        let updated = SavedListRules.listById(edited, list.id)!
+        XCTAssertEqual(updated.name, "Morning spots")
+        XCTAssertEqual(updated.description, "Quiet cafes")
+        XCTAssertEqual(updated.icon, "coffee")
+        XCTAssertEqual(updated.color, "#7c3aed")
+
+        let starterEdited = SavedListRules.editList(
+            edited, "favourites", name: "Top picks", description: "Always good", icon: "star", color: "#c2185b"
+        )
+        let fav = SavedListRules.listById(starterEdited, "favourites")!
+        XCTAssertEqual(fav.starter, "favourites")
+        XCTAssertEqual(fav.name, "Top picks")
+        XCTAssertEqual(fav.icon, "star")
+    }
+
+    func testFindsNearbyAndRecentlySavedPlacesAndFiltersRecents() {
+        let origin = LonLat(0.0, 0.0)
+        let near = Place(id: "osm:node:1", name: "Near Cafe", point: LonLat(0.01, 0.0), kind: "cafe", area: "Downtown")
+        let far = Place(id: "osm:node:2", name: "Far Peak", point: LonLat(1.0, 0.0), kind: "park", area: "Mountains")
+        let dayMs: Int64 = 86_400_000
+        let now: Int64 = 200 * dayMs
+
+        var state = SavedListRules.read(nil, now: 1000)
+        state = SavedListRules.togglePlace(state, "favourites", near, now: now - 2 * dayMs)
+        state = SavedListRules.togglePlace(state, "want-to-go", near, now: now - 1 * dayMs)
+        state = SavedListRules.togglePlace(state, "trips", far, now: now - 190 * dayMs)
+
+        let nearby = SavedListRules.savedPlacesNearby(state, from: origin)
+        XCTAssertEqual(nearby.map(\.place.name), ["Near Cafe"])
+
+        let recentSaved = SavedListRules.recentlySaved(state, nowMs: now)
+        XCTAssertEqual(recentSaved.map(\.place.name), ["Near Cafe"])
+        XCTAssertEqual(recentSaved.first?.listName, "Want to go")
+
+        var withNote = state
+        withNote.lists = withNote.lists.map { list in
+            guard list.id == "favourites" else { return list }
+            var copy = list
+            copy.entries = copy.entries.map { var e = $0; e.note = "Great cortado"; return e }
+            return copy
+        }
+        let recents = [
+            RecentSearch(id: "r1", query: "Near Cafe", subtitle: "Cafe · Downtown", placeId: "osm:node:1", lat: 0.0, lon: 0.01, kind: "Cafe"),
+            RecentSearch(id: "r2", query: "Central Park", subtitle: "Park · Midtown", placeId: "osm:node:9", lat: 0.0, lon: 0.02, kind: "Park"),
+        ]
+        XCTAssertEqual(SavedListRules.recentPlaceCategories(recents), ["Cafe", "Park"])
+        XCTAssertEqual(SavedListRules.recentPlaceAreas(recents), ["Downtown", "Midtown"])
+        XCTAssertEqual(SavedListRules.filterRecentPlaces(recents, saved: withNote, filter: RecentPlacesFilter(savedOnly: true)).map(\.id), ["r1"])
+        XCTAssertEqual(SavedListRules.filterRecentPlaces(recents, saved: withNote, filter: RecentPlacesFilter(query: "cortado")).map(\.id), ["r1"])
+        XCTAssertEqual(SavedListRules.filterRecentPlaces(recents, saved: withNote, filter: RecentPlacesFilter(category: "Park")).map(\.id), ["r2"])
+        XCTAssertEqual(SavedListRules.filterRecentPlaces(recents, saved: withNote, filter: RecentPlacesFilter(area: "Midtown")).map(\.id), ["r2"])
+    }
 }

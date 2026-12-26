@@ -83,20 +83,90 @@ public struct SavedPin: Equatable, Sendable {
     public var listName: String
 }
 
+/// A saved place within range of the user's location or map view.
+public struct NearbySavedPlace: Equatable, Sendable, Identifiable {
+    public var place: Place
+    public var listName: String
+    public var listIcon: String
+    public var listColor: String
+    public var distanceMetres: Double
+
+    public var id: String { SavedListRules.placeKey(place) }
+
+    public init(place: Place, listName: String, listIcon: String, listColor: String, distanceMetres: Double) {
+        self.place = place
+        self.listName = listName
+        self.listIcon = listIcon
+        self.listColor = listColor
+        self.distanceMetres = distanceMetres
+    }
+}
+
+/// A saved place sorted by when it was most recently added to any list.
+public struct RecentlySavedPlace: Equatable, Sendable, Identifiable {
+    public var place: Place
+    public var listName: String
+    public var listIcon: String
+    public var listColor: String
+    public var savedAt: Int64
+    public var note: String?
+
+    public var id: String { SavedListRules.placeKey(place) }
+
+    public init(place: Place, listName: String, listIcon: String, listColor: String, savedAt: Int64, note: String? = nil) {
+        self.place = place
+        self.listName = listName
+        self.listIcon = listIcon
+        self.listColor = listColor
+        self.savedAt = savedAt
+        self.note = note
+    }
+}
+
+/// Search and chip filters for the You tab's Recent places list.
+public struct RecentPlacesFilter: Equatable, Sendable {
+    public var query: String
+    public var savedOnly: Bool
+    public var category: String?
+    public var area: String?
+
+    public var isActive: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || savedOnly
+            || !(category?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            || !(area?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    public init(query: String = "", savedOnly: Bool = false, category: String? = nil, area: String? = nil) {
+        self.query = query
+        self.savedOnly = savedOnly
+        self.category = category
+        self.area = area
+    }
+}
+
 public enum SavedListRules {
     /// Saved places show as pins from this zoom, where other place pins start, as on the web.
     public static let pinMinZoom = 10.5
     public static let maxName = 60
     public static let maxDescription = 300
+    public static let nearbyRadiusMetres = 25_000.0
+    public static let recentlySavedDays = 180
 
-    /// The drawn icons a list can have; any single emoji works too.
-    public static let iconNames: Set<String> = [
+    /// Drawn icons in stable order for the list icon picker.
+    public static let iconOrder: [String] = [
         "heart", "flag", "luggage", "bookmark", "star", "utensils", "coffee", "house", "briefcase", "camera", "music",
         "tree-pine", "mountain", "shopping-bag", "dumbbell", "plane", "gift", "book-open", "graduation-cap", "sparkles",
     ]
 
+    /// The drawn icons a list can have; any single emoji works too.
+    public static let iconNames: Set<String> = Set(iconOrder)
+
     /// Colours for lists people make, taken in turn. Each is dark enough for a white icon on it.
     public static let listColors = ["#b45309", "#0e7490", "#7c3aed", "#be123c", "#15803d", "#4338ca", "#a21caf", "#475569"]
+
+    /// All colours offered in the list editor picker (starter colours + custom palette).
+    public static let pickerColors = ["#c2185b", "#00796b", "#6a1b9a", "#2f5fb3"] + listColors
 
     private struct Starter {
         let id: String
@@ -304,19 +374,52 @@ public enum SavedListRules {
         }
     }
 
-    /// Makes a new list with the next colour. Returns nil when the name is blank.
-    public static func createList(_ state: SavedLists, name: String, icon: String = "bookmark", now: Int64 = nowMs()) -> (SavedLists, SavedList)? {
+    /// Makes a new list with the chosen icon/colour/description (or the next colour). Returns nil when the name is blank.
+    public static func createList(
+        _ state: SavedLists,
+        name: String,
+        icon: String = "bookmark",
+        color: String? = nil,
+        description: String = "",
+        now: Int64 = nowMs()
+    ) -> (SavedLists, SavedList)? {
         let clean = cleanText(name, limit: maxName)
         guard !clean.isEmpty else { return nil }
         let custom = state.lists.filter { $0.starter == nil }.count
+        let chosenColor = color.flatMap { isColor($0) ? $0 : nil } ?? listColors[custom % listColors.count]
         let list = SavedList(
-            id: newId(now: now, salt: state.lists.count), name: clean, description: "",
-            icon: validIcon(icon) ? icon : "bookmark", color: listColors[custom % listColors.count], shown: true,
-            starter: nil, entries: []
+            id: newId(now: now, salt: state.lists.count),
+            name: clean,
+            description: cleanText(description, limit: maxDescription),
+            icon: validIcon(icon) ? icon : "bookmark",
+            color: chosenColor,
+            shown: true,
+            starter: nil,
+            entries: []
         )
         var next = state
         next.lists.append(list)
         return (next, list)
+    }
+
+    /// Updates a list's name, description, icon, and colour. Works on both starter and custom lists.
+    public static func editList(
+        _ state: SavedLists,
+        _ id: String,
+        name: String,
+        description: String,
+        icon: String,
+        color: String
+    ) -> SavedLists {
+        update(state, id) { list in
+            var next = list
+            let cleanName = cleanText(name, limit: maxName)
+            if !cleanName.isEmpty { next.name = cleanName }
+            next.description = cleanText(description, limit: maxDescription)
+            if validIcon(icon) { next.icon = icon }
+            if isColor(color) { next.color = color }
+            return next
+        }
     }
 
     public static func renameList(_ state: SavedLists, _ id: String, name: String) -> SavedLists {
@@ -338,6 +441,122 @@ public enum SavedListRules {
 
     /// A list's places, newest first, as they were saved.
     public static func places(_ list: SavedList) -> [Place] { list.entries.compactMap { SavedListRules.place($0) } }
+
+    /// Saved places within `radiusMetres` of `from`, deduplicated across lists, nearest first.
+    public static func savedPlacesNearby(
+        _ state: SavedLists,
+        from: LonLat,
+        radiusMetres: Double = nearbyRadiusMetres,
+        limit: Int = 12
+    ) -> [NearbySavedPlace] {
+        var seen = Set<String>()
+        var results: [NearbySavedPlace] = []
+        for list in state.lists {
+            for entry in list.entries {
+                guard let place = SavedListRules.place(entry), seen.insert(placeKey(place)).inserted else { continue }
+                let dist = NavigationCore.distance(from, place.point)
+                if dist <= radiusMetres {
+                    results.append(NearbySavedPlace(
+                        place: place, listName: list.name, listIcon: list.icon, listColor: list.color, distanceMetres: dist
+                    ))
+                }
+            }
+        }
+        return Array(results.sorted { $0.distanceMetres < $1.distanceMetres }.prefix(limit))
+    }
+
+    /// Most recently saved places across all lists within `maxAgeDays`, deduplicated keeping newest savedAt.
+    public static func recentlySaved(
+        _ state: SavedLists,
+        nowMs: Int64 = nowMs(),
+        maxAgeDays: Int = recentlySavedDays,
+        limit: Int = 12
+    ) -> [RecentlySavedPlace] {
+        let cutoff = maxAgeDays > 0 ? nowMs - Int64(maxAgeDays) * 86_400_000 : Int64.min
+        var best: [String: RecentlySavedPlace] = [:]
+        for list in state.lists {
+            for entry in list.entries {
+                if entry.savedAt < cutoff { continue }
+                guard let place = SavedListRules.place(entry) else { continue }
+                let key = placeKey(place)
+                if let existing = best[key], entry.savedAt <= existing.savedAt { continue }
+                best[key] = RecentlySavedPlace(
+                    place: place, listName: list.name, listIcon: list.icon, listColor: list.color,
+                    savedAt: entry.savedAt, note: entry.note
+                )
+            }
+        }
+        return Array(best.values.sorted { $0.savedAt > $1.savedAt }.prefix(limit))
+    }
+
+    /// Filters recent places by query (name, subtitle, kind, or saved note), Saved-only, category, and area.
+    public static func filterRecentPlaces(
+        _ recents: [RecentSearch],
+        saved: SavedLists,
+        filter: RecentPlacesFilter
+    ) -> [RecentSearch] {
+        let base = recentPlaces(recents)
+        if !filter.isActive { return base }
+        var savedKeys = Set<String>()
+        var notesByKey: [String: [String]] = [:]
+        for list in saved.lists {
+            for entry in list.entries {
+                let key = entryKey(entry)
+                savedKeys.insert(key)
+                if let note = entry.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                    notesByKey[key, default: []].append(note.lowercased())
+                }
+            }
+        }
+        let query = filter.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let category = filter.category?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let area = filter.area?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return base.filter { item in
+            let key = item.placeId.map { placeKey(id: $0, osm: nil) }
+            if filter.savedOnly, (key.map { savedKeys.contains($0) } != true) { return false }
+            if let category, !category.isEmpty, item.kind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != category {
+                return false
+            }
+            if let area, !area.isEmpty, item.subtitle?.lowercased().contains(area) != true {
+                return false
+            }
+            if !query.isEmpty {
+                let matchesText = item.query.lowercased().contains(query)
+                    || (item.subtitle?.lowercased().contains(query) == true)
+                    || (item.kind?.lowercased().contains(query) == true)
+                let matchesNote = key.flatMap { notesByKey[$0]?.contains { $0.contains(query) } } == true
+                if !matchesText && !matchesNote { return false }
+            }
+            return true
+        }
+    }
+
+    /// Distinct categories from recent places for filter chips.
+    public static func recentPlaceCategories(_ recents: [RecentSearch], limit: Int = 8) -> [String] {
+        var seen: [String: String] = [:]
+        for item in recentPlaces(recents) {
+            guard let kind = item.kind?.trimmingCharacters(in: .whitespacesAndNewlines), !kind.isEmpty else { continue }
+            let lower = kind.lowercased()
+            if lower == "coordinates" || lower == "place" { continue }
+            if seen[lower] == nil { seen[lower] = kind }
+        }
+        return Array(seen.values.sorted { $0.lowercased() < $1.lowercased() }.prefix(limit))
+    }
+
+    /// Distinct area tokens from recent place subtitles for filter chips.
+    public static func recentPlaceAreas(_ recents: [RecentSearch], limit: Int = 6) -> [String] {
+        var seen: [String: String] = [:]
+        for item in recentPlaces(recents) {
+            guard let subtitle = item.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines), !subtitle.isEmpty else { continue }
+            let parts = subtitle.split { $0 == "·" || $0 == "," }
+            guard let raw = parts.last else { continue }
+            let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if token.isEmpty { continue }
+            let lower = token.lowercased()
+            if seen[lower] == nil { seen[lower] = token }
+        }
+        return Array(seen.values.sorted { $0.lowercased() < $1.lowercased() }.prefix(limit))
+    }
 
     /// Places on lists shown on the map, each with the icon and colour of the first shown list it is on.
     public static func shownPins(_ state: SavedLists) -> [SavedPin] {
