@@ -32,6 +32,7 @@ import { createTripClock } from './trip-clock';
 import type { TimeZones } from './trip-clock';
 import { setupPlaceSheet } from './place-sheet';
 import { addDetailRow, createPlaceRows, phoneNumbers } from './place-rows';
+import { createPlaceTabs } from './place-tabs';
 import { createPlaceCover } from './place-cover';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { formatCuisineLabel } from './cuisine-filter';
@@ -1005,89 +1006,14 @@ const coverPhotoWaitMs = 1200;
 
 const { renderPlaceCover, renderPlaceDescription } = createPlaceCover({ openPhotos: (place, photos, from) => gallery.open(place, photos, from) });
 
-const detailTabLabels = { overview: 'Overview', reviews: 'Reviews', about: 'About' } as const;
-type DetailTab = keyof typeof detailTabLabels;
-const detailTabNames = Object.keys(detailTabLabels) as DetailTab[];
-
-function placeDetailTabs(detail: HTMLElement, panels: Record<DetailTab, HTMLElement>, departuresPanel?: HTMLElement, origin?: Place) {
-  const { id } = detail;
-  let boardTrigger: HTMLButtonElement | undefined;
-  const back = action('', 'arrow-left', () => {
-    if (origin && current !== 'departures') {
-      selectPlace(origin);
-      return;
-    }
-    select('overview');
-    if (boardTrigger) {
-      boardTrigger.focus();
-      boardTrigger = undefined;
-    } else focusTab();
-  }, 'icon-button detail-back');
-  const tabList = element('div', 'detail-tabs');
-  tabList.setAttribute('role', 'tablist');
-  tabList.setAttribute('aria-label', 'Place details');
-  const tabs = detailTabNames.map((name) => {
-    const button = element('button');
-    button.append(element('span', '', detailTabLabels[name]));
-    const panel = panels[name];
-    button.id = id + '-tab-' + name;
-    button.type = 'button';
-    button.setAttribute('role', 'tab');
-    panel.id = id + '-panel-' + name;
-    panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-labelledby', button.id);
-    panel.tabIndex = 0;
-    button.setAttribute('aria-controls', panel.id);
-    button.addEventListener('click', () => select(name));
-    tabList.append(button);
-    return button;
-  });
-  let current: DetailTab | 'departures' = 'overview';
-  function select(name: DetailTab | 'departures') {
-    const changed = name !== current;
-    current = name;
-    detail.dataset.tab = name;
-    back.hidden = name === 'overview' && !origin;
-    back.dataset.tooltip = origin && name !== 'departures' ? 'Back to ' + origin.name : 'Back to overview';
-    back.setAttribute('aria-label', back.dataset.tooltip);
+const placeDetailTabs = createPlaceTabs({
+  open: (place) => selectPlace(place),
+  select(detail, back) {
     if (visiblePlaceDetail() === detail) syncSearchDetailBack(back);
-    tabList.hidden = name === 'departures';
-    if (departuresPanel) departuresPanel.hidden = name !== 'departures';
-    detailTabNames.forEach((tab, index) => {
-      const active = tab === name;
-      tabs[index].setAttribute('aria-selected', String(active));
-      tabs[index].tabIndex = active ? 0 : -1;
-      panels[tab].hidden = !active;
-    });
-    if (changed) {
-      panelContent.scrollTop = 0;
-      detail.scrollTop = 0;
-    }
-  }
-  function focusTab() {
-    if (current === 'departures') (hasSeparatePlacePane() ? back : searchDetailBack).focus();
-    else tabs[detailTabNames.indexOf(current)].focus();
-  }
-  tabList.addEventListener('keydown', (event) => {
-    if (current === 'departures') return;
-    const key = event.key;
-    const index = detailTabNames.indexOf(current);
-    const last = detailTabNames.length - 1;
-    const next = key === 'Home' ? 0 : key === 'End' ? last
-      : key === 'ArrowLeft' ? (index + last) % detailTabNames.length
-        : key === 'ArrowRight' ? (index + 1) % detailTabNames.length : undefined;
-    if (next === undefined) return;
-    event.preventDefault();
-    select(detailTabNames[next]);
-    focusTab();
-  });
-  select(current);
-  return { tabList, back, select, focusTab, openBoard: (trigger: HTMLButtonElement) => {
-    boardTrigger = trigger;
-    select('departures');
-    focusTab();
-  } };
-}
+  },
+  toTop: () => { panelContent.scrollTop = 0; },
+  boardBack: (back) => hasSeparatePlacePane() ? back : searchDetailBack,
+});
 
 function savePlaceButton(place: Place, notice: HTMLElement, compact = false) {
   return savedLists.saveButton(place, notice, compact);
