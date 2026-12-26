@@ -493,7 +493,7 @@ struct WaylineMap: UIViewRepresentable {
                 return
             }
             framedRoute = nil
-            // Frame the selected place, unless it is already in view.
+            // Frame the selected place in the visible map area above the sheet, unless it is already cleanly in view.
             guard let place = map.selected else {
                 framedPlaceId = nil
                 return
@@ -501,8 +501,21 @@ struct WaylineMap: UIViewRepresentable {
             guard framedPlaceId != place.id else { return }
             framedPlaceId = place.id
             let coordinate = CLLocationCoordinate2D(latitude: place.point.lat, longitude: place.point.lon)
-            if MLNCoordinateInCoordinateBounds(coordinate, view.visibleCoordinateBounds) && view.zoomLevel >= 13 { return }
-            view.setCenter(coordinate, zoomLevel: max(view.zoomLevel, 15), animated: true)
+            let effectiveBottom = max(
+                map.insets.bottom,
+                view.bounds.height * CGFloat(SheetDetent.half.fraction) + map.insets.side
+            )
+            if view.bounds.width > 0 && view.bounds.height > 0 && view.zoomLevel >= 13 {
+                let screenPt = view.convert(coordinate, toPointTo: view)
+                let safeBottom = view.bounds.height - effectiveBottom
+                if screenPt.x >= map.insets.side && screenPt.x <= view.bounds.width - map.insets.side &&
+                    screenPt.y >= map.insets.top && screenPt.y <= safeBottom {
+                    return
+                }
+            }
+            let frameBounds = PlaceFrame.pinFrameBounds(point: place.point)
+            let padding = UIEdgeInsets(top: map.insets.top, left: map.insets.side, bottom: effectiveBottom, right: map.insets.side)
+            view.setVisibleCoordinateBounds(coordinateBounds(frameBounds), edgePadding: padding, animated: true, completionHandler: nil)
         }
     }
 }

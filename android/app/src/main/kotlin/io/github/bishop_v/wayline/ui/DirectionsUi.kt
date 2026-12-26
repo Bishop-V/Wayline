@@ -189,11 +189,14 @@ private fun EndpointField(icon: ImageVector, text: String, placeholder: String, 
     }
 }
 
-/** The bottom sheet while planning a trip: the routes found, or why there are none. */
+/** The bottom sheet while planning a trip: draggable between small, half and full height. */
 @Composable
 fun RouteList(
     directions: Directions,
     region: Region,
+    detent: io.github.bishop_v.wayline.core.SheetDetent = io.github.bishop_v.wayline.core.SheetDetent.HALF,
+    availableHeight: androidx.compose.ui.unit.Dp = 560.dp,
+    onDetentChange: (io.github.bishop_v.wayline.core.SheetDetent) -> Unit = {},
     onSelect: (Int) -> Unit,
     onPreviewStep: (LonLat?) -> Unit,
     onStartGuidance: () -> Unit,
@@ -201,25 +204,44 @@ fun RouteList(
     onUseMyLocation: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth()) {
-        SheetHandle()
-        if (directions.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp))
-        val error = directions.error
-        if (error != null) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row {
-                    if (onUseMyLocation != null) TextButton(onClick = onUseMyLocation) { Text("Use my location") }
-                    TextButton(onClick = onRetry) { Text("Try again") }
+    DraggableSheetContainer(
+        detent = detent,
+        availableHeight = availableHeight,
+        minHeight = 156.dp,
+        onDetentChange = onDetentChange,
+        modifier = modifier,
+        header = {
+            Column(Modifier.fillMaxWidth()) {
+                if (directions.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp))
+                val error = directions.error
+                if (error != null) {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row {
+                            if (onUseMyLocation != null) TextButton(onClick = onUseMyLocation) { Text("Use my location") }
+                            TextButton(onClick = onRetry) { Text("Try again") }
+                        }
+                    }
+                } else if (detent == io.github.bishop_v.wayline.core.SheetDetent.SMALL) {
+                    directions.journeys.getOrNull(directions.selected)?.let { selected ->
+                        JourneyRow(selected, directions.mode, region, selected = true) {
+                            onDetentChange(io.github.bishop_v.wayline.core.SheetDetent.HALF)
+                        }
+                    }
                 }
             }
-        }
-        LazyColumn(Modifier.heightIn(max = 360.dp)) {
-            itemsIndexed(directions.journeys) { index, journey ->
-                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                JourneyRow(journey, directions.mode, region, selected = index == directions.selected) { onSelect(index) }
-                if (index == directions.selected) JourneyDetails(journey, region, onPreviewStep)
+        },
+    ) {
+        if (detent != io.github.bishop_v.wayline.core.SheetDetent.SMALL) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                itemsIndexed(directions.journeys) { index, journey ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    JourneyRow(journey, directions.mode, region, selected = index == directions.selected) { onSelect(index) }
+                    if (index == directions.selected) JourneyDetails(journey, region, onPreviewStep)
+                }
             }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
         // Transitous asks apps to link to its data sources wherever its trips appear.
         if (directions.journeys.any { it.fromTransitous }) {
@@ -229,7 +251,7 @@ fun RouteList(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.clickable { uriHandler.openUri("https://transitous.org/sources/") }
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
         if (directions.mode != TravelMode.TRANSIT && directions.journeys.isNotEmpty() && !directions.loading) {
@@ -237,7 +259,7 @@ fun RouteList(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.End,
             ) {
-                Button(onClick = onStartGuidance) {
+                Button(onClick = onStartGuidance, shape = CircleShape) {
                     Icon(Icons.Filled.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Start")
