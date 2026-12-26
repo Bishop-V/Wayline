@@ -36,6 +36,15 @@ export function timeZoneAt(point: Point): string | undefined {
   try { return lookup(point[1], point[0]); } catch { return undefined; }
 }
 
+/** Resolves the time zone at a point, awaiting the worldwide table when outside the configured region. */
+export async function resolveTimeZoneAt(point: Point): Promise<string | undefined> {
+  const area = areas.find((candidate) => within(candidate.bounds, point));
+  if (area) return area.timeZone ?? region.timeZone;
+  if (!lookup) await loadTimeZones();
+  if (!lookup) return undefined;
+  try { return lookup(point[1], point[0]); } catch { return undefined; }
+}
+
 /** The device's own time zone, for trips and times outside the configured region. */
 export const deviceTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 

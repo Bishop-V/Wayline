@@ -108,3 +108,41 @@ test('a row with a plain label has its icon first', () => {
   assert.equal(row.textContent, 'Also known as The Light');
   assert.ok(row.firstElementChild?.classList.contains('lucide'));
 });
+
+test('outside the region, opening hours redraw once the time zone table loads', async () => {
+  const fresh = await createServer({
+    root: new URL('..', import.meta.url).pathname,
+    configFile: false,
+    appType: 'custom',
+    logLevel: 'error',
+    server: { middlewareMode: true },
+  });
+  try {
+    const freshRows = await fresh.ssrLoadModule('/src/place-rows.ts') as typeof rows;
+    const freshTime = await fresh.ssrLoadModule('/src/region-time.ts') as typeof import('../src/region-time.ts');
+    const made = freshRows.createPlaceRows({
+      copy: () => {},
+      use24h: () => true,
+      suggestHours: () => undefined,
+      serverOpenState: async () => undefined,
+    });
+    const list = win.document.createElement('ul') as unknown as HTMLElement;
+    win.document.body.replaceChildren(list as unknown as Node);
+    const taipei = place({ point: [121.56, 25.03] });
+    const now = new Date('2026-07-15T04:00:00Z');
+    const label = made.openingHoursLabel('Mo-Su 10:00-18:00', taipei.point, now);
+    made.addHoursRow(list, 'Mo-Su 10:00-18:00', taipei);
+    const hours = list.querySelector('details.detail-hours')!;
+    assert.equal(hours.dataset.hoursZone, '-');
+    assert.equal(label?.dataset.hoursZone, '-');
+    await freshTime.loadTimeZones();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(hours.dataset.hoursZone, 'Asia/Taipei');
+    assert.equal(hours.querySelectorAll('.detail-schedule > div').length, 7);
+    assert.equal(label?.dataset.hoursZone, 'Asia/Taipei');
+    assert.equal(label?.hidden, false);
+    assert.match(label?.textContent ?? '', /^Open/);
+  } finally {
+    await fresh.close();
+  }
+});
