@@ -283,11 +283,13 @@ test('zoomed out, a highway keeps one look where its class changes, and primary 
     assert.ok(motorwayEdge(zoom, '') >= 0.75, `motorway edge at ${zoom}`);
   }
   for (const zoom of [7, 8, 9]) {
-    // Primary roads are visible from where the basemap first carries them, and zoomed out they draw exactly like trunk
-    // roads, since one intercity route is often tagged trunk on some stretches and primary on others.
-    assert.ok(majorWidth(zoom, 'primary') >= 0.5 && majorEdge(zoom, 'primary') >= 0.5, `primary at ${zoom}`);
-    assert.ok(Math.abs(majorWidth(zoom, 'primary') - majorWidth(zoom, 'trunk')) < 0.01, `primary like trunk at ${zoom}`);
-    assert.ok(Math.abs(majorEdge(zoom, 'primary') - majorEdge(zoom, 'trunk')) < 0.01, `primary edge like trunk at ${zoom}`);
+    // Primary roads are visible from where the basemap first carries them, and thinner than highways, edges included,
+    // so a city's many big streets don't fill it.
+    const total = (kind: string) => majorWidth(zoom, kind) + 2 * majorEdge(zoom, kind);
+    assert.ok(total('primary') >= 1.2 && total('primary') <= total('trunk') * 0.7, `primary at ${zoom}`);
+    assert.ok(total('trunk') <= 3.3, `highway at ${zoom}`);
+    // One with no route number has no edge.
+    assert.ok(majorWidth(zoom, 'primary_street') >= 0.6 && majorEdge(zoom, 'primary_street') === 0, `street at ${zoom}`);
     // Secondary roads stay quiet until the basemap's own zoom 9 edge.
     assert.ok(majorWidth(zoom, 'secondary') < majorWidth(zoom, 'primary'), `secondary below primary at ${zoom}`);
   }

@@ -34,8 +34,16 @@ const SOURCE_RECORD_FILE: &str = "main-roads-source.json";
 /// Folder where a remote main-roads source is downloaded.
 const INPUT_FOLDER: &str = "main-roads-input";
 
-/// OpenStreetMap highway values, in drawing order, with the zoom each appears from.
-pub const MAIN_ROAD_CLASSES: [(&str, u8); 3] = [("motorway", 3), ("trunk", 3), ("primary", 7)];
+/// The road classes, bigger ones first, with the zoom each appears from. They are OpenStreetMap
+/// highway values, but for `primary_street`, a primary road that carries no route number.
+pub const MAIN_ROAD_CLASSES: [(&str, u8); 4] = [
+    ("motorway", 3),
+    ("trunk", 3),
+    ("primary", 7),
+    ("primary_street", 7),
+];
+const PRIMARY: usize = 2;
+const PRIMARY_STREET: usize = 3;
 /// The archive's zooms.
 pub const MIN_ZOOM: u8 = 3;
 /// The archive's highest zoom; the map scales it up from there.
@@ -100,7 +108,7 @@ impl Stage for MainRoads {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn prepare(&self, context: &Context) -> anyhow::Result<()> {
@@ -203,7 +211,7 @@ pub type PackedLine = Vec<f32>;
 /// The ways of each class, in `MAIN_ROAD_CLASSES` order, as the Node script's Osmium export
 /// gave them: closed ways included, `area=yes` left out, repeated points dropped, and ways with
 /// a node missing from the extract skipped.
-fn read_ways(extract: &std::path::Path) -> anyhow::Result<[Vec<PackedLine>; 3]> {
+fn read_ways(extract: &std::path::Path) -> anyhow::Result<[Vec<PackedLine>; 4]> {
     let class_of = |highway: &str| {
         MAIN_ROAD_CLASSES
             .iter()
@@ -216,12 +224,17 @@ fn read_ways(extract: &std::path::Path) -> anyhow::Result<[Vec<PackedLine>; 3]> 
             if let Element::Way(way) = element {
                 let mut class = None;
                 let mut area = false;
+                let mut numbered = false;
                 for (key, value) in way.tags() {
                     match key {
                         "highway" => class = class_of(value),
                         "area" => area = value == "yes",
+                        "ref" => numbered = !value.trim().is_empty(),
                         _ => {}
                     }
+                }
+                if class == Some(PRIMARY) && !numbered {
+                    class = Some(PRIMARY_STREET);
                 }
                 if let Some(class) = class
                     && !area
@@ -250,7 +263,7 @@ fn read_ways(extract: &std::path::Path) -> anyhow::Result<[Vec<PackedLine>; 3]> 
         })
         .context("reading the extract's road nodes")?;
 
-    let mut classes: [Vec<PackedLine>; 3] = Default::default();
+    let mut classes: [Vec<PackedLine>; 4] = Default::default();
     let mut incomplete = 0_usize;
     'ways: for (class, refs) in ways {
         let mut line: Vec<(f64, f64)> = Vec::with_capacity(refs.len());
@@ -452,6 +465,9 @@ pub fn tiles_at_zoom(lines: &[Vec<Vec<f64>>], zoom: u8) -> HashMap<(u32, u32), T
 
 /// One tile's `roads` layer: a multi-line feature per class.
 pub fn encode_roads(classes: &[(usize, TileLines)]) -> Vec<u8> {
+    let mut classes: Vec<&(usize, TileLines)> = classes.iter().collect();
+    // The map draws them in this order, so the bigger roads lie on top.
+    classes.sort_by_key(|(class, _)| std::cmp::Reverse(*class));
     let features: Vec<LineFeature> = classes
         .iter()
         .map(|(class, lines)| {

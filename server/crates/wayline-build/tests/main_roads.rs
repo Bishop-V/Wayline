@@ -97,6 +97,8 @@ fn the_stage_keeps_main_roads_from_the_extract() {
                 &[("highway", "primary"), ("area", "yes")],
             ),
             way(15, &[6, 99], &[("highway", "primary")]),
+            way(16, &[4, 5], &[("highway", "primary"), ("ref", "A104")]),
+            way(17, &[4, 5], &[("highway", "primary")]),
         ],
     );
     let context = Context {
@@ -118,6 +120,14 @@ fn the_stage_keeps_main_roads_from_the_extract() {
         vec![context.work_file(MAIN_ROADS_FILE)]
     );
     assert!(tile_id(8, 0, 0) > tile_id(7, 127, 127));
+    let street = vec![
+        (0, vec![vec![[0, 0], [9, 9]]]),
+        (3, vec![vec![[0, 0], [9, 9]]]),
+    ];
+    let text = String::from_utf8_lossy(&encode_roads(&street)).into_owned();
+    // The street comes first, so the motorway draws over it.
+    let place = |name: &str| text.find(name).expect("the class");
+    assert!(place("primary_street") < place("motorway"));
     let _ = fs::remove_dir_all(&folder);
 }
 
