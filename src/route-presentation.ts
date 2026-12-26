@@ -1,4 +1,5 @@
 import { formatDistanceValue } from './distance-units';
+import { decodePolyline } from './navigation-core';
 import { hasRouteElevation, routeDistance, walkingDuration } from './motis';
 import type { Journey, Mode, Step } from './motis';
 import type { RenderTime, TimeZones } from './trip-clock';
@@ -104,6 +105,23 @@ function mergeRouteSteps(steps: Step[]) {
   return merged;
 }
 
+/** Says which exit to leave the last station by, once the map details around it have loaded. */
+async function addStationExit(item: HTMLElement, { legs }: Journey) {
+  const [{ exitWords, walksFromStation }, { mapDetailsAround }] = await Promise.all([
+    import('./station-exit'), import('./map-details'),
+  ]);
+  if (!walksFromStation(legs)) return;
+  const { points, precision } = legs.at(-1)!.legGeometry;
+  const walk = decodePolyline(points, precision);
+  if (!walk.length) return;
+  const [lon, lat] = walk[0];
+  const { features } = await mapDetailsAround([lon - 0.006, lat - 0.004, lon + 0.006, lat + 0.004]);
+  const words = exitWords(walk, features.flatMap(({ geometry, properties }) =>
+    geometry.type === 'Point' && properties.detail === 'station_exit'
+      ? [{ ...properties, point: geometry.coordinates as [number, number] }] : []));
+  if (words) item.append(element('p', 'route-station-exit', words));
+}
+
 type JourneyDetailOptions = {
   currentMode: Mode;
   scheduled: boolean;
@@ -193,6 +211,7 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
       item.append(service);
     }
     list.append(item);
+    if (currentMode === 'TRANSIT' && index === journey.legs.length - 1) void addStationExit(item, journey);
     const stop = journey.stops?.find((stop) => stop.afterLeg === index + 1);
     const next = journey.legs[index + 1];
     if (stop) addPoint(stop.name, leg.endTime);

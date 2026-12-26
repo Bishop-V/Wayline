@@ -58,3 +58,14 @@ test('without a region, the overlay keeps details from any city, sorted into gri
   assert.equal(detailCell(london), '-1_206');
   assert.equal(detailCell(seattle), '-490_190');
 });
+
+test('station entrances are kept when they have a number or a name', () => {
+  const entrance = (tags) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [10, 50] }, properties: tags });
+  const { features } = mapDetailFeatures([
+    entrance({ railway: 'subway_entrance', ref: 'B4', name: 'North' }),
+    entrance({ railway: 'train_station_entrance', name: 'East Gate' }),
+    entrance({ railway: 'subway_entrance' }),
+  ]);
+  assert.deepEqual(features.map(({ properties }) => properties),
+    [{ detail: 'station_exit', ref: 'B4' }, { detail: 'station_exit', name: 'East Gate' }]);
+});

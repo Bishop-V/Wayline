@@ -69,6 +69,28 @@ fn the_stage_writes_cells_of_details() {
             &[("amenity", "toilets"), ("access", "private")],
         ),
     ];
+    objects.extend([
+        node(
+            6,
+            -114.0660,
+            51.0520,
+            &[
+                ("railway", "subway_entrance"),
+                ("ref", "B4"),
+                ("name", "North"),
+            ],
+        ),
+        node(
+            7,
+            -114.0661,
+            51.0521,
+            &[
+                ("railway", "train_station_entrance"),
+                ("name", "East \"Gate\""),
+            ],
+        ),
+        node(8, -114.0662, 51.0522, &[("railway", "subway_entrance")]),
+    ]);
     objects.extend(square(10, -114.0800, 51.0400, 0.001));
     objects.extend(square(20, -114.0810, 51.0410, 0.001));
     objects.extend(square(30, -114.0900, 51.0300, 0.004));
@@ -129,6 +151,18 @@ fn the_stage_writes_cells_of_details() {
             .map(|feature| feature["geometry"].clone())
             .collect::<Vec<_>>()
     };
+    let exits: Vec<_> = features
+        .iter()
+        .filter(|feature| feature["properties"]["detail"] == "station_exit")
+        .map(|feature| feature["properties"].clone())
+        .collect();
+    assert_eq!(
+        exits,
+        [
+            serde_json::json!({"detail": "station_exit", "ref": "B4"}),
+            serde_json::json!({"detail": "station_exit", "name": "East \"Gate\""}),
+        ]
+    );
     let parking = of("parking");
     assert_eq!(parking.len(), 2, "{parking:?}");
     assert_eq!(parking[0]["type"], "Polygon");
