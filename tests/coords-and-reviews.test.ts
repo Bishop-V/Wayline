@@ -157,6 +157,13 @@ test('placeReviews falls back to the site\'s prepared reviews when the server ha
   }
 });
 
+test('placeReviews says so when the server fails, and has none when the server knows of none', async () => {
+  const problem = (slug: string, status: number) => ({ type: '/api/wayline/v1/problems/' + slug, title: slug, status });
+  const other = { ...cafe, id: 'osm:node:43', osm: 'node/43' };
+  await assert.rejects(reviews.placeReviews(other, { fetch: answering(502, problem('upstream-unavailable', 502)) }));
+  assert.deepEqual(await reviews.placeReviews(other, { fetch: answering(404, problem('not-found', 404)) }), []);
+});
+
 test('a review this page just wrote, changed or took down shows straight away', () => {
   const place = { ...cafe, id: 'osm:node:77', osm: 'node/77' };
   const listed: Review[] = [
