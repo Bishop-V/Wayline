@@ -64,3 +64,25 @@ test('formats 24-hour times, including times beyond midnight', () => {
   assert.equal(placeHours.formatTime(1560, true), '02:00');
   assert.equal(placeHours.formatTime(570, true), '09:30');
 });
+
+test('a week with holiday hours shows as a table, with the holidays at the end', () => {
+  const monday = new Date('2026-12-28T18:00:00Z');
+  const week = placeHours.holidaySchedule('Mo-Fr 09:00-17:00; PH off', monday, true, 'America/Winnipeg')!;
+  assert.deepEqual(week.map(({ day, hours }) => [day, hours]), [
+    ['Monday', '09:00–17:00'], ['Tuesday', '09:00–17:00'], ['Wednesday', '09:00–17:00'], ['Thursday', '09:00–17:00'],
+    ['Friday', '09:00–17:00'], ['Saturday', 'Closed'], ['Sunday', 'Closed'], ['Public holidays', 'Closed'],
+  ]);
+  assert.equal(week[0].current, true);
+  const shared = placeHours.holidaySchedule('Mo-Sa 08:00-20:00; PH,Su 10:00-16:00', monday, true, 'America/Winnipeg')!;
+  assert.equal(shared.find(({ day }) => day === 'Sunday')?.hours, '10:00–16:00');
+  assert.equal(shared.at(-1)?.hours, '10:00–16:00');
+  assert.equal(placeHours.holidaySchedule('24/7; PH off', monday, true, 'America/Winnipeg')?.[0].hours, 'Open 24 hours');
+});
+
+test('hours that say more than a week and holidays stay as they are written', () => {
+  for (const value of ['Mo-Fr 09:00-17:00', 'PH off', 'Mo-Fr 09:00-17:00; PH off; easter off', 'Mo-Fr 09:00-17:00; PH -1 day off',
+    'Mo-Fr 09:00-17:00; SH Mo-Fr 10:00-12:00', 'Mo-Fr 09:00-17:00; Dec 25 off; PH off']) {
+    assert.equal(placeHours.holidaySchedule(value, new Date(), true, 'America/Winnipeg'), undefined, value);
+  }
+  assert.equal(placeHours.holidaySchedule('Mo-Fr 09:00-17:00; PH off', new Date(), true, null), undefined);
+});

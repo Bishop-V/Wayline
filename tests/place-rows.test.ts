@@ -102,6 +102,15 @@ test('hours too complex to read ask the server whether the place is open', async
   assert.ok(hours.textContent!.length > 0);
 });
 
+test('hours with a holiday rule show the week as a table, not as map data text', () => {
+  const { list, addHoursRow } = setup();
+  addHoursRow(list, 'Mo-Fr 09:00-17:00; PH off', place());
+  const rowsShown = [...list.querySelectorAll('.detail-schedule > div')];
+  assert.equal(rowsShown.length, 8);
+  assert.equal(rowsShown.at(-1)?.textContent, 'Public holidaysClosed');
+  assert.ok(!list.textContent!.includes('PH'));
+});
+
 test('a row with a plain label has its icon first', () => {
   const list = win.document.createElement('ul') as unknown as HTMLElement;
   const row = rows.addDetailRow(list, 'tag', 'Also known as The Light');
