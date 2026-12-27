@@ -1,0 +1,10 @@
+[
+  { "name": "vancouver-georgia-hornby", "map": "18.6/49.28372/-123.12010" },
+  { "name": "vancouver-georgia-hornby-wide", "map": "17.2/49.28372/-123.12010" },
+  { "name": "vancouver-hastings-broughton", "map": "17.8/49.28985/-123.12590" },
+  { "name": "vancouver-yaletown", "map": "18/49.27516/-123.11275" },
+  { "name": "new-westminster-carnarvon-10th", "map": "18.6/49.20060/-122.91550" },
+  { "name": "new-westminster-royal-merivale", "map": "18/49.20790/-122.90640" },
+  { "name": "calgary-downtown", "map": "18/51.04500/-114.05700" },
+  { "name": "calgary-downtown-dark", "map": "18/51.04500/-114.05700", "dark": true }
+]
