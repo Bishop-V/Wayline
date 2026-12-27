@@ -1,0 +1,82 @@
+/* Reviews on a place page, and a station's departure board. */
+
+.detail-reviews { padding: 0.85rem var(--detail-gutter); border-top: 1px solid var(--border); }
+.detail-reviews-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 0.75rem; }
+.detail-reviews h3 { margin: 0; font-size: 1rem; }
+.detail-reviews-heading a { font-size: 0.75rem; }
+.detail-review-list { padding: 0; margin: 0; list-style: none; }
+.detail-review-list li { display: grid; gap: 0.5rem; padding-top: 0.7rem; font-size: 0.875rem; overflow-wrap: anywhere; }
+.detail-review-list li + li { margin-top: 0.9rem; }
+.detail-review-head { display: flex; align-items: center; gap: 0.65rem; }
+.detail-review-byline { display: grid; flex: 1; gap: 0.15rem; min-width: 0; }
+.detail-review-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.5rem; color: var(--muted); font-size: 0.75rem; }
+.detail-review-picture { width: 2.25rem; height: 2.25rem; font-size: 1rem; }
+.detail-review-picture .lucide { width: 1.25rem; height: 1.25rem; color: inherit; }
+.credit-button { flex: none; color: var(--muted); }
+.credit-button .lucide { width: 1rem; height: 1rem; }
+.credit-line { margin: 0; color: var(--muted); font-size: 0.75rem; }
+.credit-line a { color: inherit; }
+.detail-review-opinion { margin: 0; line-height: 1.5; white-space: pre-wrap; }
+.detail-reviews-heading .text-button { font-size: 0.8125rem; font-weight: 600; }
+.detail-review-form { display: grid; gap: 0.6rem; margin-top: 0.7rem; font-size: 0.875rem; }
+.detail-review-form p { margin: 0; }
+.detail-review-form-stars { display: flex; gap: 0.15rem; margin: 0; padding: 0; border: 0; }
+.detail-review-form-stars legend { padding: 0; margin-bottom: 0.3rem; font-weight: 600; }
+.detail-review-form-stars label { position: relative; display: grid; padding: 0.1rem; border-radius: 6px; cursor: pointer; }
+.detail-review-form-stars input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.detail-review-form-stars label:has(input:focus-visible) { outline: 2px solid var(--detail-icon); }
+.detail-review-form-stars .lucide { width: 1.6rem; height: 1.6rem; color: var(--muted); }
+.detail-review-form-stars label:has(input:checked) .lucide, .detail-review-form-stars label:has(~ label input:checked) .lucide { color: light-dark(#a9680c, #ffd17a); fill: currentColor; }
+.detail-review-form-opinion { display: grid; gap: 0.3rem; font-weight: 600; }
+.detail-review-form-opinion textarea { width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--ink); font: inherit; font-weight: 400; resize: vertical; }
+.detail-review-form-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.detail-review-form-status:empty { display: none; }
+.detail-review-own { display: flex; gap: 1rem; font-size: 0.8125rem; }
+.station-stop-codes { margin-top: 0.35rem; color: var(--muted); font-size: 0.8125rem; }
+.station-summary { display: grid; gap: 0.75rem; border-top: 1px solid var(--border); padding: 0.95rem var(--detail-gutter); font-size: 0.875rem; }
+.station-lines { display: grid; gap: 0.65rem; }
+.station-service { display: flex; align-items: flex-start; gap: 0.65rem; }
+.station-service > .lucide { color: var(--control-icon); }
+.station-routes { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.station-routes:not(:empty) { margin-top: 0.35rem; }
+.station-links { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; }
+.station-links a, .departure-toolbar a { font-size: 0.8125rem; color: var(--detail-icon); }
+.station-departure-button { display: flex; align-items: center; gap: 0.5rem; min-height: 42px; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 9px; background: var(--soft); text-align: start; font-weight: 650; }
+.station-departure-button:hover { border-color: var(--detail-icon); }
+.station-departure-button .lucide:last-child { margin-inline-start: auto; }
+.transit-route-badge { display: inline-grid; place-items: center; min-width: 2rem; padding: 0.12rem 0.35rem; border-radius: 5px; background: var(--soft); color: var(--ink); font-size: 0.8125rem; font-weight: 650; line-height: 1.4; }
+.transit-route-colored { box-shadow: inset 0 0 0 1px light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.18)); }
+.transit-red-line { background: #b52343; color: white; }
+.transit-blue-line { background: #2355a2; color: white; }
+.departure-board { border-top: 1px solid var(--border); }
+.departure-toolbar { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.35rem 0.75rem; padding: 0.75rem var(--detail-gutter) 0; }
+.departure-toolbar h3 { margin: 0; font-size: 1rem; }
+.departure-alerts { margin: 0.7rem var(--detail-gutter) 0; padding: 0; border: 1px solid var(--border); border-inline-start: 3px solid light-dark(#a76808, #edb84e); border-radius: 7px; background: var(--soft); list-style: none; font-size: 0.8125rem; }
+.departure-alerts li { padding: 0.55rem 0.7rem; overflow-wrap: anywhere; }
+.departure-alerts li + li { border-top: 1px solid var(--border); }
+.departure-alerts summary { cursor: pointer; font-weight: 650; }
+.departure-alerts p { margin-top: 0.4rem; white-space: pre-line; }
+.departure-kinds { display: flex; overflow-x: auto; margin-top: 0.6rem; padding-inline: var(--detail-gutter); border-bottom: 1px solid var(--border); scrollbar-width: none; }
+.departure-kinds button { position: relative; display: flex; align-items: center; gap: 0.35rem; flex: none; min-height: 40px; padding: 0 0.7rem; border: 0; background: transparent; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+.departure-kinds button .lucide { width: 15px; height: 15px; }
+.departure-kinds button:hover { color: var(--ink); background: var(--soft); }
+.departure-kinds button[aria-selected="true"] { color: var(--detail-icon); }
+.departure-kinds button[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0.35rem 0; height: 3px; border-radius: 3px 3px 0 0; background: currentColor; }
+.departure-kinds button:focus-visible { outline-offset: -3px; }
+.departure-status { padding-inline: var(--detail-gutter); }
+.departure-list { list-style: none; margin: 0; padding: 0; }
+.departure-row { display: flex; justify-content: space-between; align-items: center; gap: 0.7rem; min-height: 43px; padding: 0.45rem var(--detail-gutter); border-top: 1px solid var(--border); font-size: 0.875rem; }
+.departure-service { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.departure-service .lucide { width: 15px; height: 15px; color: var(--control-icon); }
+.departure-service .transit-route-badge { flex: none; }
+.departure-heading { display: grid; min-width: 0; }
+.departure-destination { overflow-wrap: anywhere; }
+.departure-pickable { position: relative; cursor: pointer; }
+.departure-pickable:is(:hover, :focus-within) { background: var(--soft); }
+.departure-choose { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.departure-row button.departure-choose:is(:hover, :focus-visible) { background: none; }
+.departure-choose::after { content: ''; position: absolute; inset: 0; }
+.departure-platform { color: var(--muted); font-size: 0.75rem; }
+.departure-platform-changed { color: light-dark(#a76808, #edb84e); font-weight: 650; }
+.departure-timing { display: grid; justify-items: end; flex: none; }
+.departure-time { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }

@@ -1,0 +1,7 @@
+/* A picked vehicle and its trip. */
+
+.vehicle-preview { width: max-content; max-width: 16rem; padding: 0.4rem 0.6rem; pointer-events: none; transform: translate(-50%, calc(-100% - 14px)); }
+.trip-view > p, .trip-view div > p { padding-inline: 1rem; }
+.trip-view .route-service-stops { padding: 0 1rem; list-style: none; }
+#live-list { flex-basis: 100%; }
+#live-list ul { max-height: 10rem; overflow-y: auto; margin: 0.35rem 0 0; padding: 0; list-style: none; }
