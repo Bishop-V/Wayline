@@ -4,7 +4,7 @@
 
 use wayline_model::{ResultType, SearchArea, SearchResult};
 
-use crate::index::{normalise, one_mistake};
+use crate::words::{normalise, one_mistake};
 
 /// Words that put what's looked for before the area.
 const SEPARATORS: [&str; 2] = ["in", "near"];
