@@ -25,9 +25,13 @@ export function browserPage() {
     /** This test's answers, by a pattern for "METHOD address". The first that fits is used; anything else is a 404. */
     routes: [] as [RegExp, () => Response][],
     /** Loads a module of the app, such as `/src/transit.ts`. */
-    load: async (path: string) => await server.ssrLoadModule(path) as never,
+    load: async (path: string) => {
+      await ready;
+      return await server.ssrLoadModule(path) as never;
+    },
   };
-  before(async () => {
+  // Node doesn't wait for one before() to finish before it starts the next, so load() waits for this itself.
+  const ready = (async () => {
     win = new Window({ url: 'http://127.0.0.1:5173/' });
     install(win as unknown as Record<string, unknown>);
     (globalThis as Record<string, unknown>).fetch = async (input: string | URL, init: RequestInit = {}) => {
@@ -40,7 +44,8 @@ export function browserPage() {
       root: new URL('../..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
       server: { middlewareMode: true },
     });
-  });
+  })();
+  before(() => ready);
   after(async () => {
     await server?.close();
     await win?.happyDOM.close();
