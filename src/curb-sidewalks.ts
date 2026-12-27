@@ -245,13 +245,22 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     return addBendCollars(wrapWithinLine(deduped), 0.6);
   };
 
-  /** Trims endpoint overshoot past a corner's 0.5 m straight collar along its arm. */
+  /** Trims endpoint overshoot past a corner's 0.5 m straight collar along its arm, clipping 2-point blocks too. */
   const trimEndAtTangent = (line: Position[], atEnd: boolean, tangent: Position, arm: Position): Position[] => {
     const copy = atEnd ? [...line] : [...line].reverse();
     while (copy.length > 2) {
       const last = copy[copy.length - 1];
       if (dot(sub(last, tangent), arm) < 0.5) copy.pop();
       else break;
+    }
+    if (copy.length >= 2) {
+      const prev = copy[copy.length - 2];
+      const last = copy[copy.length - 1];
+      const sPrev = dot(sub(prev, tangent), arm);
+      const sLast = dot(sub(last, tangent), arm);
+      if (sLast < 0.5 && sPrev > 0.5) {
+        copy[copy.length - 1] = along(prev, sub(last, prev), (sPrev - 0.5) / (sPrev - sLast));
+      }
     }
     return atEnd ? copy : copy.reverse();
   };

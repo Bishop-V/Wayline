@@ -31,7 +31,7 @@ const widthClass: Record<string, keyof typeof roadWidth> = { highway: 'highway',
 
 /** The kind of width a basemap road draws with, for the ones that take rounded corners. */
 function streetClass({ kind = '', kind_detail: detail, is_link: link }: Basemap) {
-  if (detail === 'service') return 'service';
+  if (kind === 'other' || detail === 'service') return 'service';
   const found = widthClass[kind];
   if (!found) return;
   if (link) return 'local';

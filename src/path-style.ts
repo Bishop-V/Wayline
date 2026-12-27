@@ -41,13 +41,19 @@ const texture = (line: LineLayerSpecification, id: string): LineLayerSpecificati
  * Joints across a path, `every` so many widths. They are very short dashes of a line as wide as the path, so every map
  * app can draw them without an image, and they turn with the path.
  */
-function jointsAcross(line: LineLayerSpecification, id: string, color: Color, every: number): LineLayerSpecification {
+function jointsAcross(
+  line: LineLayerSpecification,
+  id: string,
+  color: Color,
+  every: number,
+  scale: (size: (width: number) => number) => ExpressionSpecification = scaled,
+): LineLayerSpecification {
   return {
     ...texture(line, id),
     layout: { 'line-join': 'round', 'line-cap': 'butt' },
     paint: {
       'line-color': color,
-      'line-width': scaled((width) => width),
+      'line-width': scale((width) => width),
       'line-dasharray': [joint, every - joint],
       'line-opacity': textureFade,
     },
@@ -114,7 +120,12 @@ export function footpathLayers(
  * Paths whose lines say what they are made of, in `surface`, drawn over their plain band: slabs of concrete, small
  * paving stones or bricks, wooden planks, grains of gravel or earth, and flat asphalt, sand and grass.
  */
-export function surfaceLayers(line: LineLayerSpecification, palette: Palette): LayerSpecification[] {
+export function surfaceLayers(
+  line: LineLayerSpecification,
+  palette: Palette,
+  scaleKind: 'sidewalk' | 'footpath' = 'sidewalk',
+): LayerSpecification[] {
+  const scale = scaleKind === 'footpath' ? scaledFootpath : scaled;
   const name = line.id;
   const surfaces = Object.keys(palette.surfaces) as Surface[];
   const color = (shade: 0 | 1) => ['match', ['get', 'surface'],
@@ -123,18 +134,18 @@ export function surfaceLayers(line: LineLayerSpecification, palette: Palette): L
     ({ ...line, filter: ['all', line.filter as ExpressionSpecification, ['in', ['get', 'surface'], ['literal', of]]] });
   const pavers = made('stone', 'brick');
   return [
-    { ...round(made(...surfaces)), paint: { 'line-color': color(0), 'line-width': scaled((width) => width) } },
-    jointsAcross(made('concrete'), name + '_slabs', color(1), 1.15),
-    jointsAcross(made('wood'), name + '_planks', color(1), 0.25),
-    jointsAcross(pavers, name + '_pavers', color(1), 0.5),
+    { ...round(made(...surfaces)), paint: { 'line-color': color(0), 'line-width': scale((width) => width) } },
+    jointsAcross(made('concrete'), name + '_slabs', color(1), 1.15, scale),
+    jointsAcross(made('wood'), name + '_planks', color(1), 0.25, scale),
+    jointsAcross(pavers, name + '_pavers', color(1), 0.5, scale),
     {
       ...texture(round(pavers), `${name}_pavers_1`),
       paint: {
         'line-color': color(1),
-        'line-width': scaled((width) => width * joint),
+        'line-width': scale((width) => width * joint),
         'line-opacity': textureFade,
       },
     },
-    centreDots(made('gravel', 'earth'), name, color(1), scaled),
+    centreDots(made('gravel', 'earth'), name, color(1), scale),
   ];
 }

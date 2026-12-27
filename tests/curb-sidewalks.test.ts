@@ -157,3 +157,25 @@ test('bent sidewalk includes bend collars flanking the bend so straight segments
   });
   assert.ok(hasShortCollar, 'expected bend collar segment ~0.6 m');
 });
+
+test('two 2-point sidewalk lines overshooting past a corner clip cleanly with no backtracking', () => {
+  const w = 11.7;
+  const streets = [street(w, [-60, 0], [60, 0]), street(w, [0, -60], [0, 60])];
+  const sw = curbSidewalks(streets, streetCorners(streets), 2.7);
+  const bridged = sw.lines([
+    { line: [[45, 7], [6, 7]] },
+    { line: [[7, 6], [7, 45]] },
+  ]);
+  assert.equal(bridged.length, 1);
+  const line = bridged[0].line;
+  // On the approach along arm A (x descending toward the NE corner), x should never reverse before entering the arc.
+  let minXBeforeTurn = line[0][0];
+  let turned = false;
+  for (let i = 1; i < line.length; i++) {
+    if (!turned && line[i][1] > 7.2) turned = true;
+    if (!turned) {
+      assert.ok(line[i][0] <= minXBeforeTurn + 0.05, `backtracked at ${line[i]} from ${minXBeforeTurn}`);
+      minXBeforeTurn = Math.min(minXBeforeTurn, line[i][0]);
+    }
+  }
+});

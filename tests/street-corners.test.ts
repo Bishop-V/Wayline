@@ -81,4 +81,13 @@ test('closed-loop roundabout wraps arms continuously and short arms clamp radius
   const clamped = corners.streetCorners([street(10, [-50, 0], [50, 0]), street(8, [0, 0], [0, 9])]);
   assert.equal(clamped.length, 2);
   for (const c of clamped) assert.ok(c.radius >= 1.8 && c.radius < 5, `radius ${c.radius}`);
+
+  // Acute 40deg splay gets no fillet spike.
+  const rad = 40 * Math.PI / 180;
+  const acute = corners.streetCorners([
+    street(10, [-50, 0], [0, 0], [50, 0]),
+    street(10, [0, 0], [Math.cos(rad) * 50, Math.sin(rad) * 50]),
+  ]);
+  assert.ok(acute.every((c) => c.centre[1] <= 0 || Math.hypot(c.centre[0], c.centre[1]) < 20));
+  assert.equal(acute.filter((c) => c.centre[0] > 0 && c.centre[1] > 0).length, 0);
 });

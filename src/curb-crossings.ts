@@ -41,6 +41,18 @@ function intersection(a: Position, b: Position, c: Position, d: Position): Posit
   return undefined;
 }
 
+function segmentsCloseOrCross(a1: Position, b1: Position, a2: Position, b2: Position, threshold: number): boolean {
+  if (intersection(a1, b1, a2, b2)) return true;
+  const s1: Segment = { a: a1, b: b1, street: 0, at: 0 };
+  const s2: Segment = { a: a2, b: b2, street: 0, at: 0 };
+  return (
+    nearest(a1, s2).distance <= threshold
+    || nearest(b1, s2).distance <= threshold
+    || nearest(a2, s1).distance <= threshold
+    || nearest(b2, s1).distance <= threshold
+  );
+}
+
 function inCornerWedge(point: Position, { centre, radius, from, sweep }: Corner): boolean {
   const out = sub(point, centre);
   const dist = length(out);
@@ -175,12 +187,12 @@ export function curbCrossings(
     const merged: typeof rawSpans = [];
     for (const span of rawSpans) {
       const partner = merged.find((other) => {
-        if (Math.abs(dot(other.dir, span.dir)) < 0.92) return false;
+        if (Math.abs(dot(other.dir, span.dir)) < 0.82) return false;
         const midA = along(other.a, sub(other.b, other.a), 0.5);
         const midB = along(span.a, sub(span.b, span.a), 0.5);
         const alongGap = Math.abs(dot(sub(midB, midA), other.dir));
         const sideGap = Math.abs(cross(sub(midB, midA), other.dir));
-        return sideGap < 2.5 && alongGap <= (length(sub(other.b, other.a)) + length(sub(span.b, span.a))) / 2 + 1.5;
+        return sideGap < 4.5 && alongGap <= (length(sub(other.b, other.a)) + length(sub(span.b, span.a))) / 2 + 2.5;
       });
       if (!partner) {
         merged.push({ ...span });
@@ -210,7 +222,7 @@ export function curbCrossings(
     }
   }
 
-  // Deduplicate overlapping crossings by proximity + heading alignment.
+  // Deduplicate overlapping crossings by proximity + heading alignment, or intersecting splayed spans.
   const used = new Array<boolean>(candidates.length).fill(false);
   const out: ClippedCrossing[] = [];
   for (let i = 0; i < candidates.length; i++) {
@@ -219,16 +231,18 @@ export function curbCrossings(
     used[i] = true;
     for (let j = i + 1; j < candidates.length; j++) {
       if (used[j]) continue;
-      if (
-        length(sub(candidates[j].center, candidates[i].center)) <= dedupeDistance
-        && Math.abs(dot(candidates[j].dir, candidates[i].dir)) > 0.8
-      ) {
+      const align = Math.abs(dot(candidates[j].dir, candidates[i].dir));
+      const closeCenter = length(sub(candidates[j].center, candidates[i].center)) <= dedupeDistance && align > 0.8;
+      const crossingFork = align > 0.5 && segmentsCloseOrCross(
+        candidates[i].line[0], candidates[i].line[1], candidates[j].line[0], candidates[j].line[1], 2.5,
+      );
+      if (closeCenter || crossingFork) {
         cluster.push(candidates[j]);
         used[j] = true;
       }
     }
     if (cluster.some((c) => c.unmarked)) continue;
-    cluster.sort((a, b) => b.priority - a.priority);
+    cluster.sort((a, b) => (b.priority - a.priority) || (length(sub(b.line[1], b.line[0])) - length(sub(a.line[1], a.line[0]))));
     const best = cluster[0];
     let [p0, p1] = best.line;
     const pitch = options.zebraPitch;
