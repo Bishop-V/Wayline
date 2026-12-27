@@ -111,8 +111,8 @@ export function arrowClearLayers(source = streetMarkingsSource): LayerSpecificat
   return [layer('arrows_clear_junctions', 'junction', 'point'), layer('arrows_clear_crossings', 'crossing', 'line-center')];
 }
 
-/** How far a crosswalk reaches along the road, about 2.5 m, doubling in pixels with each zoom as the ground does. */
-export const crossingDepth: [number, number][] = [[17, 7], [18, 13], [20, 52]];
+/** How far a crosswalk reaches along the road, doubling in pixels with each zoom as the ground does. */
+export const crossingDepth: [number, number][] = [[17, 5.5], [18, 10], [20, 38]];
 
 /**
  * Crosswalks as they are painted. Each feature is a line from curb to curb, so dashes along it are bars that run the
@@ -138,7 +138,7 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
   return [
     layer('street_crossings_surface', styles('surface'), { 'line-color': colors.surface, 'line-width': depth((width) => width) }),
     layer('street_crossings', styles('zebra', 'ladder', 'marked'),
-      { 'line-width': depth((width) => width), 'line-dasharray': [0.22, 0.22] }),
+      { 'line-width': depth((width) => width), 'line-dasharray': [0.12, 0.14] }),
     ...edges('lines', ['lines', 'ladder']),
     ...edges('dashes', ['dashes'], [3, 3]),
     ...edges('dots', ['dots'], [0, 2.2], 'round'),

@@ -76,10 +76,10 @@ test('roads meet as one shape, and parking and traffic lights sit at the right d
   for (const layer of style.layers) {
     if (layer.type !== 'line' || !layer.id.startsWith('roads_') || layer.paint?.['line-dasharray']) continue;
     assert.equal(layer.layout?.['line-join'], 'round', layer.id);
-    if (/^roads_(?:bridges|tunnels)_/.test(layer.id)) continue;
-    // Lanes and driveways end square close in; every other road ends round.
+    if (/^roads_(?:bridges|tunnels)_/.test(layer.id) || layer.id === 'roads_other_sidewalk' || layer.id === 'roads_rail') continue;
+    // Lanes and driveways end square close in; other ground-level roads end flush (butt) close in.
     const lane = ['roads_minor_service', 'roads_other'].includes(layer.id);
-    assert.deepEqual(layer.layout?.['line-cap'], lane ? ['step', ['zoom'], 'round', 16.5, 'square'] : 'round', layer.id);
+    assert.deepEqual(layer.layout?.['line-cap'], ['step', ['zoom'], 'round', 16, lane ? 'square' : 'butt'], layer.id);
   }
   assert.ok(index('parking') < index('parking_hatch') && index('parking_hatch') < index('buildings'));
   assert.ok(index('parking_aisles') > index('roads_minor_service') && index('parking_aisles') < index('roads_minor'));
@@ -309,7 +309,7 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
   for (const theme of ['light', 'dark'] as const) {
     const style = mapStyle(theme);
     const at = (id: string) => style.layers.findIndex((layer) => layer.id === id);
-    for (const id of ['sidewalk_edge', 'roads_other_sidewalk', 'sidewalk_joints']) {
+    for (const id of ['sidewalk_edge', 'roads_other_sidewalk']) {
       assert.ok(at(id) >= 0 && at(id) < at('buildings') && at(id) < at('roads_minor_casing'), id);
       const layer = style.layers[at(id)];
       assert.ok(layer.type === 'line');
@@ -320,14 +320,10 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
       assert.equal(matches('crossing'), false);
       assert.equal(matches('footway'), false);
     }
-    assert.ok(at('sidewalk_edge') < at('roads_other_sidewalk') && at('roads_other_sidewalk') < at('sidewalk_joints'));
-    // From 17 the web map draws the sidewalks at the curb instead, and what their surface says over the slabs.
-    assert.equal(style.layers[at('roads_other_sidewalk')].maxzoom, style.layers[at('curb_sidewalks')].minzoom);
-    assert.ok(at('curb_sidewalks_joints') < at('curb_sidewalks_surface') && at('curb_sidewalks_surface') < at('buildings'));
-    // Those go over the streets, so a wide one never cuts them off, with their edges, bike lanes and crosswalks apart.
-    for (const road of ['roads_other', 'roads_minor', 'roads_major', 'roads_highway', 'street_corners']) assert.ok(at(road) < at('curb_sidewalks'), road);
-    assert.ok(at('curb_sidewalks_edge') < at('roads_other'));
-    for (const over of ['roads_other_cycleway', 'roads_crossings']) assert.ok(at(over) > at('curb_sidewalks_surface'), over);
+    assert.ok(at('sidewalk_edge') < at('roads_other_sidewalk'));
+    assert.ok(!style.layers.some((layer) => layer.id === 'sidewalk_joints'));
+    assert.ok(!style.layers.some((layer) => layer.id === 'curb_sidewalks'));
+    assert.equal(style.layers[at('roads_other_sidewalk')].maxzoom, undefined);
     const footpath = style.layers[at('footpath')];
     assert.ok(footpath?.type === 'line' && at('footpath') < at('footpath_dots_1') && at('footpath_dots_1') < at('path_surface'));
     const isFootpath = (properties: Record<string, unknown>) => featureFilter(footpath.filter as never, 'layers.footpath.filter')
@@ -397,7 +393,7 @@ test('very close in, streets are one flat colour with no outline, and crossings 
     const palette = mapPalette(theme);
     const layers = mapStyle(theme).layers as { id: string; paint?: Record<string, unknown> }[];
     const paint = (id: string) => layers.find((layer) => layer.id === id)!.paint!;
-    for (const id of ['roads_minor', 'roads_major', 'roads_minor_casing', 'roads_major_casing_late', 'roads_minor_service']) {
+    for (const id of ['roads_minor', 'roads_major', 'roads_highway', 'roads_minor_casing', 'roads_major_casing_late', 'roads_highway_casing_late', 'roads_minor_service']) {
       assert.equal((paint(id)['line-color'] as unknown[]).at(-1), palette.streetClose, id);
     }
     assert.ok(paint('roads_crossings')['line-dasharray'], 'zebra bars');
@@ -540,7 +536,7 @@ test('close in, a link road is as wide as a side street and school grounds are p
   assert.equal(at('landuse_school', 'fill-opacity', 18, { kind: 'school' }), 0);
 });
 
-test('close in, buildings are solid, bike lanes show above roads, and corner fillets wait for flat street colour', () => {
+test('close in, buildings are solid, bike lanes are subtle dashed stripes, and street shapes come from static sources', () => {
   const style = mapStyle('light');
   const layers = style.layers;
   const ids = layers.map((item) => item.id);
@@ -553,9 +549,11 @@ test('close in, buildings are solid, bike lanes show above roads, and corner fil
   };
   assert.equal(at('buildings', 'fill-opacity', 18), 1);
   assert.equal(at('building_parts', 'fill-opacity', 18), 1);
-  // Dedicated bike lanes show on the default map close in, above roads/corners and under crosswalks and buildings.
+  // Dedicated bike lanes show on the default map as subtle dashed butt-capped stripes above roads and under crosswalks/buildings.
   const bikeLayer = layers.find((item) => item.id === 'roads_other_cycleway')!;
-  assert.ok(bikeLayer);
+  assert.ok(bikeLayer && bikeLayer.type === 'line');
+  assert.equal(bikeLayer.layout?.['line-cap'], 'butt');
+  assert.ok(Array.isArray(bikeLayer.paint?.['line-dasharray']));
   assert.ok(ids.indexOf('roads_other_cycleway') > ids.indexOf('roads_highway'));
   assert.ok(ids.indexOf('roads_other_cycleway') < ids.indexOf('roads_crossings'));
   assert.ok(ids.indexOf('roads_other_cycleway') < ids.indexOf('buildings'));
@@ -566,12 +564,10 @@ test('close in, buildings are solid, bike lanes show above roads, and corner fil
   // A named footpath is a band from the zoom that shows sidewalks, so its line goes.
   const named = { kind: 'path', kind_detail: 'footway', name: 'Elbow Promenade' };
   assert.deepEqual([15, 16, 18].map((zoom) => at('roads_other_path', 'line-opacity', zoom, named)), [1, 0, 0]);
-  // Street corners wait until 17.5 when every road has finished turning streetClose.
-  assert.equal(layers.find((item) => item.id === 'street_corners')?.minzoom, 17.5);
-  // Web style relies on curb_sidewalks_surface instead of duplicating street_sidewalks_surface.
-  assert.ok(!ids.includes('street_sidewalks_surface'));
-  assert.ok(ids.includes('curb_sidewalks_surface'));
-  assert.ok(mapStyle('light', { lazyDetails: false }).layers.some((item) => item.id === 'street_sidewalks_surface'));
+  // No client-side swapped street shape layers.
+  assert.ok(!ids.includes('street_corners'));
+  assert.ok(!ids.includes('curb_sidewalks_surface'));
+  assert.ok(ids.includes('street_sidewalks_surface'));
 });
 
 test('nothing for a covered way is drawn over a building', () => {
