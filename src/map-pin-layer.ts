@@ -1,8 +1,12 @@
 import type { GeoJSONSource, Map as MapLibreMap, PointLike, SymbolLayerSpecification } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Point as GeoJSONPoint } from 'geojson';
 import type { IconNode } from 'lucide';
-import { inUncoveredMap, isResultPin, labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlaceKey, poiPlacement, resultDotDrop } from './map-renderer';
-import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from './map-renderer';
+import { inUncoveredMap } from './map-renderer';
+import {
+  isResultPin, labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlaceKey, poiPlacement, resultDotDrop,
+} from './pin-placement';
+import type { MapClick, MapPlaceHover } from './map-renderer';
+import type { PinFrame, PlacedPoi, PoiViewport } from './pin-placement';
 import { labelGlow } from './map-palette';
 import type { Theme } from './map-palette';
 import {
@@ -15,7 +19,7 @@ import { motionAllowed, playPinMotion, selectionMotion } from './pin-animation';
 
 // Place pins are drawn by the map itself as one symbol layer, so panning and zooming move them on the GPU
 // instead of repositioning hundreds of page elements every frame. Which pins show, and where each label sits,
-// comes from the placement in map-renderer.
+// comes from pin-placement.ts.
 
 export const pinSourceId = 'place-pins';
 const pinLayerId = 'place-pins';

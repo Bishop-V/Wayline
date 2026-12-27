@@ -9,7 +9,8 @@ import { Banknote, Building2, Circle, GraduationCap, PencilRuler, Store } from '
 let server: ViteDevServer;
 let symbols: typeof import('../src/poi-symbols.ts');
 let indoor: typeof import('../src/indoor.ts');
-let renderer: typeof import('../src/map-renderer.ts');
+let labels: typeof import('../src/pin-labels.ts');
+let placement: typeof import('../src/pin-placement.ts');
 
 before(async () => {
   (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
@@ -19,7 +20,8 @@ before(async () => {
   });
   symbols = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof symbols;
   indoor = await server.ssrLoadModule('/src/indoor.ts') as typeof indoor;
-  renderer = await server.ssrLoadModule('/src/map-renderer.ts') as typeof renderer;
+  labels = await server.ssrLoadModule('/src/pin-labels.ts') as typeof labels;
+  placement = await server.ssrLoadModule('/src/pin-placement.ts') as typeof placement;
 });
 after(() => server?.close());
 
@@ -95,44 +97,44 @@ test('the selected place gets a red map pin in the same frame as every other pin
 
 test('places to eat, shops and hotels get a second line saying what they are, as on Google Maps', () => {
   // Places to eat say their cuisine, even when the name says it too, as Google shows "Pizza" under Pizza Hut.
-  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Pizza Hut', cuisine: 'pizza' }), 'Pizza');
-  assert.equal(renderer.placeDetail({ kind: 'fast_food', name: 'Subway', cuisine: 'sandwich;coffee_shop' }), 'Sandwich');
-  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Golden West', cuisine: 'regional;chinese' }), 'Chinese');
-  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Ate Oh Ate', cuisine: 'filipino' }), 'Filipino');
-  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Dumpling Hut', cuisine: 'dumpling' }), 'Dumpling');
-  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Notable' }), 'Restaurant');
-  assert.equal(renderer.placeDetail({ kind: 'fast_food', name: 'KFC' }), 'Fast food');
-  assert.equal(renderer.placeDetail({ kind: 'ice_cream', name: "Abbey's Creations" }), 'Ice cream');
-  assert.equal(renderer.placeDetail({ kind: 'cafe', name: 'Deville Coffee' }), 'Café');
+  assert.equal(labels.placeDetail({ kind: 'restaurant', name: 'Pizza Hut', cuisine: 'pizza' }), 'Pizza');
+  assert.equal(labels.placeDetail({ kind: 'fast_food', name: 'Subway', cuisine: 'sandwich;coffee_shop' }), 'Sandwich');
+  assert.equal(labels.placeDetail({ kind: 'restaurant', name: 'Golden West', cuisine: 'regional;chinese' }), 'Chinese');
+  assert.equal(labels.placeDetail({ kind: 'restaurant', name: 'Ate Oh Ate', cuisine: 'filipino' }), 'Filipino');
+  assert.equal(labels.placeDetail({ kind: 'restaurant', name: 'Dumpling Hut', cuisine: 'dumpling' }), 'Dumpling');
+  assert.equal(labels.placeDetail({ kind: 'restaurant', name: 'Notable' }), 'Restaurant');
+  assert.equal(labels.placeDetail({ kind: 'fast_food', name: 'KFC' }), 'Fast food');
+  assert.equal(labels.placeDetail({ kind: 'ice_cream', name: "Abbey's Creations" }), 'Ice cream');
+  assert.equal(labels.placeDetail({ kind: 'cafe', name: 'Deville Coffee' }), 'Café');
   // Shops and hotels say their kind in everyday words, from iD's presets, in any city.
-  assert.equal(renderer.placeDetail({ kind: 'convenience', name: '7-Eleven' }), 'Convenience store');
-  assert.equal(renderer.placeDetail({ kind: 'vacuum_cleaner', name: 'Vacuum Experts' }), 'Vacuum cleaner store');
-  assert.equal(renderer.placeDetail({ kind: 'hairdresser', name: 'Keri Gordon' }), 'Hairdresser');
-  assert.equal(renderer.placeDetail({ kind: 'florist', name: 'Luna Grace Florist' }), 'Florist');
-  assert.equal(renderer.placeDetail({ kind: 'motel', name: 'Centro Motel' }), 'Motel');
+  assert.equal(labels.placeDetail({ kind: 'convenience', name: '7-Eleven' }), 'Convenience store');
+  assert.equal(labels.placeDetail({ kind: 'vacuum_cleaner', name: 'Vacuum Experts' }), 'Vacuum cleaner store');
+  assert.equal(labels.placeDetail({ kind: 'hairdresser', name: 'Keri Gordon' }), 'Hairdresser');
+  assert.equal(labels.placeDetail({ kind: 'florist', name: 'Luna Grace Florist' }), 'Florist');
+  assert.equal(labels.placeDetail({ kind: 'motel', name: 'Centro Motel' }), 'Motel');
   // Services, health care, schools and the like go without, as on Google Maps.
   for (const kind of ['fuel', 'car_wash', 'childcare', 'pharmacy', 'dentist', 'school', 'place_of_worship', 'bank']) {
-    assert.equal(renderer.placeDetail({ kind, name: 'Somewhere' }), undefined, kind);
+    assert.equal(labels.placeDetail({ kind, name: 'Somewhere' }), undefined, kind);
   }
-  assert.equal(renderer.placeDetail({ kind: 'bus_stop', name: '33 Ave SW' }), undefined);
-  assert.equal(renderer.placeDetail({ kind: 'building', name: 'Autumn Homes' }), undefined);
+  assert.equal(labels.placeDetail({ kind: 'bus_stop', name: '33 Ave SW' }), undefined);
+  assert.equal(labels.placeDetail({ kind: 'building', name: 'Autumn Homes' }), undefined);
 });
 
 test('a name too long for two lines is cut short with an ellipsis instead of being left off', () => {
   const width = (text: string) => text.length * 7;
-  const layouts = renderer.labelLayouts('Keri Gordon | Grey Blending Specialist | Hair Colour and Cutting Studio', width, 16, false);
+  const layouts = labels.labelLayouts('Keri Gordon | Grey Blending Specialist | Hair Colour and Cutting Studio', width, 16, false);
   const short = layouts.at(-1)!;
   assert.equal(short.lines, 2);
   assert.ok(short.text.endsWith('…'), short.text);
   assert.ok(short.width <= 16 * 9.5);
   // As on Google Maps, a name that would need wide lines is cut short too, not drawn three lines' worth wide.
   for (const name of ['Foundations for the Future Charter Academy', 'Glendale & Glendale Meadows Community Association']) {
-    const fits = renderer.labelLayouts(name, width, 16, false);
-    assert.ok(fits.every((layout) => layout.lines <= 2 && layout.width <= 16 * renderer.placeLineLimit), name);
+    const fits = labels.labelLayouts(name, width, 16, false);
+    assert.ok(fits.every((layout) => layout.lines <= 2 && layout.width <= 16 * labels.placeLineLimit), name);
     assert.ok(fits.at(-1)!.text.endsWith('…'), fits.at(-1)!.text);
   }
   // Short names are left whole.
-  assert.ok(renderer.labelLayouts('Deville Coffee', width, 16, false).every((layout) => !layout.text.includes('…')));
+  assert.ok(labels.labelLayouts('Deville Coffee', width, 16, false).every((layout) => !layout.text.includes('…')));
 });
 
 test('butchers show the plain shop sign, with no meat icon', () => {
@@ -191,15 +193,15 @@ test('places of worship come in late and make way for businesses', () => {
 });
 
 test('a park mapped as an area is a name only; one mapped as a point keeps its pin', () => {
-  assert.equal(renderer.isParkArea({ kind: 'park', osm: 'way/1' }), true);
-  assert.equal(renderer.isParkArea({ kind: 'dog_park', osm: 'relation/2' }), true);
-  assert.equal(renderer.isParkArea({ kind: 'garden', osm: 'node/3', areaM2: 5_000 }), true);
-  assert.equal(renderer.isParkArea({ kind: 'park', osm: 'node/4' }), false);
-  assert.equal(renderer.isParkArea({ kind: 'dog_park', osm: 'node/5' }), false);
-  assert.equal(renderer.isParkArea({ kind: 'cafe', osm: 'way/6' }), false);
+  assert.equal(placement.isParkArea({ kind: 'park', osm: 'way/1' }), true);
+  assert.equal(placement.isParkArea({ kind: 'dog_park', osm: 'relation/2' }), true);
+  assert.equal(placement.isParkArea({ kind: 'garden', osm: 'node/3', areaM2: 5_000 }), true);
+  assert.equal(placement.isParkArea({ kind: 'park', osm: 'node/4' }), false);
+  assert.equal(placement.isParkArea({ kind: 'dog_park', osm: 'node/5' }), false);
+  assert.equal(placement.isParkArea({ kind: 'cafe', osm: 'way/6' }), false);
 });
 
 test('Indigenous lands are a name on the map, never a pin', () => {
-  assert.equal(renderer.isParkArea({ kind: 'aboriginal_lands', osm: 'relation/1' }), true);
-  assert.equal(renderer.isParkArea({ kind: 'aboriginal_lands', osm: 'node/1' }), true);
+  assert.equal(placement.isParkArea({ kind: 'aboriginal_lands', osm: 'relation/1' }), true);
+  assert.equal(placement.isParkArea({ kind: 'aboriginal_lands', osm: 'node/1' }), true);
 });

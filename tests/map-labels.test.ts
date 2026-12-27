@@ -3,12 +3,12 @@ import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
-import type { PinFrame, PoiViewport, Rect } from '../src/map-renderer.ts';
+import type { PinFrame, PoiViewport, Rect } from '../src/pin-placement.ts';
 
 // The map hides its own labels under pin names, so a pin's name may go where a map label was.
 let server: ViteDevServer;
 let win: Window;
-let renderer: typeof import('../src/map-renderer.ts');
+let pinPlacement: typeof import('../src/pin-placement.ts');
 
 before(async () => {
   win = new Window({ url: 'http://localhost/' });
@@ -21,7 +21,7 @@ before(async () => {
     root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
     server: { middlewareMode: true },
   });
-  renderer = await server.ssrLoadModule('/src/map-renderer.ts') as typeof renderer;
+  pinPlacement = await server.ssrLoadModule('/src/pin-placement.ts') as typeof pinPlacement;
 });
 after(async () => {
   await server?.close();
@@ -34,7 +34,7 @@ const cafe = { id: 'nodes:2', name: 'Corner Café', point: [-114.07, 51.05] as [
 const district: Rect = { left: 250, top: 285, right: 550, bottom: 315 };
 const overlaps = (a: Rect, b: Rect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
-async function layout(show: (placement: ReturnType<typeof renderer.poiPlacement>) => void) {
+async function layout(show: (placement: ReturnType<typeof pinPlacement.poiPlacement>) => void) {
   const viewport = (): PoiViewport => ({
     zoom: 15, moving: false, canReusePanBuffer: true, labelsReady: true,
     bounds: [-114.2, 51.0, -114.0, 51.1], width: 800, height: 600,
@@ -42,7 +42,7 @@ async function layout(show: (placement: ReturnType<typeof renderer.poiPlacement>
     labelCollides: (rect) => overlaps(rect, district),
     areaLabelIds: () => [],
   });
-  const frame = await new Promise<PinFrame>((resolve) => show(renderer.poiPlacement(viewport, resolve)));
+  const frame = await new Promise<PinFrame>((resolve) => show(pinPlacement.poiPlacement(viewport, resolve)));
   assert.equal(frame.pins.length, 1);
   const [{ x, y, label }] = frame.pins;
   assert.ok(label.side && label.bounds, 'the place keeps a name');
@@ -71,7 +71,7 @@ test('zooming out while tiles are still loading immediately re-lays out pins so 
   let latest: PinFrame | undefined;
   let resolveFrame: ((frame: PinFrame) => void) | undefined;
   const nextFrame = () => new Promise<PinFrame>((resolve) => { resolveFrame = resolve; });
-  const placement = renderer.poiPlacement(() => ({
+  const placement = pinPlacement.poiPlacement(() => ({
     zoom, moving, canReusePanBuffer: true, labelsReady,
     bounds: [-0.2, 51.4, -0.05, 51.6], width: 800, height: 600,
     project, labelCollides: () => false, areaLabelIds: () => [],
@@ -117,7 +117,7 @@ test('crowded results show as red pins where they fit and small dots elsewhere, 
   const project = ([, lat]: [number, number]) => ({ x: 400, y: 100 + (50 - lat) * (zoom >= 17 ? 1_000_000 : 400_000) });
   let resolveFrame: ((frame: PinFrame) => void) | undefined;
   const nextFrame = () => new Promise<PinFrame>((resolve) => { resolveFrame = resolve; });
-  const placement = renderer.poiPlacement(() => ({
+  const placement = pinPlacement.poiPlacement(() => ({
     zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
     bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
     project, labelCollides: () => false, areaLabelIds: () => [],
@@ -148,7 +148,7 @@ test('crowded results show as red pins where they fit and small dots elsewhere, 
 
 test('a single result never becomes a dot', async () => {
   const lone = { id: 'nodes:30', name: 'Lone Diner', point: [10, 50] as [number, number], kind: 'restaurant' };
-  const frame = await new Promise<PinFrame>((resolve) => renderer.poiPlacement(() => ({
+  const frame = await new Promise<PinFrame>((resolve) => pinPlacement.poiPlacement(() => ({
     zoom: 15, moving: false, canReusePanBuffer: true, labelsReady: true,
     bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
     project: () => ({ x: 400, y: 300 }), labelCollides: () => false, areaLabelIds: () => [],
@@ -163,7 +163,7 @@ test('saved places show from the zoom other place pins show at, unless one is se
   let zoom = 8;
   let resolveFrame: ((frame: PinFrame) => void) | undefined;
   const nextFrame = () => new Promise<PinFrame>((resolve) => { resolveFrame = resolve; });
-  const placement = renderer.poiPlacement(() => ({
+  const placement = pinPlacement.poiPlacement(() => ({
     zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
     bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
     project: () => ({ x: 400, y: 300 }), labelCollides: () => false, areaLabelIds: () => [],
@@ -194,7 +194,7 @@ test('a still map keeps each name where it is, whatever the map’s own labels d
   // A map label that always turns up beside the name last drawn, as labels do when they make way for a moved name.
   let beside: Rect | undefined;
   let done: (frame: PinFrame) => void = () => {};
-  const placement = renderer.poiPlacement(() => ({
+  const placement = pinPlacement.poiPlacement(() => ({
     zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
     bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
     project: () => ({ x: 400, y: 300 }),
@@ -232,7 +232,7 @@ test('saved places keep their pins however crowded the district is', async () =>
       project: ([lon, lat]) => ({ x: 100 + (lon - 20) * scale, y: 100 + (40 - lat) * scale }),
       labelCollides: () => false, areaLabelIds: () => [],
     });
-    const frame = await new Promise<PinFrame>((resolve) => renderer.poiPlacement(viewport, resolve).setSaved(
+    const frame = await new Promise<PinFrame>((resolve) => pinPlacement.poiPlacement(viewport, resolve).setSaved(
       [...places, stop].map((place) => ({ place, mark: { icon: 'star', color: 'yellow' } as never }))));
     return frame.pins;
   };
@@ -253,7 +253,7 @@ test('a station and its bus loop show the shared name once, and another stop kee
     project: ([lon]) => ({ x: 600 + (lon - 20) * scale, y: 400 }),
     labelCollides: () => false, areaLabelIds: () => [],
   });
-  const frame = await new Promise<PinFrame>((resolve) => renderer.poiPlacement(viewport, resolve).setSaved(
+  const frame = await new Promise<PinFrame>((resolve) => pinPlacement.poiPlacement(viewport, resolve).setSaved(
     places.map((place) => ({ place, mark: { icon: 'star', color: 'yellow' } as never }))));
   assert.equal(frame.pins.length, 3);
   assert.deepEqual(frame.pins.filter(({ label }) => label.side).map(({ place }) => place.name).sort(), ['Mill Lane', 'Riverside']);
@@ -261,7 +261,7 @@ test('a station and its bus loop show the shared name once, and another stop kee
 
 test('pins stand closer with each zoom in, with no jump round zoom 13', () => {
   for (let zoom = 10.5; zoom < 19; zoom += 0.25) {
-    assert.ok(renderer.pinRadius(zoom + 0.25) <= renderer.pinRadius(zoom), `further apart at ${zoom + 0.25}`);
+    assert.ok(pinPlacement.pinRadius(zoom + 0.25) <= pinPlacement.pinRadius(zoom), `further apart at ${zoom + 0.25}`);
   }
-  assert.ok(Math.abs(renderer.pinRadius(12.99) - renderer.pinRadius(13)) < 0.5);
+  assert.ok(Math.abs(pinPlacement.pinRadius(12.99) - pinPlacement.pinRadius(13)) < 0.5);
 });

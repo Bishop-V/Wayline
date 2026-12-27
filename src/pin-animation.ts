@@ -1,4 +1,4 @@
-import type { PinFrame } from './map-renderer';
+import type { PinFrame } from './pin-placement';
 import type { Point } from './places';
 
 // The selected place's red pin grows out of the place when it is picked and shrinks back into it when it is let go,
