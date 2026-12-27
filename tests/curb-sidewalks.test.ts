@@ -179,3 +179,38 @@ test('two 2-point sidewalk lines overshooting past a corner clip cleanly with no
     }
   }
 });
+
+test('a sidewalk round a corner is as smooth mapped one way as the other', () => {
+  const streets = [street(11.7, [-60, 0], [60, 0]), street(7, [0, -60], [0, 60])];
+  const { line } = curbSidewalks(streets, streetCorners(streets), 2.7);
+  for (const [x, y] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    const mapped: Position[] = [[x * 45, y * 10], [x * 9, y * 10], [x * 9, y * 45]];
+    for (const way of [mapped, [...mapped].reverse()]) {
+      const points = line(way);
+      const turns = points.slice(2).map((to, i) => {
+        const [a, b] = [points[i], points[i + 1]];
+        const turn = Math.atan2(to[1] - b[1], to[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]);
+        return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
+      });
+      assert.ok(Math.max(...turns) < Math.PI / 8, `sharpest turn at ${x},${y}: ${Math.max(...turns)}`);
+    }
+  }
+});
+
+test('a sidewalk stops at the curbs of a street it goes over, and runs on over a lane', () => {
+  const side = street(8, [0, -50], [0, 50]);
+  const across = (streets: ReturnType<typeof street>[]) => curbSidewalks(streets, [], 2.7).lines([{ line: [[-40, 20], [40, 20]] }]);
+  const pieces = across([side]).map(({ line }) => line);
+  assert.equal(pieces.length, 2);
+  // With their rounded tips they reach the curbs at 4 m, and no farther than sidewalks tuck in.
+  const ends = pieces.flat().map(([x]) => Math.abs(x) - 2.7 / 2);
+  assert.ok(Math.min(...ends) >= 4 - 0.6 && Math.min(...ends) <= 4.1, `${Math.min(...ends)}`);
+  assert.equal(across([{ ...side, service: true } as ReturnType<typeof street>]).length, 1);
+});
+
+test('a sidewalk along a street stays whole where another street is drawn over it', () => {
+  // A second carriageway drawn so wide that it covers the sidewalk.
+  const wide = street(24, [-50, -4], [50, -4]);
+  const pieces = curbSidewalks([wide], [], 2.7).lines([{ line: [[-40, 5], [40, 5]] }]);
+  assert.equal(pieces.length, 1);
+});

@@ -596,10 +596,11 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette, 'footpath'),
     ...sidewalkFills,
     ...(!lazyDetails ? surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetShapesZoom }, palette) : []),
-    ...curbSidewalkFills,
-    ...(lazyDetails ? [
-      ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette),
-    ] : []));
+  );
+  // At the curb, sidewalks lie over the streets, so a street drawn wider than it is never cuts one off, and one runs on
+  // over the mouth of a lane. Their edges stay under the streets, and bike lanes and crosswalks go on top.
+  if (lazyDetails) styled.splice(styled.findIndex((layer) => layer.id === bikeLanes.id), 0, ...curbSidewalkFills,
+    ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette));
   // Buildings cover the streets and paths on the ground, so a road or a footpath that runs into or under one stops at
   // its wall. Bridges still cross above them.
   const isBuilding = ({ id }: LayerSpecification) => id === 'buildings' || id === 'building_parts';
