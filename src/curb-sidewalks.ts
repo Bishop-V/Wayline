@@ -20,6 +20,12 @@ const step = 2.5;
 const stray = 0.08;
 /** Maximum length of a perpendicular curb-ramp stub to discard. */
 const maxStubLength = 9;
+/** A sidewalk that meets a street more steeply than this (50°) is on its way over it, not beside it. */
+const overStreet = Math.cos(50 * Math.PI / 180);
+/** Sidewalks are checked for a street in their way in steps of this many metres. */
+const crossingStep = 0.5;
+/** A piece of sidewalk shorter than this between two streets is left out. */
+const minPiece = 1.5;
 /** Max distance from a corner's sidewalk tangent point to bridge two separate sidewalk ways. */
 const bridgeReach = 10;
 
@@ -128,7 +134,7 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
   const maxStreetHalf = Math.max(0, ...streets.map((street) => street.width / 2));
   const streetSegments = segmentsOf(streets);
   const near = segmentGrid(streetSegments, widest + half + maxStreetHalf);
-  const stubGrid = segmentGrid(streetSegments, maxStreetHalf + 2);
+  const stubGrid = segmentGrid(streetSegments, maxStreetHalf + half + 2);
   const swCorners = corners.flatMap((corner) => {
     const sw = cornerSidewalk(corner, half);
     return sw ? [{ corner, sw }] : [];
@@ -194,7 +200,8 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       if (!onA.length || !onB.length) continue;
 
       // Pick the pair that flanks the corner transition cleanly (from outside tangent toward the corner).
-      const aBeforeB = onA[0] < onB[onB.length - 1];
+      // Points at the corner itself can be near both arms, so the arms' middles say which comes first.
+      const aBeforeB = onA[0] + onA[onA.length - 1] < onB[0] + onB[onB.length - 1];
       const reverse = !aBeforeB;
       const startCandidates = reverse ? onB : onA;
       const endCandidates = reverse ? onA : onB;
@@ -314,6 +321,45 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     return active.filter((item) => item.line.length >= 2);
   };
 
+  /**
+   * Leaves out the stretches that go over a street, as sidewalks draw above the roads: a crosswalk is painted there.
+   * One that runs beside a street stays whole, also where the street is drawn wider than it is, and so does one that
+   * goes over a lane or a driveway. Each end stops with its rounded tip at the curb.
+   */
+  const clearOfStreets = (line: Position[]): Position[][] => {
+    const inTheWay = (point: Position, heading: Position) => streetSegments.length > 0 && stubGrid(point).some((segment) => {
+      const reach = streets[segment.street].width / 2 + half - curbOverlap - 0.2;
+      const street = unit(sub(segment.b, segment.a));
+      return street !== undefined && Math.abs(dot(heading, street)) < overStreet && nearest(point, segment).distance < reach;
+    });
+    const pieces: Position[][] = [];
+    let piece: Position[] = [];
+    const finish = () => {
+      if (piece.length > 1 && lineLength(piece) >= minPiece) pieces.push(piece);
+      piece = [];
+    };
+    for (let i = 1; i < line.length; i++) {
+      const span = sub(line[i], line[i - 1]), heading = unit(span);
+      if (!heading) continue;
+      const count = Math.max(1, Math.ceil(length(span) / crossingStep));
+      let last: Position | undefined;
+      for (let k = 0; k <= count; k++) {
+        const point = along(line[i - 1], span, k / count);
+        if (inTheWay(point, heading)) {
+          if (last) piece.push(last);
+          last = undefined;
+          finish();
+        } else {
+          if (!piece.length) piece.push(point);
+          last = point;
+        }
+      }
+      if (last) piece.push(last);
+    }
+    finish();
+    return pieces.map((points) => points.filter((point, i) => !i || length(sub(point, points[i - 1])) > 0.01));
+  };
+
   /** Computes the link path from `inside`, its next point back, through `end`, to the moved curb sidewalk. */
   const link = (inside: Position, end: Position): Position[] | undefined => {
     const here = curb(end);
@@ -360,7 +406,8 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
         const covered = pts.filter((p) => surfacedGrid(p).some((seg) => nearest(p, seg).distance <= 1.2)).length;
         return covered < pts.length * 0.8;
       });
-      return bridgeCorners(filtered).map((item) => ({ ...item, line: addBendCollars(item.line, 0.6) }));
+      return bridgeCorners(filtered).flatMap((item) => clearOfStreets(addBendCollars(item.line, 0.6))
+        .map((line) => ({ ...item, line })));
     },
     link,
     /**
