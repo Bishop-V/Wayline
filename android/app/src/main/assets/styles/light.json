@@ -4821,6 +4821,102 @@
    "minzoom": 16
   },
   {
+   "id": "sidewalk_joints",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#e5e9ef",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     2.5,
+     17,
+     7,
+     18,
+     14,
+     20,
+     56
+    ],
+    "line-dasharray": [
+     0.025,
+     1.125
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17.5,
+     0,
+     18.25,
+     1
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
+   },
+   "minzoom": 17.5
+  },
+  {
    "id": "street_sidewalks",
    "type": "line",
    "source": "street-markings",
@@ -4856,6 +4952,62 @@
      14,
      20,
      56
+    ]
+   }
+  },
+  {
+   "id": "street_sidewalks_joints",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17.5,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "sidewalk"
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#e5e9ef",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     2.5,
+     17,
+     7,
+     18,
+     14,
+     20,
+     56
+    ],
+    "line-dasharray": [
+     0.025,
+     1.125
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17.5,
+     0,
+     18.25,
+     1
     ]
    }
   },

@@ -36,6 +36,7 @@ import { tilePoiImages } from './poi-symbols';
 import { locationZoom, tooFarToAnimate } from './start-view';
 import type { StartView } from './start-view';
 import { createMapOverlays } from './map-overlays';
+import { followStreetShapes } from './street-shapes';
 import { serverPlacesArea } from './server-area';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
@@ -89,6 +90,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     // Local PMTiles archives never expire; don't re-request tiles that are already cached.
     refreshExpiredTiles: false,
   });
+  followStreetShapes(map);
   const canvas = map.getCanvas();
   let keyboardPanning = false;
   map.on('moveend', () => { keyboardPanning = false; });

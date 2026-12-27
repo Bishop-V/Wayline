@@ -88,11 +88,11 @@ function linesOf(geometry: GeoJSON.Geometry): number[][][] {
   return geometry.type === 'MultiLineString' ? geometry.coordinates : [];
 }
 
-/** Keeps lines that come within half a screen of the view, so a short pan finds its shapes already drawn. */
+/** Keeps lines that come within one screen of the view, so panning finds its shapes already drawn. */
 function nearView(map: MapLibreMap) {
   const bounds = map.getBounds();
   const [west, south, east, north] = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
-  const x = (east - west) / 2, y = (north - south) / 2;
+  const x = east - west, y = north - south;
   const outside = (values: number[], low: number, high: number) => Math.max(...values) < low || Math.min(...values) > high;
   return (line: number[][]) => !outside(line.map(([lon]) => lon), west - x, east + x)
     && !outside(line.map(([, lat]) => lat), south - y, north + y);
@@ -189,14 +189,18 @@ function waysNearView(map: MapLibreMap) {
     back,
     backPoint,
     sidewalkWidth: widthAt(sidewalkWidth, 18) * metresPerPixel,
-    zebraPitch: 0.44 * widthAt(crossingDepth, 18) * metresPerPixel,
+    zebraPitch: 0.26 * widthAt(crossingDepth, 18) * metresPerPixel,
   };
 }
+
+/** Start computing street shapes below zoom 17 so curb sidewalks and crossings are warm before zooming past it. */
+const prewarmZoom = streetShapesZoom - 1.5;
 
 /** Keeps the shapes in step with the streets on screen. */
 export function followStreetShapes(map: MapLibreMap) {
   let shown: Record<string, string> = {};
   let style: unknown;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const show = (id: string, features: GeoJSON.Feature[]) => {
     const source = map.getSource(id) as GeoJSONSource | undefined;
     const next = JSON.stringify(features);
@@ -205,9 +209,10 @@ export function followStreetShapes(map: MapLibreMap) {
     source.setData({ type: 'FeatureCollection', features });
   };
   const update = () => {
+    if (timer) { clearTimeout(timer); timer = undefined; }
     // A new style starts with empty sources.
     if (map.style !== style) { style = map.style; shown = {}; }
-    if (!map.getSource(streetCornersSource) || map.getZoom() < streetShapesZoom) return;
+    if (!map.getSource(streetCornersSource) || map.getZoom() < prewarmZoom) return;
     const {
       streets,
       sidewalks,
@@ -221,6 +226,8 @@ export function followStreetShapes(map: MapLibreMap) {
       sidewalkWidth: width,
       zebraPitch,
     } = waysNearView(map);
+    // Avoid blanking already-drawn shapes during a transient mid-zoom tile reload.
+    if (!streets.length) return;
     const line = (coordinates: Position[], properties: Record<string, string>): GeoJSON.Feature =>
       ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates: back(coordinates) } });
 
@@ -251,10 +258,14 @@ export function followStreetShapes(map: MapLibreMap) {
       ...crossings.map((c) => line(c.line, { marking: 'crossing' })),
     ]);
   };
+  const schedule = () => {
+    if (!timer) timer = setTimeout(update, 150);
+  };
   // Tiles are in by the time the map is idle; a pan over loaded ones needn't wait for that.
   map.on('idle', update);
   map.on('moveend', update);
+  map.on('move', schedule);
   map.on('sourcedata', (event) => {
-    if (event.sourceId === streetMarkingsSource && event.isSourceLoaded) update();
+    if ((event.sourceId === 'basemap' || event.sourceId === streetMarkingsSource) && event.isSourceLoaded) update();
   });
 }
