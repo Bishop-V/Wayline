@@ -562,12 +562,18 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     if (lazyDetails) for (const layer of layersToCap) layer.maxzoom = streetShapesZoom;
     return layersToCap;
   };
-  const basemapFootpaths = capClose(footpathLayers({ ...mapped, filter: mappedFootpaths }, palette, 'footpath'));
+  const basemapFootpaths = capClose(footpathLayers({ ...mapped, filter: mappedFootpaths }, palette, 'footpath', {
+    flatFilter: ['all', mappedFootpaths, ['!=', 'kind_detail', 'steps']] as unknown as ExpressionSpecification,
+    stepsFilter: ['all', mappedFootpaths, ['==', 'kind_detail', 'steps']] as unknown as ExpressionSpecification,
+  }));
   const mappedSidewalks = capClose(sidewalkLayers({ ...mapped,
     filter: ['all', mapped.filter as LegacyFilterSpecification, ['==', 'kind_detail', 'sidewalk']] }, palette));
   const taggedSidewalks = capClose(sidewalkLayers(tagged, palette, tagged.id));
   const curbFootpaths = lazyDetails
-    ? footpathLayers(ground('curb_footpath', curbSidewalksSource, streetShapesZoom, isPath('footpath')), palette, 'curb_footpath') : [];
+    ? footpathLayers(ground('curb_footpath', curbSidewalksSource, streetShapesZoom, isPath('footpath')), palette, 'curb_footpath', {
+      flatFilter: ['all', isPath('footpath'), ['!=', ['get', 'steps'], 'yes']],
+      stepsFilter: ['all', isPath('footpath'), ['==', ['get', 'steps'], 'yes']],
+    }) : [];
   const curbSidewalkLines = lazyDetails
     ? sidewalkLayers(ground('curb_sidewalks', curbSidewalksSource, streetShapesZoom, isPath('sidewalk'), ['!', ['has', 'surface']]), palette, 'curb_sidewalks') : [];
   const isEdge = (layer: LayerSpecification) => layer.id.endsWith('_edge');

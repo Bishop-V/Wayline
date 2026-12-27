@@ -230,3 +230,37 @@ export function dedupeAndStitch(lines: Position[][], tolerance = 1.0): Position[
   // Filter out degenerate lines that might have ended up zero-length.
   return active.map(cleanLine).filter((line) => line.length >= 2).map(simplifyCollinear);
 }
+
+/**
+ * Inserts short straight collars flanking every bend sharper than ~4° so WebGL line-dasharray
+ * joints stay perpendicular along straight segments instead of shearing toward the miter vertex.
+ */
+export function addBendCollars(line: Position[], collar = 0.6): Position[] {
+  if (line.length < 3 || collar <= 0) return line;
+  const out: Position[] = [line[0]];
+  for (let i = 1; i < line.length - 1; i++) {
+    const prev = line[i - 1];
+    const curr = line[i];
+    const next = line[i + 1];
+    const inVec = sub(curr, prev);
+    const outVec = sub(next, curr);
+    const inLen = length(inVec);
+    const outLen = length(outVec);
+    const uIn = unit(inVec);
+    const uOut = unit(outVec);
+    if (uIn && uOut && dot(uIn, uOut) < 0.9975) {
+      if (inLen > collar * 2.5) {
+        const before = along(curr, uIn, -collar);
+        if (length(sub(before, out[out.length - 1])) > 0.15) out.push(before);
+      }
+      out.push(curr);
+      if (outLen > collar * 2.5) {
+        out.push(along(curr, uOut, collar));
+      }
+    } else {
+      out.push(curr);
+    }
+  }
+  out.push(line[line.length - 1]);
+  return cleanLine(out);
+}

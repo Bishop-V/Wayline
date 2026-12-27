@@ -7,7 +7,7 @@ import type { Position, Street } from './ground-geometry';
 import { dedupeAndStitch } from './line-stitch';
 import { roadWidth, sidewalkWidth, widthAt } from './map-detail';
 import { streetCorners, streetJunctions } from './street-corners';
-import { streetMarkingsSource } from './street-markings';
+import { crossingDepth, streetMarkingsSource } from './street-markings';
 
 /**
  * The street shapes the web map works out from what is on screen, since the basemap has only centre lines: rounded
@@ -49,7 +49,9 @@ function streetSpecAt18(properties: Basemap): { pixels: number; service: boolean
 const isSidewalk = ({ kind, kind_detail: detail, is_bridge: bridge, is_tunnel: tunnel }: Basemap) =>
   kind === 'path' && detail === 'sidewalk' && !bridge && !tunnel;
 const isFootpath = ({ kind, kind_detail: detail = '', is_bridge: bridge, is_tunnel: tunnel }: Basemap) =>
-  kind === 'path' && ['footway', 'pedestrian', 'steps'].includes(detail) && !bridge && !tunnel;
+  kind === 'path' && ['footway', 'pedestrian'].includes(detail) && !bridge && !tunnel;
+const isSteps = ({ kind, kind_detail: detail, is_bridge: bridge, is_tunnel: tunnel }: Basemap) =>
+  kind === 'path' && detail === 'steps' && !bridge && !tunnel;
 const isCrossing = ({ kind, kind_detail: detail, is_bridge: bridge, is_tunnel: tunnel }: Basemap) =>
   kind === 'path' && detail === 'crossing' && !bridge && !tunnel;
 
@@ -57,7 +59,12 @@ const isCrossing = ({ kind, kind_detail: detail, is_bridge: bridge, is_tunnel: t
 export function streetShapeStyle(web: boolean, color: string) {
   const layers: LayerSpecification[] = web
     ? [{ id: 'street_corners', type: 'fill', source: streetCornersSource, minzoom: streetShapesZoom, paint: { 'fill-color': color } }] : [];
-  const empty = (): GeoJSONSourceSpecification => ({ type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  const empty = (): GeoJSONSourceSpecification => ({
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] },
+    buffer: 64,
+    tolerance: 0.2,
+  });
   const sources: Record<string, GeoJSONSourceSpecification> = web
     ? {
       [streetCornersSource]: empty(),
@@ -96,6 +103,7 @@ function waysNearView(map: MapLibreMap) {
   const streetGroups = new Map<string, { width: number; service: boolean; lines: Position[][] }>();
   const rawBasemapSidewalks: Position[][] = [];
   const rawBasemapFootpaths: Position[][] = [];
+  const rawBasemapSteps: Position[][] = [];
   const rawBasemapCrossings: Position[][] = [];
 
   for (const { geometry, properties } of map.querySourceFeatures('basemap', { sourceLayer: 'roads' })) {
@@ -111,6 +119,8 @@ function waysNearView(map: MapLibreMap) {
       rawBasemapSidewalks.push(...metres(geometry));
     } else if (isFootpath(basemap)) {
       rawBasemapFootpaths.push(...metres(geometry));
+    } else if (isSteps(basemap)) {
+      rawBasemapSteps.push(...metres(geometry));
     } else if (isCrossing(basemap)) {
       rawBasemapCrossings.push(...metres(geometry));
     }
@@ -125,6 +135,7 @@ function waysNearView(map: MapLibreMap) {
 
   const rawSidewalks = dedupeAndStitch(rawBasemapSidewalks, 1.0);
   const rawFootpaths = dedupeAndStitch(rawBasemapFootpaths, 1.0);
+  const rawSteps = dedupeAndStitch(rawBasemapSteps, 1.0);
   const sidewalks: CurbSidewalk[] = rawSidewalks.map((line) => ({ line }));
   const rawCrossings: RawCrossing[] = dedupeAndStitch(rawBasemapCrossings, 1.5).map((line) => ({ line, style: 'zebra' }));
   const extraJunctions: Position[] = [];
@@ -156,11 +167,13 @@ function waysNearView(map: MapLibreMap) {
     sidewalks,
     rawSidewalks,
     footpaths: rawFootpaths,
+    steps: rawSteps,
     rawCrossings,
     extraJunctions,
     back,
     backPoint,
     sidewalkWidth: widthAt(sidewalkWidth, 18) * metresPerPixel,
+    zebraPitch: 0.44 * widthAt(crossingDepth, 18) * metresPerPixel,
   };
 }
 
@@ -184,11 +197,13 @@ export function followStreetShapes(map: MapLibreMap) {
       sidewalks,
       rawSidewalks,
       footpaths,
+      steps,
       rawCrossings,
       extraJunctions,
       back,
       backPoint,
       sidewalkWidth: width,
+      zebraPitch,
     } = waysNearView(map);
     const line = (coordinates: Position[], properties: Record<string, string>): GeoJSON.Feature =>
       ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates: back(coordinates) } });
@@ -200,12 +215,14 @@ export function followStreetShapes(map: MapLibreMap) {
     const curb = curbSidewalks(streets, corners, width);
     const curbLines = curb.lines(sidewalks);
     const extendedFootpaths = footpaths.map((fp) => curb.extendFootpath(fp, rawSidewalks));
+    const extendedSteps = steps.map((st) => curb.extendFootpath(st, rawSidewalks));
     show(curbSidewalksSource, [
       ...curbLines.map(({ line: sw, surface }) => line(sw, { path: 'sidewalk', ...(surface ? { surface } : {}) })),
       ...extendedFootpaths.map((fp) => line(fp, { path: 'footpath' })),
+      ...extendedSteps.map((st) => line(st, { path: 'footpath', steps: 'yes' })),
     ]);
 
-    const crossings = curbCrossings(streets, corners, rawCrossings);
+    const crossings = curbCrossings(streets, corners, rawCrossings, { zebraPitch });
     show(curbCrossingsSource, crossings.map((c) => line(c.line, { marking: 'crossing', style: c.style })));
 
     const junctions = [...streetJunctions(streets), ...extraJunctions];

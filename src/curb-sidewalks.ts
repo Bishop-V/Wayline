@@ -1,6 +1,6 @@
 import { along, length, nearest, segmentGrid, segmentsOf, sub, touch } from './ground-geometry';
 import type { Position, Segment, Street } from './ground-geometry';
-import { dedupeAndStitch } from './line-stitch';
+import { addBendCollars, dedupeAndStitch } from './line-stitch';
 import type { Corner } from './street-corners';
 
 /**
@@ -220,20 +220,6 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       }
       if (entryIdx < 0 || exitIdx < 0 || exitIdx <= entryIdx) continue;
 
-      // Only replace if some point or segment between entryIdx and exitIdx deviates from the arc.
-      let needsWrap = false;
-      for (let i = entryIdx; i < exitIdx; i++) {
-        const p = current[i];
-        const q = current[i + 1];
-        const mid = along(p, sub(q, p), 0.5);
-        const dMid = length(sub(mid, corner.centre));
-        if (length(sub(q, p)) > 1.8 || Math.abs(dMid - sw.radius) > 0.35) {
-          needsWrap = true;
-          break;
-        }
-      }
-      if (!needsWrap) continue;
-
       const arcPts = sw.arc(reverse);
       const before = current.slice(0, entryIdx + 1);
       const after = current.slice(exitIdx);
@@ -256,7 +242,7 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     const trimmed = moved.filter((point, i) => i === 0 || i === moved.length - 1 || !insideRoad(point, -0.5));
     const deduped = trimmed.filter((point, i) => !i || length(sub(point, trimmed[i - 1])) > 0.05);
     if (deduped.length < 2) return [];
-    return wrapWithinLine(deduped);
+    return addBendCollars(wrapWithinLine(deduped), 0.6);
   };
 
   /** Trims endpoint overshoot past a corner's 0.5 m straight collar along its arm. */
@@ -365,7 +351,7 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
         const covered = pts.filter((p) => surfacedGrid(p).some((seg) => nearest(p, seg).distance <= 1.2)).length;
         return covered < pts.length * 0.8;
       });
-      return bridgeCorners(filtered);
+      return bridgeCorners(filtered).map((item) => ({ ...item, line: addBendCollars(item.line, 0.6) }));
     },
     link,
     /**

@@ -53,10 +53,11 @@ function laneLines(theme: Theme): LayerSpecification[] {
     return {
       id: 'street_lanes_' + line, type: 'line', source: streetMarkingsSource, minzoom: streetMarkingZoom.lanes,
       filter: ['all', marking('lanes'), ['>', ['get', 'lanes'], line]],
-      layout: { 'line-join': 'round' },
+      layout: { 'line-join': 'round', 'line-cap': 'butt' },
       paint: {
         'line-color': byRoad(colors.highwayLane, colors.localLane, colors.lane),
         'line-width': ['interpolate', ['exponential', 2], ['zoom'], streetMarkingZoom.lanes, 0.6, 18, 0.8, 20, 2],
+        'line-dasharray': [4, 4],
         'line-offset': ['interpolate', ['exponential', 1.6], ['zoom'], ...laneStops.flatMap((zoom) => [zoom, ['*', share,
           byRoad(widthAt(roadWidth.highway, zoom) / 2, widthAt(roadWidth.local, zoom) / 2, widthAt(roadWidth.major, zoom) / 2)]])],
         'line-opacity': fade(streetMarkingZoom.lanes),
