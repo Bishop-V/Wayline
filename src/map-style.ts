@@ -86,6 +86,15 @@ function closeTrails(layer: LayerSpecification): LayerSpecification {
   return { ...layer, paint: { ...layer.paint, 'line-opacity': ['step', ['zoom'], 1, roadBands.sidewalk.zoom, ['case', isBand, 0, 1]] } } as LayerSpecification;
 }
 
+/**
+ * Unnamed walkways before they become dotted bands: a pale line, so a park shows its paths and the short
+ * ones between a town's buildings don't stand out as green scraps.
+ */
+function townWalkway(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>): LayerSpecification {
+  return { ...layer, maxzoom: roadBands.sidewalk.zoom,
+    ...(layer.id.includes('_casing') ? {} : { paint: { ...layer.paint, 'line-color': palette.walkway } }) } as LayerSpecification;
+}
+
 function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>): LayerSpecification[] {
   if (layer.type !== 'line' && layer.type !== 'symbol') return [layer];
   const { id } = layer;
@@ -124,7 +133,7 @@ function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPal
   if (otherRoadLayer.test(id)) return [
     id === 'roads_other' ? squareEnds(band('', roadBands.access.zoom, accessRoad)) : band('', roadBands.access.zoom, accessRoad),
     closeTrails(band('_path', roadBands.trail.zoom, id === 'roads_other' ? ['all', trail, ['!=', 'kind_detail', 'cycleway']] : trail)),
-    { ...band('_walkway', roadBands.walkway.zoom, walkway), maxzoom: roadBands.sidewalk.zoom },
+    townWalkway(band('_walkway', roadBands.walkway.zoom, ['all', walkway, notTunnel, ['!=', 'kind_detail', 'corridor']]), palette),
     band('_sidewalk', roadBands.sidewalk.zoom, sidewalk),
   ];
   return [layer];
@@ -273,9 +282,11 @@ const pathWidth: WidthStops = [[14, 0.8], [17, 2], [20, 3.5]];
 // Sidewalks are bands on the ground, doubling with each zoom, wide enough to reach the edge of the street beside them.
 const localCasing = /^roads_(?:(?:tunnels|bridges)_)?minor_casing$/;
 const localFill = /^roads_(?:bridges_)?minor(?:_access)?$/;
+const mainFill = /^roads_(?:(?:tunnels|bridges)_)?major$/;
 const mainCasing = /^roads_(?:(?:tunnels|bridges)_)?major_casing(?:_early|_late)?$/;
 /** Cross ticks on railway track: their length, thickness and spacing in CSS pixels. */
 const railTicks = { length: 8, thickness: 1.5, every: 27, zoom: 13.5 };
+const isMainlineRail: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'rail'];
 const raisedCasings = ['roads_major_casing_early', 'roads_highway_casing_early'];
 const stackedRoad = /^roads_(?:bridges|tunnels)_/;
 
@@ -397,10 +408,25 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     }
     // Each track is its own pale hairline, so a rail yard reads as texture, not as a dark block.
     if (layer.id === 'roads_rail' && layer.type === 'line') {
-      // Yards and sidings, where the basemap says so, wait until close in.
-      layer.filter = ['all', ['==', ['get', 'kind'], 'rail'], ['step', ['zoom'], ['!', ['has', 'service']], 14, true]];
+      // Yards and sidings, where the basemap says so, wait until close in, and none draws in a tunnel. Nor does a subway's
+      // tunnel, as its track would lie on top of the streets above it. A main line goes on through its tunnels until
+      // buildings and wide streets show, so a railway under a station or a street isn't cut in two.
+      const inTunnel: ExpressionSpecification = ['has', 'is_tunnel'];
+      const mainLine: ExpressionSpecification = ['!', ['has', 'service']];
+      layer.filter = ['all', ['==', ['get', 'kind'], 'rail'], ['step', ['zoom'],
+        ['all', mainLine, ['any', ['!', inTunnel], isMainlineRail]], 14,
+        ['any', ['!', inTunnel], ['all', mainLine, isMainlineRail]], closeStreetTunnels, ['!', inTunnel]]];
       layer.layout = { ...layer.layout, 'line-join': 'round', 'line-cap': 'round' };
       layer.paint = { 'line-color': palette.railway, 'line-width': 1 };
+    }
+    if (mainFill.test(layer.id) && layer.type === 'line') {
+      // Where two main roads cross, the higher class lies on top, so pale main streets don't cut a numbered route into
+      // dashes at every crossing.
+      layer.layout = { ...layer.layout, 'line-sort-key': ['case', isTrunk, 3, isNumberedRoute, 2, ['any', isPrimary, isPrimaryStreet], 1, 0] };
+    }
+    if (layer.id === 'landuse_park' && layer.type === 'fill') {
+      // Parks and forests fade in, and while they do, the soft edge of each shape would show as a seam wherever two meet.
+      layer.paint = { ...layer.paint, 'fill-antialias': ['step', ['zoom'], false, 11, true] };
     }
     const trunkColor = trunkColors[layer.id];
     if (trunkColor && layer.type === 'line') {
@@ -626,6 +652,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     if (layer.id === 'roads_minor_service') return [...roadLayers(layer, palette), parkingAisleLayer(theme)];
     if (layer.id === 'roads_rail' && layer.type === 'line') return [layer, {
       ...layer, id: 'roads_rail_ticks', minzoom: railTicks.zoom,
+      filter: ['all', layer.filter as ExpressionSpecification, ['!', ['has', 'is_tunnel']]],
       // Square ends, or each tick would grow into a blob.
       layout: { ...layer.layout, 'line-cap': 'butt' },
       // A wide line cut into very short dashes: the width is the tick's length, and dashes are in line widths.
