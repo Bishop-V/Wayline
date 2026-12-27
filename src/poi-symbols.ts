@@ -1,9 +1,9 @@
 import {
   Armchair, Baby, Backpack, Banknote, Bath, BedDouble, Beer, Bike, Blinds, BookOpen, Building2, BusFront, Cake,
   Camera, Candy, CarFront, Caravan, Castle, Clapperboard, Coffee, CookingPot, Croissant, CupSoda, Dice3, Dices, DoorOpen, Drama,
-  Droplets, Dumbbell, Ear, Feather, Film, Fish, Flame, Flower, Flower2, Footprints, Fuel, Gamepad2, Gavel, Gem, Gift,
+  Droplets, Dumbbell, Ear, Factory, Feather, Film, Fish, Flame, Flower, Flower2, Footprints, Fuel, Gamepad2, Gavel, Gem, Gift,
   GlassWater, Glasses, GraduationCap, Guitar, Hammer, HandCoins, HandHeart, IceCreamCone, Info, Key, Lamp, Landmark,
-  LandPlot, Laptop, Leaf, Library, Luggage, Mail, Martini, Milk, MoonStar, Mountain, Music, Newspaper, Nut, Package,
+  LandPlot, Laptop, Leaf, Library, Luggage, Mail, MapPin, Martini, Milk, MoonStar, Mountain, Music, Newspaper, Nut, Package,
   PaintBucket, Paintbrush, Palette, PawPrint, PenTool, PencilRuler, Pill, Plane, PlugZap, Plus, Printer, Sailboat, Scooter, Ship,
   Sandwich, Scissors, Shield, Shirt, ShoppingBag, ShoppingCart, Siren, Smartphone, Snowflake, Sofa, Sparkles,
   Speaker, Sprout, Stethoscope, Store, Target, Tent, Ticket, Toilet, ToyBrick, Tractor, TramFront, TreePine, Trees, Trophy,
@@ -261,6 +261,22 @@ category(HandHeart, colors.civic, 16, ['social_facility', 'social_centre', 'anim
 category(Info, colors.sights, 17, ['information']);
 category(venueSign, colors.attractions, 15, ['conference_centre', 'events_venue', 'exhibition_centre'], 13.5);
 category(Building2, colors.services, 16, ['studio', 'research_institute']);
+category(Factory, colors.services, 16, ['industrial', 'works']);
+category(Package, colors.services, 17.5, ['parcel_locker']);
+category(BookOpen, colors.services, 17.5, ['public_bookcase']);
+category(TramFront, colors.stop, 17.5, ['subway_entrance', 'train_station_entrance']);
+category(Trees, colors.nature, 15, ['recreation_ground', 'pitch', 'allotments']);
+
+/**
+ * Kinds with a name to search for but nothing to pin: streets, land and water, whose names the map writes itself, and
+ * parking machines and phone boxes, of which one street can hold a dozen.
+ */
+const unpinnedKinds = new Set(['residential', 'pedestrian', 'living_street', 'service', 'unclassified', 'tertiary', 'secondary',
+  'primary', 'trunk', 'motorway', 'footway', 'path', 'cycleway', 'steps', 'track', 'water', 'grass', 'peninsula', 'island', 'islet',
+  'construction', 'vending_machine', 'telephone']);
+
+/** Whether a place of this kind gets a pin on the map by itself. Selected places and search results always have one. */
+export const isPinnedKind = (kind: string) => !unpinnedKinds.has(kind);
 
 const tileOnlySymbols = new Map<string, Pick<SymbolStyle, 'glyph' | 'color'>>([
   ['animal', { glyph: PawPrint, color: colors.sights }],
@@ -276,6 +292,7 @@ const tileOnlySymbols = new Map<string, Pick<SymbolStyle, 'glyph' | 'color'>>([
 
 // Places without a category of their own are nearly always shops or services, so the fallback is a shopfront.
 const generic: SymbolStyle = { glyph: Store, color: colors.generic, zoom: 17.5 };
+const unpinned: Pick<SymbolStyle, 'glyph' | 'color'> = { glyph: MapPin, color: colors.generic };
 // A named building is just a building, even on a campus, so it gets a building sign and no school cap.
 const campusBuilding: SymbolStyle = { glyph: Building2, color: colors.services, zoom: 15.75 };
 const worshipIcons = new Map<string, IconNode>([
@@ -294,7 +311,7 @@ export function poiStyle(kind: string, campus?: true) {
 /** The glyph and colour a kind is drawn with, the same on the map, in lists and on the place page. */
 export function poiSymbol(kind: string, campus?: true): Pick<SymbolStyle, 'glyph' | 'color'> {
   if (campus && kind === 'building') return campusBuilding;
-  return styles.get(kind) ?? tileOnlySymbols.get(kind) ?? generic;
+  return styles.get(kind) ?? tileOnlySymbols.get(kind) ?? (unpinnedKinds.has(kind) ? unpinned : generic);
 }
 
 /** The colour of a kind's own category, or undefined for a kind with none, such as a town or an unknown tag. */
@@ -368,8 +385,8 @@ const transitKinds = new Set(['station', 'railway_station', 'ferry_terminal', 't
 /** A stop or station: its pin says enough without a name, and it is never left out to thin the map. */
 export const isTransitKind = (kind: string) => transitKinds.has(kind);
 
-/** Bikes, scooters and shared cars waiting to be picked up. Their square badge says enough on the map. */
-export const vehicleStandKinds = new Set(['bicycle_rental', 'bicycle_parking', 'bicycle_repair_station',
+/** Bikes, scooters and shared cars waiting to be picked up, and a station's doors. Their square badge says enough on the map. */
+export const vehicleStandKinds = new Set(['subway_entrance', 'train_station_entrance', 'bicycle_rental', 'bicycle_parking', 'bicycle_repair_station',
   'kick-scooter_rental', 'car_sharing']);
 
 /** Kinds drawn as a square badge rather than a pointed pin: everything you board or ride from. */

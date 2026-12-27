@@ -661,8 +661,10 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     }];
     if (layer.id === 'buildings' && layer.type === 'fill') return [
       ...parkingLayers(theme),
-      { ...layer, filter: ['==', 'kind', 'building'] },
-      { ...layer, id: 'building_parts', minzoom: mapDetail.buildingPart, filter: ['==', 'kind', 'building_part'] },
+      // An underground station or car park is mapped as a building too, and would cover the streets above it.
+      { ...layer, filter: ['all', ['==', 'kind', 'building'], ['any', ['!has', 'layer'], ['>=', 'layer', 0]]] },
+      { ...layer, id: 'building_parts', minzoom: mapDetail.buildingPart,
+        filter: ['all', ['==', 'kind', 'building_part'], ['any', ['!has', 'layer'], ['>=', 'layer', 0]]] },
     ];
     return roadLayers(layer, palette);
   }

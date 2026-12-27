@@ -9,7 +9,7 @@ import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
 import {
   earlyKinds, earlyKindsZoom, hasKindLine, innerAreaKinds, innerAreaLabelScale, isBadgeKind, isRoundBadgeKind, isTransitKind, poiLabelKey,
-  poiMinZoom, poiPriority, vehicleStandKinds,
+  isPinnedKind, poiMinZoom, poiPriority, vehicleStandKinds,
 } from './poi-symbols';
 import { facilityBadgeSize } from './facility-icons';
 import type { SavedMark } from './saved-lists';
@@ -430,7 +430,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         let bucket = placeCells.get(cell);
         if (!bucket) {
           bucket = placeIndex.cell(cell)
-            .filter(({ place }) => !isLocality(place) && (place.kind !== 'building' || place.campus))
+            .filter(({ place }) => !isLocality(place) && isPinnedKind(place.kind) && (place.kind !== 'building' || place.campus))
             .map(({ place, order }) => {
               const minZoom = poiMinZoom(place);
               return { place, order, minZoom, priority: poiPriority(place, minZoom) };

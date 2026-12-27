@@ -433,6 +433,16 @@ test('railway track is a pale hairline with ticks close in, and yards wait until
   }
 });
 
+test('an underground station or car park mapped as a building does not cover the streets', () => {
+  for (const id of ['buildings', 'building_parts']) {
+    const layer = mapStyle('light').layers.find((candidate) => candidate.id === id) as { filter: never };
+    const { filter } = featureFilter(layer.filter, 'filter');
+    const draws = (properties: Record<string, unknown>) =>
+      filter({ zoom: 17 } as never, { type: 3, properties: { kind: id === 'buildings' ? 'building' : 'building_part', ...properties } } as never);
+    assert.deepEqual([{}, { layer: 0 }, { layer: 1 }, { layer: -1 }].map(draws), [true, true, true, false], id);
+  }
+});
+
 test('subway tunnels never draw as track, and a main line runs on through a tunnel until close in, without ticks', () => {
   const layers = mapStyle('light').layers;
   const draws = (id: string, zoom: number, properties: Record<string, unknown>) =>
