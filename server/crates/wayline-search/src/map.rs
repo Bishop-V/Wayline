@@ -7,8 +7,7 @@ use wayline_model::{FoundIn, ResultType, SearchResult};
 use crate::{
     Search,
     abbreviations::same_word,
-    index::{other_readings, without_apostrophes},
-    normalise,
+    words::{normalise, other_readings, without_apostrophes},
 };
 
 /// The most map tiles a search reads around the point: about 15 km each way in a mid-latitude
