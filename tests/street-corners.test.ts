@@ -91,3 +91,24 @@ test('closed-loop roundabout wraps arms continuously and short arms clamp radius
   assert.ok(acute.every((c) => c.centre[1] <= 0 || Math.hypot(c.centre[0], c.centre[1]) < 20));
   assert.equal(acute.filter((c) => c.centre[0] > 0 && c.centre[1] > 0).length, 0);
 });
+
+test('dual-carriageway # intersection emits no interior fillets inside the overlapping roadbed', () => {
+  // Two parallel carriageways in each direction spaced 14 m apart with 16 m road widths (overlapping medians).
+  const streets = [
+    street(16, [-60, -7], [60, -7]),
+    street(16, [-60, 7], [60, 7]),
+    street(16, [-7, -60], [-7, 60]),
+    street(16, [7, -60], [7, 60]),
+  ];
+  const result = corners.streetCorners(streets);
+  assert.equal(result.length, 4);
+  for (const c of result) {
+    const midAngle = c.from + c.sweep / 2;
+    const arcMid: [number, number] = [
+      c.centre[0] + c.radius * Math.cos(midAngle),
+      c.centre[1] + c.radius * Math.sin(midAngle),
+    ];
+    assert.ok(Math.abs(arcMid[0]) > 14 && Math.abs(arcMid[1]) > 14, `interior fillet at ${arcMid}`);
+  }
+});
+

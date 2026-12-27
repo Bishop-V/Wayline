@@ -1,7 +1,7 @@
 import { language_script_pairs, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, worldView } from './map-detail';
+import { bikeLaneWidth, closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, worldView } from './map-detail';
 import type { WidthStops } from './map-detail';
 import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './region';
 import { sideStreetsLayer, sideStreetsSource } from './side-streets';
@@ -79,13 +79,11 @@ const squareEnds = <Layer extends LayerSpecification>(layer: Layer): Layer =>
   ({ ...layer, layout: { ...layer.layout, 'line-cap': laneCap } });
 
 /**
- * Trails close in, without the named footpaths, which are bands there, and without a bike path mapped beside a street
- * under its name: the street covers all but a sliver of it along the edge.
+ * Trails close in, without the named footpaths, which are bands there.
  */
 function closeTrails(layer: LayerSpecification): LayerSpecification {
   const isBand: ExpressionSpecification = ['!', ['in', ['get', 'kind_detail'], ['literal', trailKinds]]];
-  return { ...layer, paint: { ...layer.paint, 'line-opacity': ['step', ['zoom'], 1, roadBands.sidewalk.zoom, ['case', isBand, 0, 1],
-    closeColorZooms[0], ['case', ['any', isBand, streetBikeway], 0, 1]] } } as LayerSpecification;
+  return { ...layer, paint: { ...layer.paint, 'line-opacity': ['step', ['zoom'], 1, roadBands.sidewalk.zoom, ['case', isBand, 0, 1]] } } as LayerSpecification;
 }
 
 function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>): LayerSpecification[] {
@@ -125,7 +123,7 @@ function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPal
   ];
   if (otherRoadLayer.test(id)) return [
     id === 'roads_other' ? squareEnds(band('', roadBands.access.zoom, accessRoad)) : band('', roadBands.access.zoom, accessRoad),
-    closeTrails(band('_path', roadBands.trail.zoom, trail)),
+    closeTrails(band('_path', roadBands.trail.zoom, id === 'roads_other' ? ['all', trail, ['!=', 'kind_detail', 'cycleway']] : trail)),
     { ...band('_walkway', roadBands.walkway.zoom, walkway), maxzoom: roadBands.sidewalk.zoom },
     band('_sidewalk', roadBands.sidewalk.zoom, sidewalk),
   ];
@@ -534,10 +532,19 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // Crosswalks draw over the road they cross, with the lane lines and turn arrows, above every road at ground level.
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
-  // Rounded corners lie under the crosswalks and lines.
+  // Rounded corners lie under the bike lanes, crosswalks and lines.
   const corners = streetShapeStyle(lazyDetails, palette.streetClose);
+  // Dedicated bike lanes draw cleanly above wide close-in streets and sidewalks, under crosswalks and lane lines.
+  const bikeLanes: LayerSpecification = {
+    id: 'roads_other_cycleway', type: 'line', source: 'basemap', 'source-layer': 'roads',
+    minzoom: roadBands.trail.zoom,
+    filter: ['all', ['==', ['get', 'kind'], 'path'], ['==', ['get', 'kind_detail'], 'cycleway'], ['!', ['has', 'is_bridge']], ['!', ['has', 'is_tunnel']]],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': palette.bikeLane, 'line-width': widthCurve(bikeLaneWidth), 'line-opacity': 0.9 },
+  };
   const surfaceMarkings = [
     ...corners.layers,
+    bikeLanes,
     surfaceCrossing(theme, crossing, lazyDetails),
     ...streetMarkingLayers(theme, crossing, { crossingSource: lazyDetails ? curbCrossingsSource : streetMarkingsSource }),
   ];
@@ -588,7 +595,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetShapesZoom,
       ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette, 'footpath'),
     ...sidewalkFills,
-    ...surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetShapesZoom }, palette),
+    ...(!lazyDetails ? surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetShapesZoom }, palette) : []),
     ...curbSidewalkFills,
     ...(lazyDetails ? [
       ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette),

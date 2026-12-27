@@ -5,7 +5,7 @@ import { curbSidewalks } from './curb-sidewalks';
 import type { CurbSidewalk } from './curb-sidewalks';
 import type { Position, Street } from './ground-geometry';
 import { dedupeAndStitch } from './line-stitch';
-import { roadWidth, sidewalkWidth, widthAt } from './map-detail';
+import { closeColorZooms, roadWidth, sidewalkWidth, widthAt } from './map-detail';
 import { streetCorners, streetJunctions } from './street-corners';
 import { crossingDepth, streetMarkingsSource } from './street-markings';
 
@@ -52,13 +52,21 @@ const isFootpath = ({ kind, kind_detail: detail = '', is_bridge: bridge, is_tunn
   kind === 'path' && ['footway', 'pedestrian'].includes(detail) && !bridge && !tunnel;
 const isSteps = ({ kind, kind_detail: detail, is_bridge: bridge, is_tunnel: tunnel }: Basemap) =>
   kind === 'path' && detail === 'steps' && !bridge && !tunnel;
+const isTrail = ({ kind, kind_detail: detail = '', is_bridge: bridge, is_tunnel: tunnel }: Basemap) =>
+  kind === 'path' && ['cycleway', 'path'].includes(detail) && !bridge && !tunnel;
 const isCrossing = ({ kind, kind_detail: detail, is_bridge: bridge, is_tunnel: tunnel }: Basemap) =>
   kind === 'path' && detail === 'crossing' && !bridge && !tunnel;
 
 /** The corners' layer and the shapes' empty sources for a style. Only the web map can work the shapes out. */
 export function streetShapeStyle(web: boolean, color: string) {
   const layers: LayerSpecification[] = web
-    ? [{ id: 'street_corners', type: 'fill', source: streetCornersSource, minzoom: streetShapesZoom, paint: { 'fill-color': color } }] : [];
+    ? [{
+      id: 'street_corners',
+      type: 'fill',
+      source: streetCornersSource,
+      minzoom: closeColorZooms[1],
+      paint: { 'fill-color': color },
+    }] : [];
   const empty = (): GeoJSONSourceSpecification => ({
     type: 'geojson',
     data: { type: 'FeatureCollection', features: [] },
@@ -104,6 +112,7 @@ function waysNearView(map: MapLibreMap) {
   const rawBasemapSidewalks: Position[][] = [];
   const rawBasemapFootpaths: Position[][] = [];
   const rawBasemapSteps: Position[][] = [];
+  const rawBasemapTrails: Position[][] = [];
   const rawBasemapCrossings: Position[][] = [];
 
   for (const { geometry, properties } of map.querySourceFeatures('basemap', { sourceLayer: 'roads' })) {
@@ -121,6 +130,8 @@ function waysNearView(map: MapLibreMap) {
       rawBasemapFootpaths.push(...metres(geometry));
     } else if (isSteps(basemap)) {
       rawBasemapSteps.push(...metres(geometry));
+    } else if (isTrail(basemap)) {
+      rawBasemapTrails.push(...metres(geometry));
     } else if (isCrossing(basemap)) {
       rawBasemapCrossings.push(...metres(geometry));
     }
@@ -136,8 +147,13 @@ function waysNearView(map: MapLibreMap) {
   const rawSidewalks = dedupeAndStitch(rawBasemapSidewalks, 1.0);
   const rawFootpaths = dedupeAndStitch(rawBasemapFootpaths, 1.0);
   const rawSteps = dedupeAndStitch(rawBasemapSteps, 1.0);
+  const rawTrails = dedupeAndStitch(rawBasemapTrails, 1.0);
   const sidewalks: CurbSidewalk[] = rawSidewalks.map((line) => ({ line }));
-  const rawCrossings: RawCrossing[] = dedupeAndStitch(rawBasemapCrossings, 1.5).map((line) => ({ line, style: 'zebra' }));
+  const rawCrossings: RawCrossing[] = [
+    ...dedupeAndStitch(rawBasemapCrossings, 1.5).map((line) => ({ line, style: 'zebra' })),
+    ...[...rawSidewalks, ...rawFootpaths, ...rawSteps, ...rawTrails]
+      .map((line) => ({ line, style: 'zebra', implicit: true })),
+  ];
   const extraJunctions: Position[] = [];
 
   const markings = map.getSource(streetMarkingsSource) ? map.querySourceFeatures(streetMarkingsSource) : [];

@@ -8,7 +8,7 @@ import type { Corner } from './street-corners';
  * basemap/tile/street-marking features.
  */
 
-export type RawCrossing = { line: Position[]; style?: string; unmarked?: boolean; fromMarkings?: boolean };
+export type RawCrossing = { line: Position[]; style?: string; unmarked?: boolean; fromMarkings?: boolean; implicit?: boolean };
 export type ClippedCrossing = { line: Position[]; style: string; center: Position };
 
 /** Crisp gutter margin inside both curbs so zebra bars never touch the sidewalk. */
@@ -19,6 +19,10 @@ const snapPerpendicularCos = Math.cos(15 * Math.PI / 180);
 const maxSkewCos = Math.cos(35 * Math.PI / 180);
 /** Minimum angle between crossing and street (~20°) so parallel paths aren't treated as crossings. */
 const minCrossSin = 0.34;
+/** Minimum angle (30°) for implicit walkway/trail crossings so grazing lines aren't treated as crossings. */
+const minImplicitCrossSin = 0.5;
+/** Minimum perpendicular distance (m) an implicit path must reach on each side of a street centreline. */
+const minImplicitReach = 1.5;
 const minCrossingLength = 1.5;
 const dedupeDistance = 3.5;
 
@@ -68,10 +72,10 @@ function clearCorners(end: Position, towardCenter: Position, corners: Corner[]):
   const span = length(sub(towardCenter, end));
   if (span < 0.1) return result;
   const stepDir = unit(sub(towardCenter, end))!;
+  const maxWalk = Math.min(span * 0.45, 2.0);
   for (const corner of corners) {
     if (!inCornerWedge(result, corner)) continue;
-    // Step inward up to half the crossing span (never inverting past the center).
-    for (let walked = 0.25; walked <= span * 0.8; walked += 0.25) {
+    for (let walked = 0.25; walked <= maxWalk; walked += 0.25) {
       const candidate = along(result, stepDir, walked);
       if (!inCornerWedge(candidate, corner)) {
         result = candidate;
@@ -91,7 +95,104 @@ function stylePriority(raw: RawCrossing): number {
     if (style && style !== 'unknown') return 20;
     return 10;
   }
+  if (raw.implicit) return 5;
   return 15; // Basemap fallback zebra.
+}
+
+/** Checks that a polyline reaches at least `minImplicitReach` perpendicularly away from `seg` on both sides. */
+function reachesBothSides(
+  line: Position[],
+  beforeIdx: number,
+  afterIdx: number,
+  origin: Position,
+  normal: Position,
+): boolean {
+  let maxNeg = 0;
+  let maxPos = 0;
+  for (let k = beforeIdx; k >= 0; k--) {
+    const off = dot(sub(line[k], origin), normal);
+    if (off < maxNeg) maxNeg = off;
+    if (off > maxPos) maxPos = off;
+    if (maxNeg <= -minImplicitReach && maxPos >= minImplicitReach) return true;
+    // Stop scanning far away along the polyline to stay local to this crossing.
+    if (k < beforeIdx && length(sub(line[k], origin)) > 25) break;
+  }
+  for (let k = afterIdx; k < line.length; k++) {
+    const off = dot(sub(line[k], origin), normal);
+    if (off < maxNeg) maxNeg = off;
+    if (off > maxPos) maxPos = off;
+    if (maxNeg <= -minImplicitReach && maxPos >= minImplicitReach) return true;
+    if (k > afterIdx && length(sub(line[k], origin)) > 25) break;
+  }
+  return maxNeg <= -minImplicitReach && maxPos >= minImplicitReach;
+}
+
+/** Detects genuine crossings where an implicit walkway/trail polyline crosses a non-service street centreline. */
+function implicitHits(
+  line: Position[],
+  streets: Street[],
+  near: (p: Position) => Segment[],
+): { point: Position; seg: Segment; dir: Position }[] {
+  const hits: { point: Position; seg: Segment; dir: Position }[] = [];
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const b = line[i];
+    const segDir = unit(sub(b, a));
+    if (!segDir) continue;
+    const mid = along(a, sub(b, a), 0.5);
+    const checked = new Set<Segment>();
+    for (const s of [...near(a), ...near(mid), ...near(b)]) {
+      if (checked.has(s)) continue;
+      checked.add(s);
+      if (streets[s.street].service) continue;
+      const streetVec = sub(s.b, s.a);
+      const streetDir = unit(streetVec);
+      if (!streetDir) continue;
+      const normal: Position = [-streetDir[1], streetDir[0]];
+      const denom = cross(sub(b, a), streetVec);
+      if (Math.abs(denom) >= 1e-9) {
+        const qp = sub(s.a, a);
+        const t = cross(qp, streetVec) / denom;
+        const u = cross(qp, sub(b, a)) / denom;
+        if (t > 0.001 && t < 0.999 && u >= -0.02 && u <= 1.02) {
+          if (Math.abs(cross(segDir, streetDir)) < minImplicitCrossSin) continue;
+          const p = along(a, sub(b, a), t);
+          if (reachesBothSides(line, i - 1, i, p, normal)) {
+            hits.push({ point: p, seg: s, dir: segDir });
+          }
+        }
+      }
+    }
+  }
+  // Shared-node crossings: an interior vertex lies within 0.5 m of the street centreline with arms on opposite sides.
+  for (let i = 1; i < line.length - 1; i++) {
+    const prev = line[i - 1];
+    const v = line[i];
+    const next = line[i + 1];
+    const crossDir = unit(sub(next, prev));
+    if (!crossDir) continue;
+    const checked = new Set<Segment>();
+    for (const s of near(v)) {
+      if (checked.has(s)) continue;
+      checked.add(s);
+      if (streets[s.street].service) continue;
+      const streetDir = unit(sub(s.b, s.a));
+      if (!streetDir) continue;
+      const { t, distance } = nearest(v, s);
+      if (distance > 0.5 || t < -0.02 || t > 1.02) continue;
+      const normal: Position = [-streetDir[1], streetDir[0]];
+      const p = along(s.a, sub(s.b, s.a), Math.max(0, Math.min(1, t)));
+      const offPrev = dot(sub(prev, p), normal);
+      const offNext = dot(sub(next, p), normal);
+      if (offPrev * offNext >= 0) continue;
+      if (Math.abs(cross(crossDir, streetDir)) < minImplicitCrossSin) continue;
+      if (hits.some((h) => h.seg.street === s.street && length(sub(h.point, p)) < 1.5)) continue;
+      if (reachesBothSides(line, i - 1, i + 1, p, normal)) {
+        hits.push({ point: p, seg: s, dir: crossDir });
+      }
+    }
+  }
+  return hits;
 }
 
 type Candidate = {
@@ -122,38 +223,42 @@ export function curbCrossings(
     if (!rawDir) continue;
 
     // Collect street intersections along every segment of the raw crossing.
-    const hits: { point: Position; seg: Segment; dir: Position }[] = [];
-    for (let i = 1; i < raw.line.length; i++) {
-      const a = raw.line[i - 1];
-      const b = raw.line[i];
-      const segDir = unit(sub(b, a));
-      if (!segDir) continue;
-      const mid = along(a, sub(b, a), 0.5);
-      const checked = new Set<Segment>();
-      for (const s of [...near(a), ...near(mid), ...near(b)]) {
-        if (checked.has(s)) continue;
-        checked.add(s);
-        const streetDir = unit(sub(s.b, s.a));
-        if (!streetDir || Math.abs(cross(segDir, streetDir)) < minCrossSin) continue;
-        const p = intersection(a, b, s.a, s.b);
-        if (p) hits.push({ point: p, seg: s, dir: segDir });
-      }
-    }
-
-    // Fallback for short / point-derived crossings that didn't quite cross a street centreline.
-    if (!hits.length) {
-      const mid = along(raw.line[0], sub(raw.line[raw.line.length - 1], raw.line[0]), 0.5);
-      let best: { seg: Segment; point: Position; dist: number } | undefined;
-      for (const s of near(mid)) {
-        const street = streets[s.street];
-        const streetDir = unit(sub(s.b, s.a));
-        if (!streetDir || Math.abs(cross(rawDir, streetDir)) < minCrossSin) continue;
-        const { t, distance } = nearest(mid, s);
-        if (distance <= street.width / 2 + 1 && (!best || distance < best.dist)) {
-          best = { seg: s, point: along(s.a, sub(s.b, s.a), t), dist: distance };
+    const hits: { point: Position; seg: Segment; dir: Position }[] = raw.implicit
+      ? implicitHits(raw.line, streets, near)
+      : [];
+    if (!raw.implicit) {
+      for (let i = 1; i < raw.line.length; i++) {
+        const a = raw.line[i - 1];
+        const b = raw.line[i];
+        const segDir = unit(sub(b, a));
+        if (!segDir) continue;
+        const mid = along(a, sub(b, a), 0.5);
+        const checked = new Set<Segment>();
+        for (const s of [...near(a), ...near(mid), ...near(b)]) {
+          if (checked.has(s)) continue;
+          checked.add(s);
+          const streetDir = unit(sub(s.b, s.a));
+          if (!streetDir || Math.abs(cross(segDir, streetDir)) < minCrossSin) continue;
+          const p = intersection(a, b, s.a, s.b);
+          if (p) hits.push({ point: p, seg: s, dir: segDir });
         }
       }
-      if (best) hits.push({ point: best.point, seg: best.seg, dir: rawDir });
+
+      // Fallback for short / point-derived crossings that didn't quite cross a street centreline.
+      if (!hits.length) {
+        const mid = along(raw.line[0], sub(raw.line[raw.line.length - 1], raw.line[0]), 0.5);
+        let best: { seg: Segment; point: Position; dist: number } | undefined;
+        for (const s of near(mid)) {
+          const street = streets[s.street];
+          const streetDir = unit(sub(s.b, s.a));
+          if (!streetDir || Math.abs(cross(rawDir, streetDir)) < minCrossSin) continue;
+          const { t, distance } = nearest(mid, s);
+          if (distance <= street.width / 2 + 1 && (!best || distance < best.dist)) {
+            best = { seg: s, point: along(s.a, sub(s.b, s.a), t), dist: distance };
+          }
+        }
+        if (best) hits.push({ point: best.point, seg: best.seg, dir: rawDir });
+      }
     }
 
     // Build clipped curb-to-curb spans for each hit.
