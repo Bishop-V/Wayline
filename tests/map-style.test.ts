@@ -321,13 +321,16 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
       assert.equal(matches('footway'), false);
     }
     assert.ok(at('sidewalk_edge') < at('roads_other_sidewalk') && at('roads_other_sidewalk') < at('sidewalk_joints'));
-    // From 17 the web map draws the sidewalks at the curb instead, and what their surface says over the slabs.
+    // From 17 the web map draws the sidewalks at the curb instead, with explicit slab joints and lowered kerbs on top.
     assert.equal(style.layers[at('roads_other_sidewalk')].maxzoom, style.layers[at('curb_sidewalks')].minzoom);
-    assert.ok(at('curb_sidewalks_joints') < at('curb_sidewalks_surface') && at('curb_sidewalks_surface') < at('buildings'));
+    assert.ok(at('curb_sidewalks') < at('curb_sidewalks_surface')
+      && at('curb_sidewalks_surface') < at('curb_sidewalks_joints')
+      && at('curb_sidewalks_joints') < at('curb_kerb_aprons')
+      && at('curb_kerb_wings') < at('buildings'));
     // Those go over the streets, so a wide one never cuts them off, with their edges, bike lanes and crosswalks apart.
     for (const road of ['roads_other', 'roads_minor', 'roads_major', 'roads_highway', 'street_corners']) assert.ok(at(road) < at('curb_sidewalks'), road);
     assert.ok(at('curb_sidewalks_edge') < at('roads_other'));
-    for (const over of ['roads_other_cycleway', 'roads_crossings']) assert.ok(at(over) > at('curb_sidewalks_surface'), over);
+    for (const over of ['roads_other_cycleway', 'roads_crossings']) assert.ok(at(over) > at('curb_kerb_wings'), over);
     const footpath = style.layers[at('footpath')];
     assert.ok(footpath?.type === 'line' && at('footpath') < at('footpath_dots_1') && at('footpath_dots_1') < at('path_surface'));
     const isFootpath = (properties: Record<string, unknown>) => featureFilter(footpath.filter as never, 'layers.footpath.filter')

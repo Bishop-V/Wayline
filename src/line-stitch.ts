@@ -185,50 +185,88 @@ export function dedupeAndStitch(lines: Position[][], tolerance = 1.0): Position[
     flush();
   }
 
-  // Stitch meeting endpoints with compatible heading alignment.
-  const active = runs.map((line) => [...line]);
+  // Stitch meeting endpoints with compatible heading alignment using a spatial hash grid.
+  const active: (Position[] | undefined)[] = runs.map((line) => [...line]);
   const endDir = (line: Position[], atEnd: boolean): Position | undefined =>
     atEnd ? unit(sub(line[line.length - 1], line[line.length - 2])) : unit(sub(line[0], line[1]));
 
-  let merged = true;
-  while (merged) {
-    merged = false;
-    let best: { i: number; iEnd: boolean; j: number; jEnd: boolean; score: number } | undefined;
-    for (let i = 0; i < active.length; i++) {
-      if (active[i].length < 2) continue;
-      for (const iEnd of [false, true]) {
-        const pi = iEnd ? active[i][active[i].length - 1] : active[i][0];
-        const di = endDir(active[i], iEnd);
-        if (!di) continue;
-        for (let j = i + 1; j < active.length; j++) {
-          if (active[j].length < 2) continue;
-          for (const jEnd of [false, true]) {
-            const pj = jEnd ? active[j][active[j].length - 1] : active[j][0];
-            const dist = length(sub(pi, pj));
-            if (dist > tolerance) continue;
-            const dj = endDir(active[j], jEnd);
-            if (!dj) continue;
-            // Leaving i meets entering j: di should point opposite to dj.
-            const align = dot(di, [-dj[0], -dj[1]]);
-            if (align <= stitchCos) continue;
-            const score = align - dist / (tolerance + 1e-6) * 0.2;
-            if (!best || score > best.score) best = { i, iEnd, j, jEnd, score };
-          }
-        }
+  const stitchCell = Math.max(tolerance * 2, 4);
+  const cellKey = (cx: number, cy: number) => `${cx},${cy}`;
+  type EndRef = { idx: number; atEnd: boolean; pt: Position; dir: Position };
+  const endGrid = new Map<string, EndRef[]>();
+  const addEnd = (idx: number, atEnd: boolean) => {
+    const line = active[idx];
+    if (!line || line.length < 2) return;
+    const dir = endDir(line, atEnd);
+    if (!dir) return;
+    const pt = atEnd ? line[line.length - 1] : line[0];
+    const key = cellKey(Math.floor(pt[0] / stitchCell), Math.floor(pt[1] / stitchCell));
+    const list = endGrid.get(key);
+    const ref: EndRef = { idx, atEnd, pt, dir };
+    if (list) list.push(ref);
+    else endGrid.set(key, [ref]);
+  };
+  for (let i = 0; i < active.length; i++) {
+    addEnd(i, false);
+    addEnd(i, true);
+  }
+  const nearbyEnds = (pt: Position): EndRef[] => {
+    const cx = Math.floor(pt[0] / stitchCell);
+    const cy = Math.floor(pt[1] / stitchCell);
+    const out: EndRef[] = [];
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = endGrid.get(cellKey(cx + dx, cy + dy));
+        if (list) for (const ref of list) out.push(ref);
       }
     }
-    if (best) {
-      const first = best.iEnd ? active[best.i] : [...active[best.i]].reverse();
-      const second = best.jEnd ? [...active[best.j]].reverse() : active[best.j];
-      const gap = length(sub(first[first.length - 1], second[0]));
-      active[best.i] = gap < minStep * 2 ? [...first, ...second.slice(1)] : [...first, ...second];
-      active.splice(best.j, 1);
-      merged = true;
+    return out;
+  };
+
+  for (let i = 0; i < active.length; i++) {
+    let extended = true;
+    while (extended && active[i]) {
+      extended = false;
+      const lineI = active[i]!;
+      if (lineI.length < 2) break;
+      let best: { iEnd: boolean; j: number; jEnd: boolean; score: number } | undefined;
+      for (const iEnd of [false, true]) {
+        const pi = iEnd ? lineI[lineI.length - 1] : lineI[0];
+        const di = endDir(lineI, iEnd);
+        if (!di) continue;
+        for (const cand of nearbyEnds(pi)) {
+          if (cand.idx === i || !active[cand.idx]) continue;
+          const lineJ = active[cand.idx]!;
+          const pj = cand.atEnd ? lineJ[lineJ.length - 1] : lineJ[0];
+          // Guard against stale grid entries after an earlier merge.
+          if (length(sub(pj, cand.pt)) > 1e-6) continue;
+          const dist = length(sub(pi, pj));
+          if (dist > tolerance) continue;
+          const dj = endDir(lineJ, cand.atEnd);
+          if (!dj) continue;
+          const align = dot(di, [-dj[0], -dj[1]]);
+          if (align <= stitchCos) continue;
+          const score = align - dist / (tolerance + 1e-6) * 0.2;
+          if (!best || score > best.score) best = { iEnd, j: cand.idx, jEnd: cand.atEnd, score };
+        }
+      }
+      if (best) {
+        const first = best.iEnd ? lineI : [...lineI].reverse();
+        const lineJ = active[best.j]!;
+        const second = best.jEnd ? [...lineJ].reverse() : lineJ;
+        const gap = length(sub(first[first.length - 1], second[0]));
+        active[i] = gap < minStep * 2 ? [...first, ...second.slice(1)] : [...first, ...second];
+        active[best.j] = undefined;
+        addEnd(i, false);
+        addEnd(i, true);
+        extended = true;
+      }
     }
   }
 
   // Filter out degenerate lines that might have ended up zero-length.
-  return active.map(cleanLine).filter((line) => line.length >= 2).map(simplifyCollinear);
+  return active.filter((line): line is Position[] => Boolean(line && line.length >= 2))
+    .map(cleanLine).filter((line) => line.length >= 2).map(simplifyCollinear);
 }
 
 /**

@@ -66,14 +66,35 @@ function inCornerWedge(point: Position, { centre, radius, from, sweep }: Corner)
   return turn <= Math.abs(sweep);
 }
 
+function buildCornerGrid(corners: Corner[]) {
+  const cell = 40;
+  const grid = new Map<string, Corner[]>();
+  for (const corner of corners) {
+    const r = corner.radius + curbInset + 1;
+    const minX = Math.floor((corner.centre[0] - r) / cell);
+    const maxX = Math.floor((corner.centre[0] + r) / cell);
+    const minY = Math.floor((corner.centre[1] - r) / cell);
+    const maxY = Math.floor((corner.centre[1] + r) / cell);
+    for (let x = minX; x <= maxX; x++) {
+      for (let y = minY; y <= maxY; y++) {
+        const key = `${x},${y}`;
+        const list = grid.get(key);
+        if (list) list.push(corner);
+        else grid.set(key, [corner]);
+      }
+    }
+  }
+  return (point: Position) => grid.get(`${Math.floor(point[0] / cell)},${Math.floor(point[1] / cell)}`) ?? [];
+}
+
 /** Pulls a crossing endpoint inward along `dir` toward `center` if it lands inside a rounded corner fillet. */
-function clearCorners(end: Position, towardCenter: Position, corners: Corner[]): Position {
+function clearCorners(end: Position, towardCenter: Position, nearCorners: (p: Position) => Corner[]): Position {
   let result = end;
   const span = length(sub(towardCenter, end));
   if (span < 0.1) return result;
   const stepDir = unit(sub(towardCenter, end))!;
   const maxWalk = Math.min(span * 0.45, 2.0);
-  for (const corner of corners) {
+  for (const corner of nearCorners(result)) {
     if (!inCornerWedge(result, corner)) continue;
     for (let walked = 0.25; walked <= maxWalk; walked += 0.25) {
       const candidate = along(result, stepDir, walked);
@@ -215,6 +236,7 @@ export function curbCrossings(
   const segments = segmentsOf(streets);
   const maxHalf = Math.max(0, ...streets.map((s) => s.width / 2));
   const near = segmentGrid(segments, maxHalf + 2);
+  const nearCorners = buildCornerGrid(corners);
   const candidates: Candidate[] = [];
 
   for (const raw of rawCrossings) {
@@ -282,8 +304,8 @@ export function curbCrossings(
       const usableHalf = Math.max(0, street.width / 2 - curbInset);
       if (usableHalf < 0.75) continue;
       const halfSpan = usableHalf / effectiveCos;
-      const a = clearCorners(along(point, d, -halfSpan), point, corners);
-      const b = clearCorners(along(point, d, halfSpan), point, corners);
+      const a = clearCorners(along(point, d, -halfSpan), point, nearCorners);
+      const b = clearCorners(along(point, d, halfSpan), point, nearCorners);
       if (length(sub(b, a)) < minCrossingLength) continue;
       rawSpans.push({ a, b, dir: d, streetWidth: street.width });
     }

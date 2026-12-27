@@ -1,4 +1,4 @@
-import { along, length, nearest, segmentGrid, segmentsOf, sub, touch } from './ground-geometry';
+import { along, length, nearest, push, segmentGrid, segmentsOf, sub, touch } from './ground-geometry';
 import type { Position, Segment, Street } from './ground-geometry';
 import { addBendCollars, dedupeAndStitch } from './line-stitch';
 import type { Corner } from './street-corners';
@@ -26,34 +26,73 @@ const overStreet = Math.cos(50 * Math.PI / 180);
 const crossingStep = 0.5;
 /** A piece of sidewalk shorter than this between two streets is left out. */
 const minPiece = 1.5;
+/** Isolated sidewalk fragments shorter than this whose ends both touch roads (refuge stubs) are dropped. */
+const minIsolatedPiece = 4.5;
 /** Max distance from a corner's sidewalk tangent point to bridge two separate sidewalk ways. */
 const bridgeReach = 10;
+/** Length of each sloped ramp wing flanking a lowered kerb apron at a driveway or alley mouth. */
+const kerbWingLength = 0.85;
 
 /** How far a sidewalk is from its place at the curb, and that place. */
-type Curb = { gap: number; beside: Position };
+type Curb = { gap: number; beside: Position; corner?: boolean };
 export type CurbSidewalk = { line: Position[]; surface?: string };
+export type SlabJoint = [Position, Position];
+export type LoweredKerb = {
+  apron: Position[];
+  lip?: Position[];
+  wings: [Position, Position][];
+  center: Position;
+  dir: Position;
+  halfSpan: number;
+};
 
 const dot = (a: Position, b: Position) => a[0] * b[0] + a[1] * b[1];
+const cross = (a: Position, b: Position) => a[0] * b[1] - a[1] * b[0];
 const unit = (v: Position): Position | undefined => {
   const size = length(v);
   return size > 1e-9 ? [v[0] / size, v[1] / size] : undefined;
 };
 
-/** The points along a line, no more than a step apart. */
-function steps(line: Position[]): Position[] {
-  return line.flatMap((from, i) => {
+/** The points along a line, no more than a step apart, together with each point's local unit heading. */
+function stepsWithHeading(line: Position[]): { point: Position; heading?: Position }[] {
+  const out: { point: Position; heading?: Position }[] = [];
+  for (let i = 0; i < line.length; i++) {
+    const from = line[i];
     const to = line[i + 1];
-    if (!to) return [from];
+    if (!to) {
+      const prev = i > 0 ? unit(sub(from, line[i - 1])) : undefined;
+      out.push({ point: from, heading: prev });
+      continue;
+    }
     const span = sub(to, from);
+    const dir = unit(span);
     const count = Math.max(1, Math.ceil(length(span) / step));
-    return Array.from({ length: count }, (_, k) => along(from, span, k / count));
-  });
+    for (let k = 0; k < count; k++) out.push({ point: along(from, span, k / count), heading: dir });
+  }
+  return out;
 }
 
 function lineLength(line: Position[]): number {
   let total = 0;
   for (let i = 1; i < line.length; i++) total += length(sub(line[i], line[i - 1]));
   return total;
+}
+
+/** Spatial grid for rounded corners so `curb()` and corner queries run in O(1) instead of O(C). */
+function cornerGrid(corners: Corner[], margin: number) {
+  const cell = 50;
+  const grid = new Map<string, Corner[]>();
+  for (const corner of corners) {
+    const reach = corner.radius + margin;
+    const minX = Math.floor((corner.centre[0] - reach) / cell);
+    const maxX = Math.floor((corner.centre[0] + reach) / cell);
+    const minY = Math.floor((corner.centre[1] - reach) / cell);
+    const maxY = Math.floor((corner.centre[1] + reach) / cell);
+    for (let x = minX; x <= maxX; x++) {
+      for (let y = minY; y <= maxY; y++) push(grid, `${x},${y}`, corner);
+    }
+  }
+  return (point: Position) => grid.get(`${Math.floor(point[0] / cell)},${Math.floor(point[1] / cell)}`) ?? [];
 }
 
 /** Where a sidewalk of this half width sits against a street's straight curb (tucked under by `curbOverlap`). */
@@ -74,14 +113,46 @@ function besideCorner(point: Position, half: number, { centre, radius, from, swe
   const turn = ((Math.atan2(out[1], out[0]) - from) * Math.sign(sweep) % full + full) % full;
   // Past either straight curb it is in the street, which places it itself.
   if (turn > Math.abs(sweep) || distance * Math.max(Math.cos(turn), Math.cos(Math.abs(sweep) - turn)) > radius) return;
-  return { gap: reach - distance, beside: along(centre, out, reach / distance) };
+  return { gap: reach - distance, beside: along(centre, out, reach / distance), corner: true };
 }
 
-/** Of the places a sidewalk could take, the one at the curb nearest to it. A point well inside a street has none. */
+/** True if `point` lies tightly on a rounded corner's sidewalk arc and travels tangent to it (not radially into the road). */
+function onCornerArc(point: Position, heading: Position, half: number, corners: Corner[]): boolean {
+  for (const corner of corners) {
+    const out = sub(point, corner.centre);
+    const dist = length(out);
+    const swRadius = corner.radius - half + curbOverlap;
+    if (swRadius <= 0.1 || dist < 0.01) continue;
+    if (Math.abs(dist - swRadius) > 0.45) continue;
+    const radial: Position = [out[0] / dist, out[1] / dist];
+    if (Math.abs(dot(heading, radial)) > 0.42) continue;
+    const full = Math.PI * 2;
+    const turn = ((Math.atan2(out[1], out[0]) - corner.from) * Math.sign(corner.sweep) % full + full) % full;
+    if (turn <= Math.abs(corner.sweep) + 0.12) return true;
+  }
+  return false;
+}
+
+/**
+ * Of the places a sidewalk could take, the one at the curb nearest to it. A point well inside a street has none.
+ * When a point is genuinely on the outer side of a rounded corner arc, prefer the corner arc over straight curbs.
+ */
 function nearestCurb(curbs: (Curb | undefined)[], half: number): Curb | undefined {
-  let best: Curb | undefined;
-  for (const curb of curbs) if (curb && (!best || curb.gap < best.gap)) best = curb;
-  return best && best.gap <= widest && best.gap >= -half * 2 ? best : undefined;
+  let bestCorner: Curb | undefined;
+  let bestStreet: Curb | undefined;
+  for (const curb of curbs) {
+    if (!curb || curb.gap > widest || curb.gap < -half * 2) continue;
+    if (curb.corner) {
+      if (!bestCorner || curb.gap < bestCorner.gap) bestCorner = curb;
+    } else if (!bestStreet || curb.gap < bestStreet.gap) {
+      bestStreet = curb;
+    }
+  }
+  if (bestCorner && bestCorner.gap >= -half && (!bestStreet || bestCorner.gap <= bestStreet.gap + 0.5)) return bestCorner;
+  if (bestCorner && !bestStreet) return bestCorner;
+  if (bestStreet && !bestCorner) return bestStreet;
+  if (bestCorner && bestStreet) return bestCorner.gap < bestStreet.gap ? bestCorner : bestStreet;
+  return undefined;
 }
 
 /** Leaves out each run of curbs that is never close enough to begin with. */
@@ -102,9 +173,10 @@ function cornerSidewalk(corner: Corner, half: number) {
   const end = along(corner.centre, sub(corner.end, corner.centre), swRadius / corner.radius);
   const collarStart = along(start, corner.armA, 0.5);
   const collarEnd = along(end, corner.armB, 0.5);
+  const segments = 12;
   const arc = (reverse = false): Position[] => {
-    const curve = Array.from({ length: 9 }, (_, i): Position => {
-      const t = reverse ? 1 - i / 8 : i / 8;
+    const curve = Array.from({ length: segments + 1 }, (_, i): Position => {
+      const t = reverse ? 1 - i / segments : i / segments;
       const angle = corner.from + corner.sweep * t;
       return [corner.centre[0] + swRadius * Math.cos(angle), corner.centre[1] + swRadius * Math.sin(angle)];
     });
@@ -125,20 +197,70 @@ function alongArm(point: Position, tangent: Position, arm: Position, maxAlong = 
   return undefined;
 }
 
+/** Subtract segments of `line` that lie within `tolerance` of an already-kept parallel surfaced sidewalk. */
+function subtractCovered(line: Position[], nearSurfaced: (p: Position) => Segment[], tolerance: number): Position[][] {
+  const pieces: Position[][] = [];
+  let current: Position[] = [];
+  const flush = () => {
+    if (current.length >= 2 && lineLength(current) >= minPiece) pieces.push(current);
+    current = [];
+  };
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const b = line[i];
+    const span = sub(b, a);
+    const len = length(span);
+    const dir = unit(span);
+    if (!dir || len < 0.05) continue;
+    const count = Math.max(1, Math.ceil(len / 1.0));
+    for (let k = 0; k < count; k++) {
+      const p0 = along(a, span, k / count);
+      const p1 = along(a, span, (k + 1) / count);
+      const mid = along(a, span, (k + 0.5) / count);
+      const covered = nearSurfaced(mid).some((seg) => {
+        const sDir = unit(sub(seg.b, seg.a));
+        return sDir && Math.abs(dot(dir, sDir)) > 0.85 && nearest(mid, seg).distance <= tolerance;
+      });
+      if (covered) {
+        flush();
+      } else {
+        if (!current.length) current.push(p0);
+        current.push(p1);
+      }
+    }
+  }
+  flush();
+  return pieces;
+}
+
 /** Moves sidewalks to the curbs of the streets and rounded corners beside them, for lines and widths in metres. */
 export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width: number) {
   // Sidewalks follow streets, not service alleys or driveways.
   const streets = allStreets.filter((street) => !street.service);
+  const serviceStreets = allStreets.filter((street) => street.service);
   const corners = allCorners.filter((corner) => !corner.service);
   const half = width / 2;
   const maxStreetHalf = Math.max(0, ...streets.map((street) => street.width / 2));
   const streetSegments = segmentsOf(streets);
   const near = segmentGrid(streetSegments, widest + half + maxStreetHalf);
   const stubGrid = segmentGrid(streetSegments, maxStreetHalf + half + 2);
+  const nearCorners = cornerGrid(corners, widest + 2);
   const swCorners = corners.flatMap((corner) => {
     const sw = cornerSidewalk(corner, half);
     return sw ? [{ corner, sw }] : [];
   });
+  const swCornerCell = 40;
+  const swCornerGrid = new Map<string, typeof swCorners>();
+  for (const entry of swCorners) {
+    const r = entry.corner.radius + widest + bridgeReach;
+    const minX = Math.floor((entry.corner.centre[0] - r) / swCornerCell);
+    const maxX = Math.floor((entry.corner.centre[0] + r) / swCornerCell);
+    const minY = Math.floor((entry.corner.centre[1] - r) / swCornerCell);
+    const maxY = Math.floor((entry.corner.centre[1] + r) / swCornerCell);
+    for (let x = minX; x <= maxX; x++) {
+      for (let y = minY; y <= maxY; y++) push(swCornerGrid, `${x},${y}`, entry);
+    }
+  }
 
   const insideRoad = (point: Position, margin: number): boolean =>
     stubGrid(point).some((seg) => nearest(point, seg).distance < streets[seg.street].width / 2 + margin);
@@ -162,10 +284,13 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     return false;
   };
 
-  const curb = (point: Position) => nearestCurb([
-    ...near(point).map((segment) => besideStreet(point, half, segment, streets[segment.street])),
-    ...corners.filter(({ centre, radius }) => length(sub(point, centre)) < radius + widest).map((corner) => besideCorner(point, half, corner)),
-  ], half);
+  const curb = (point: Position) => {
+    const localCorners = nearCorners(point);
+    return nearestCurb([
+      ...near(point).map((segment) => besideStreet(point, half, segment, streets[segment.street])),
+      ...localCorners.map((corner) => besideCorner(point, half, corner)),
+    ], half);
+  };
 
   /** The points between two at the curb that keep the line against it, so no land shows between it and the street. */
   const between = (from: Position, to: Position, depth = 6): Position[] => {
@@ -180,15 +305,19 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
 
   /**
    * Replaces corner-crossing transitions within a snapped line with smooth concentric corner arcs.
-   * Each corner is checked at most once, replacing the whole slice spanning armA..armB only when
-   * the existing points deviate from the arc (e.g. a wide downtown corner or sharp jump).
+   * Only checks corners whose spatial grid cells overlap the line's vertices.
    */
   const wrapWithinLine = (moved: Position[]): Position[] => {
     if (moved.length < 2 || !swCorners.length) return moved;
+    const candidateSet = new Set<(typeof swCorners)[number]>();
+    for (const p of moved) {
+      const list = swCornerGrid.get(`${Math.floor(p[0] / swCornerCell)},${Math.floor(p[1] / swCornerCell)}`);
+      if (list) for (const entry of list) candidateSet.add(entry);
+    }
+    if (!candidateSet.size) return moved;
     let current = moved;
-    for (const { corner, sw } of swCorners) {
+    for (const { corner, sw } of candidateSet) {
       if (current.length < 2) break;
-      // Locate the first and last points near each arm's tangent.
       const onA: number[] = [];
       const onB: number[] = [];
       for (let i = 0; i < current.length; i++) {
@@ -199,8 +328,6 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       }
       if (!onA.length || !onB.length) continue;
 
-      // Pick the pair that flanks the corner transition cleanly (from outside tangent toward the corner).
-      // Points at the corner itself can be near both arms, so the arms' middles say which comes first.
       const aBeforeB = onA[0] + onA[onA.length - 1] < onB[0] + onB[onB.length - 1];
       const reverse = !aBeforeB;
       const startCandidates = reverse ? onB : onA;
@@ -210,13 +337,11 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       const endTan = reverse ? sw.start : sw.end;
       const endArm = reverse ? corner.armA : corner.armB;
 
-      // Entry index: last point on entry arm still outside its 0.5 m straight collar.
       let entryIdx = -1;
       for (const idx of startCandidates) {
         const s = dot(sub(current[idx], startTan), startArm);
         if (s >= 0.5) entryIdx = idx;
       }
-      // Exit index: first point after entry on exit arm outside its 0.5 m straight collar.
       let exitIdx = -1;
       if (entryIdx >= 0) {
         for (const idx of endCandidates) {
@@ -239,9 +364,9 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
 
   const snapOne = (sidewalk: Position[]): Position[] => {
     if (isCurbStub(sidewalk)) return [];
-    const points = steps(sidewalk);
-    const curbs = withoutLawns(points.map(curb));
-    const moved = points.flatMap((point, i) => {
+    const stepped = stepsWithHeading(sidewalk);
+    const curbs = withoutLawns(stepped.map(({ point }) => curb(point)));
+    const moved = stepped.flatMap(({ point }, i) => {
       const here = curbs[i]?.beside, before = curbs[i - 1]?.beside;
       return [...(here && before ? between(before, here) : []), here ?? point];
     });
@@ -272,28 +397,53 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     return atEnd ? copy : copy.reverse();
   };
 
-  /** Bridges separate sidewalk polylines ending near the same rounded corner. */
+  /** Bridges separate sidewalk polylines ending near the same rounded corner using spatial endpoint indexing. */
   const bridgeCorners = (items: CurbSidewalk[]): CurbSidewalk[] => {
     if (!swCorners.length || items.length < 2) return items;
     const active = items.map((item) => ({ line: [...item.line], surface: item.surface }));
     const headingAway = (line: Position[], atEnd: boolean): Position | undefined =>
       atEnd ? unit(sub(line[line.length - 1], line[line.length - 2])) : unit(sub(line[0], line[1]));
 
+    const endCell = 25;
+    type EndEntry = { idx: number; atEnd: boolean };
+    const endGrid = new Map<string, EndEntry[]>();
+    const indexItem = (idx: number) => {
+      const line = active[idx].line;
+      if (line.length < 2) return;
+      for (const atEnd of [false, true]) {
+        const pt = atEnd ? line[line.length - 1] : line[0];
+        push(endGrid, `${Math.floor(pt[0] / endCell)},${Math.floor(pt[1] / endCell)}`, { idx, atEnd });
+      }
+    };
+    for (let i = 0; i < active.length; i++) indexItem(i);
+
+    const nearbyItems = (pt: Position): EndEntry[] => {
+      const cx = Math.floor(pt[0] / endCell);
+      const cy = Math.floor(pt[1] / endCell);
+      const out: EndEntry[] = [];
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const list = endGrid.get(`${cx + dx},${cy + dy}`);
+          if (list) for (const e of list) out.push(e);
+        }
+      }
+      return out;
+    };
+
+    const compatibleSurface = (a?: string, b?: string) => !a || !b || a === b || (a === 'concrete' && !b) || (b === 'concrete' && !a);
+
     for (const { corner, sw } of swCorners) {
       const findEnd = (tangent: Position, arm: Position, exclude?: number) => {
-        let best: { idx: number; atEnd: boolean; dist: number; alongDist: number } | undefined;
-        for (let i = 0; i < active.length; i++) {
-          if (i === exclude || active[i].line.length < 2) continue;
-          for (const atEnd of [false, true]) {
-            const pt = atEnd ? active[i].line[active[i].line.length - 1] : active[i].line[0];
-            const s = alongArm(pt, tangent, arm, bridgeReach, 4.5);
-            if (s === undefined) continue;
-            // Line should approach the corner (its outward endpoint direction points toward the junction).
-            const dir = headingAway(active[i].line, atEnd);
-            if (!dir || dot(dir, arm) > -0.5) continue;
-            const dist = length(sub(pt, tangent));
-            if (!best || dist < best.dist) best = { idx: i, atEnd, dist, alongDist: s };
-          }
+        let best: { idx: number; atEnd: boolean; dist: number } | undefined;
+        for (const { idx, atEnd } of nearbyItems(tangent)) {
+          if (idx === exclude || active[idx].line.length < 2) continue;
+          const pt = atEnd ? active[idx].line[active[idx].line.length - 1] : active[idx].line[0];
+          const s = alongArm(pt, tangent, arm, bridgeReach, 4.5);
+          if (s === undefined) continue;
+          const dir = headingAway(active[idx].line, atEnd);
+          if (!dir || dot(dir, arm) > -0.5) continue;
+          const dist = length(sub(pt, tangent));
+          if (!best || dist < best.dist) best = { idx, atEnd, dist };
         }
         return best;
       };
@@ -305,8 +455,7 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
 
       const sA = active[onA.idx].surface;
       const sB = active[onB.idx].surface;
-      // Only merge if surfaces match, or one is default (undefined).
-      if (sA && sB && sA !== sB) continue;
+      if (!compatibleSurface(sA, sB)) continue;
 
       const first = trimEndAtTangent(active[onA.idx].line, onA.atEnd, sw.start, corner.armA);
       const second = trimEndAtTangent(active[onB.idx].line, onB.atEnd, sw.end, corner.armB);
@@ -317,47 +466,66 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
 
       active[onA.idx] = { line: mergedLine, surface: sA ?? sB };
       active[onB.idx] = { line: [], surface: undefined };
+      indexItem(onA.idx);
     }
     return active.filter((item) => item.line.length >= 2);
   };
 
   /**
-   * Leaves out the stretches that go over a street, as sidewalks draw above the roads: a crosswalk is painted there.
-   * One that runs beside a street stays whole, also where the street is drawn wider than it is, and so does one that
-   * goes over a lane or a driveway. Each end stops with its rounded tip at the curb.
+   * Leaves out stretches that genuinely cross over a non-service street roadbed, while protecting rounded
+   * corner arcs so curved corners never get notched. Ends stop cleanly at the curb, and tiny isolated
+   * in-road refuge stubs are dropped so they never float as white blobs inside junctions.
    */
   const clearOfStreets = (line: Position[]): Position[][] => {
-    const inTheWay = (point: Position, heading: Position) => streetSegments.length > 0 && stubGrid(point).some((segment) => {
-      const reach = streets[segment.street].width / 2 + half - curbOverlap - 0.2;
-      const street = unit(sub(segment.b, segment.a));
-      return street !== undefined && Math.abs(dot(heading, street)) < overStreet && nearest(point, segment).distance < reach;
-    });
+    if (!streetSegments.length) return [line];
+    const samples: { point: Position; drop: boolean }[] = [];
+    for (let i = 1; i < line.length; i++) {
+      const span = sub(line[i], line[i - 1]);
+      const heading = unit(span);
+      if (!heading) continue;
+      const count = Math.max(1, Math.ceil(length(span) / crossingStep));
+      const startK = i === 1 ? 0 : 1;
+      for (let k = startK; k <= count; k++) {
+        const point = along(line[i - 1], span, k / count);
+        const cornerProtected = onCornerArc(point, heading, half, nearCorners(point));
+        let inTheWay = false;
+        if (!cornerProtected) {
+          for (const segment of stubGrid(point)) {
+            const street = unit(sub(segment.b, segment.a));
+            if (!street || Math.abs(dot(heading, street)) >= overStreet) continue;
+            const dist = nearest(point, segment).distance;
+            const halfW = streets[segment.street].width / 2;
+            const reach = halfW + half - curbOverlap - 0.2;
+            if (dist < reach) { inTheWay = true; break; }
+          }
+        }
+        samples.push({ point, drop: inTheWay });
+      }
+    }
+    if (samples.length < 2) return [];
+
     const pieces: Position[][] = [];
     let piece: Position[] = [];
     const finish = () => {
-      if (piece.length > 1 && lineLength(piece) >= minPiece) pieces.push(piece);
-      piece = [];
-    };
-    for (let i = 1; i < line.length; i++) {
-      const span = sub(line[i], line[i - 1]), heading = unit(span);
-      if (!heading) continue;
-      const count = Math.max(1, Math.ceil(length(span) / crossingStep));
-      let last: Position | undefined;
-      for (let k = 0; k <= count; k++) {
-        const point = along(line[i - 1], span, k / count);
-        if (inTheWay(point, heading)) {
-          if (last) piece.push(last);
-          last = undefined;
-          finish();
-        } else {
-          if (!piece.length) piece.push(point);
-          last = point;
+      if (piece.length > 1) {
+        const cleaned = piece.filter((point, i) => !i || length(sub(point, piece[i - 1])) > 0.01);
+        const len = lineLength(cleaned);
+        if (cleaned.length >= 2 && len >= minPiece) {
+          // Drop tiny isolated fragments completely wedged inside a junction/between carriageways.
+          const bothInRoad = len < minIsolatedPiece
+            && insideRoad(cleaned[0], half - curbOverlap + 0.3)
+            && insideRoad(cleaned[cleaned.length - 1], half - curbOverlap + 0.3);
+          if (!bothInRoad) pieces.push(cleaned);
         }
       }
-      if (last) piece.push(last);
+      piece = [];
+    };
+    for (const sample of samples) {
+      if (sample.drop) finish();
+      else piece.push(sample.point);
     }
     finish();
-    return pieces.map((points) => points.filter((point, i) => !i || length(sub(point, points[i - 1])) > 0.01));
+    return pieces;
   };
 
   /** Computes the link path from `inside`, its next point back, through `end`, to the moved curb sidewalk. */
@@ -373,6 +541,310 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       if (gap <= -curbOverlap) return [start, ahead];
     }
     return [start, end, here.beside];
+  };
+
+  const makeFootpathExtender = (rawSidewalks: Position[][]) => {
+    const nearRaw = rawSidewalks.length ? segmentGrid(segmentsOf(rawSidewalks.map((line) => ({ line, width: 0 })))) : undefined;
+    const touchesRaw = (pt: Position) => Boolean(nearRaw && nearRaw(pt).some((seg) => nearest(pt, seg).distance <= touch));
+    const extendEnd = (end: Position, inside: Position): Position[] => {
+      if (!touchesRaw(end)) return [end];
+      const here = curb(end);
+      if (!here || here.gap <= touch) return [end];
+      const back = sub(inside, end), size = length(back);
+      for (let walked = 0.25; size && walked <= here.gap * 2 + curbOverlap; walked += 0.25) {
+        const ahead = along(end, back, -walked / size);
+        const gap = curb(ahead)?.gap;
+        if (gap === undefined) break;
+        if (gap <= -curbOverlap) return [ahead];
+      }
+      return [end, here.beside];
+    };
+    return (footpath: Position[]): Position[] => {
+      if (footpath.length < 2 || !nearRaw) return footpath;
+      const startExt = extendEnd(footpath[0], footpath[1]).reverse();
+      const endExt = extendEnd(footpath[footpath.length - 1], footpath[footpath.length - 2]);
+      const middle = footpath.slice(1, -1);
+      return [...startExt, ...middle, ...endExt].filter((p, i, arr) => !i || length(sub(p, arr[i - 1])) > 0.05);
+    };
+  };
+
+  /**
+   * Computes lowered-kerb (dropped-curb / driveway-apron) geometry where service alleys/driveways intersect
+   * a sidewalk, plus recessed pedestrian curb ramps hugging the sidewalk where clipped crosswalks meet it.
+   */
+  const loweredKerbs = (
+    curbLines: CurbSidewalk[],
+    crossings: { line: Position[] }[] = [],
+  ): LoweredKerb[] => {
+    const out: LoweredKerb[] = [];
+    const seen = (pt: Position) => out.some((k) => length(sub(k.center, pt)) < 2.0);
+
+    // Precompute polyline distances so ramps and aprons can follow curved sidewalks without ever poking into the road.
+    const polyMeta = curbLines.map(({ line }) => {
+      const dists: number[] = [0];
+      for (let i = 1; i < line.length; i++) dists.push(dists[i - 1] + length(sub(line[i], line[i - 1])));
+      return { line, dists, total: dists[dists.length - 1] };
+    });
+    const samplePoly = (meta: (typeof polyMeta)[number], sRaw: number): { pt: Position; tangent: Position } | undefined => {
+      const s = Math.max(0, Math.min(meta.total, sRaw));
+      let lo = 0, hi = meta.dists.length - 2;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (meta.dists[mid] <= s) lo = mid;
+        else hi = mid - 1;
+      }
+      const segLen = meta.dists[lo + 1] - meta.dists[lo];
+      const t = segLen > 1e-6 ? (s - meta.dists[lo]) / segLen : 0;
+      const pt = along(meta.line[lo], sub(meta.line[lo + 1], meta.line[lo]), t);
+      const sA = Math.max(0, s - 0.35);
+      const sB = Math.min(meta.total, s + 0.35);
+      const atS = (sv: number) => {
+        let l = 0, h = meta.dists.length - 2;
+        while (l < h) {
+          const m = (l + h + 1) >> 1;
+          if (meta.dists[m] <= sv) l = m;
+          else h = m - 1;
+        }
+        const sl = meta.dists[l + 1] - meta.dists[l];
+        return along(meta.line[l], sub(meta.line[l + 1], meta.line[l]), sl > 1e-6 ? (sv - meta.dists[l]) / sl : 0);
+      };
+      const tangent = unit(sub(atS(sB), atS(sA))) ?? unit(sub(meta.line[lo + 1], meta.line[lo]));
+      return tangent ? { pt, tangent } : undefined;
+    };
+
+    const roadNormalAt = (pt: Position, tangent: Position, fallbackDir?: Position): Position => {
+      const normal: Position = [-tangent[1], tangent[0]];
+      let bestDist = Infinity;
+      let bestDir: Position | undefined;
+      for (const sSeg of stubGrid(pt)) {
+        const { t: st, distance } = nearest(pt, sSeg);
+        if (distance < bestDist) {
+          bestDist = distance;
+          const onRoad = along(sSeg.a, sub(sSeg.b, sSeg.a), st);
+          bestDir = unit(sub(onRoad, pt));
+        }
+      }
+      const ref = bestDir ?? fallbackDir;
+      if (!ref) return normal;
+      return dot(ref, normal) >= 0 ? normal : [-normal[0], -normal[1]];
+    };
+
+    const buildCurvedStrip = (
+      meta: (typeof polyMeta)[number],
+      sCenter: number,
+      frontHalfSpan: number,
+      backHalfSpan: number,
+      frontOffset: number,
+      backOffset: number,
+      refRoadDir?: Position,
+    ): { ring: Position[]; leftEdge: [Position, Position]; rightEdge: [Position, Position] } | undefined => {
+      const sF0 = Math.max(0, sCenter - frontHalfSpan);
+      const sF1 = Math.min(meta.total, sCenter + frontHalfSpan);
+      const sB0 = Math.max(0, sCenter - backHalfSpan);
+      const sB1 = Math.min(meta.total, sCenter + backHalfSpan);
+      if (sF1 - sF0 < 0.8 || sB1 - sB0 < 0.6) return;
+      const steps = 6;
+      const front: Position[] = [];
+      const back: Position[] = [];
+      for (let k = 0; k <= steps; k++) {
+        const sf = sF0 + (sF1 - sF0) * (k / steps);
+        const sb = sB0 + (sB1 - sB0) * (k / steps);
+        const fSample = samplePoly(meta, sf);
+        const bSample = samplePoly(meta, sb);
+        if (!fSample || !bSample) return;
+        const nF = roadNormalAt(fSample.pt, fSample.tangent, refRoadDir);
+        const nB = roadNormalAt(bSample.pt, bSample.tangent, refRoadDir);
+        front.push(along(fSample.pt, nF, frontOffset));
+        back.push(along(bSample.pt, nB, backOffset));
+      }
+      const ring = [...front, ...back.slice().reverse(), front[0]];
+      return { ring, leftEdge: [back[0], front[0]], rightEdge: [back[back.length - 1], front[front.length - 1]] };
+    };
+
+    // 1. Vehicular lowered kerbs where service roads / alleys / driveways cross a sidewalk.
+    if (serviceStreets.length && curbLines.length) {
+      const serviceSegs = segmentsOf(serviceStreets);
+      const maxSvcHalf = Math.max(0, ...serviceStreets.map((s) => s.width / 2));
+      const nearService = segmentGrid(serviceSegs, maxSvcHalf + half + 2);
+
+      for (const meta of polyMeta) {
+        const { line, dists } = meta;
+        for (let i = 1; i < line.length; i++) {
+          const a = line[i - 1];
+          const b = line[i];
+          const span = sub(b, a);
+          const segLen = length(span);
+          const dir = unit(span);
+          if (!dir || segLen < 0.05) continue;
+          // Query grid cells every ~20 m along the segment so long straight blocks never miss an alley in the middle.
+          const probes = Math.max(2, Math.ceil(segLen / 20));
+          const checked = new Set<Segment>();
+          for (let p = 0; p <= probes; p++) {
+            const pt = along(a, span, p / probes);
+            for (const svcSeg of nearService(pt)) {
+              if (checked.has(svcSeg)) continue;
+              checked.add(svcSeg);
+              const svcVec = sub(svcSeg.b, svcSeg.a);
+              const svcDir = unit(svcVec);
+              if (!svcDir) continue;
+              const sinA = Math.abs(cross(dir, svcDir));
+              if (sinA < 0.65) continue;
+              const denom = cross(span, svcVec);
+              if (Math.abs(denom) < 1e-9) continue;
+              const qp = sub(svcSeg.a, a);
+              const t = cross(qp, svcVec) / denom;
+              const u = cross(qp, span) / denom;
+              if (t < -0.05 || t > 1.05 || u < -0.2 || u > 1.2) continue;
+              const tClamped = Math.max(0, Math.min(1, t));
+              const hit = along(a, span, tClamped);
+
+              const svcWidth = serviceStreets[svcSeg.street].width;
+              const halfSpan = Math.min(svcWidth / (2 * sinA) + 0.35, 5.5);
+              const wingSpan = halfSpan + kerbWingLength;
+              if (out.some((k) => length(sub(k.center, hit)) < k.halfSpan + wingSpan + 0.5)) continue;
+
+              const sCenter = dists[i - 1] + tClamped * segLen;
+              const frontEdge = half - 0.14;
+              const backEdge = -(half - 0.14);
+              const lipBack = frontEdge - Math.min(0.62, width * 0.25);
+
+              const apronStrip = buildCurvedStrip(meta, sCenter, wingSpan, halfSpan, frontEdge, backEdge);
+              const lipStrip = buildCurvedStrip(meta, sCenter, wingSpan, halfSpan, frontEdge, lipBack);
+              if (!apronStrip || !lipStrip) continue;
+              out.push({
+                apron: apronStrip.ring,
+                lip: lipStrip.ring,
+                wings: [apronStrip.leftEdge, apronStrip.rightEdge],
+                center: hit,
+                dir,
+                halfSpan: wingSpan,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Pedestrian curb ramps hugged strictly inside the sidewalk edge where crosswalks meet it.
+    if (crossings.length && curbLines.length) {
+      const swSegs = segmentsOf(curbLines.map((c) => ({ line: c.line, width: 0 })));
+      const nearSw = segmentGrid(swSegs, half + 2.5);
+      for (const { line } of crossings) {
+        if (line.length < 2) continue;
+        const a = line[0];
+        const b = line[line.length - 1];
+        const xDir = unit(sub(b, a));
+        if (!xDir) continue;
+        for (const [end, outDir] of [[a, [-xDir[0], -xDir[1]] as Position], [b, xDir]] as const) {
+          const probe = along(end, outDir, 1.2);
+          let best: { seg: Segment; t: number; pt: Position; dist: number } | undefined;
+          for (const seg of nearSw(probe)) {
+            const { t, distance } = nearest(probe, seg);
+            if (distance <= half + 0.8 && (!best || distance < best.dist)) {
+              best = { seg, t, pt: along(seg.a, sub(seg.b, seg.a), t), dist: distance };
+            }
+          }
+          if (!best || seen(best.pt)) continue;
+          const meta = polyMeta[best.seg.street];
+          if (!meta) continue;
+          const segLen = meta.dists[best.seg.at + 1] - meta.dists[best.seg.at];
+          const sCenter = meta.dists[best.seg.at] + best.t * segLen;
+          const sample = samplePoly(meta, sCenter);
+          if (!sample) continue;
+          const toRoadHint: Position = [-outDir[0], -outDir[1]];
+          const rampHalfW = 0.95;
+          const wingHalfW = rampHalfW + 0.35;
+          // Inset strictly inside the sidewalk band so curved corners never overhang into the asphalt.
+          const frontEdge = half - 0.22;
+          const backEdge = frontEdge - Math.min(0.9, width * 0.36);
+          const lipBack = frontEdge - 0.28;
+          const apronStrip = buildCurvedStrip(meta, sCenter, wingHalfW, rampHalfW, frontEdge, backEdge, toRoadHint);
+          const lipStrip = buildCurvedStrip(meta, sCenter, wingHalfW, rampHalfW, frontEdge, lipBack, toRoadHint);
+          if (!apronStrip || !lipStrip) continue;
+          out.push({
+            apron: apronStrip.ring,
+            lip: lipStrip.ring,
+            wings: [apronStrip.leftEdge, apronStrip.rightEdge],
+            center: best.pt,
+            dir: sample.tangent,
+            halfSpan: wingHalfW,
+          });
+        }
+      }
+    }
+
+    return out;
+  };
+
+  /**
+   * Generates crisp, exact 2-point perpendicular concrete slab-joint segments along sidewalks.
+   * Drawing explicit 2-point hairlines avoids MapLibre WebGL's line-dasharray round-join pie-wedge artifacts
+   * on wide curved sidewalks, while cleanly skipping lowered kerbs and tight corners.
+   */
+  const slabJoints = (curbLines: CurbSidewalk[], kerbs: LoweredKerb[] = []): SlabJoint[] => {
+    const spacing = Math.max(2.2, width * 1.15);
+    const halfTick = Math.max(0.4, half - 0.14);
+    const joints: SlabJoint[] = [];
+    const kerbCell = 25;
+    const kerbGrid = new Map<string, LoweredKerb[]>();
+    for (const k of kerbs) {
+      const cx = Math.floor(k.center[0] / kerbCell);
+      const cy = Math.floor(k.center[1] / kerbCell);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) push(kerbGrid, `${cx + dx},${cy + dy}`, k);
+      }
+    }
+    const inKerb = (pt: Position) => {
+      const list = kerbGrid.get(`${Math.floor(pt[0] / kerbCell)},${Math.floor(pt[1] / kerbCell)}`);
+      if (!list) return false;
+      return list.some((k) => {
+        const delta = sub(pt, k.center);
+        const s = Math.abs(dot(delta, k.dir));
+        const perp = Math.abs(cross(delta, k.dir));
+        return s <= k.halfSpan + 0.35 && perp <= half + 0.6;
+      });
+    };
+
+    for (const { line, surface } of curbLines) {
+      // Only plain default and concrete sidewalks get concrete slab expansion joints.
+      if (surface && surface !== 'concrete') continue;
+      if (line.length < 2) continue;
+      // Precompute cumulative distances along the polyline.
+      const dists: number[] = [0];
+      for (let i = 1; i < line.length; i++) dists.push(dists[i - 1] + length(sub(line[i], line[i - 1])));
+      const total = dists[dists.length - 1];
+      if (total < spacing * 0.9) continue;
+
+      const sampleAt = (s: number): { pt: Position; segIdx: number } => {
+        let lo = 0, hi = dists.length - 2;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (dists[mid] <= s) lo = mid;
+          else hi = mid - 1;
+        }
+        const segLen = dists[lo + 1] - dists[lo];
+        const t = segLen > 1e-6 ? (s - dists[lo]) / segLen : 0;
+        return { pt: along(line[lo], sub(line[lo + 1], line[lo]), t), segIdx: lo };
+      };
+
+      const startOffset = Math.min(spacing * 0.5, 1.2);
+      for (let s = startOffset; s <= total - 0.8; s += spacing) {
+        const { pt } = sampleAt(s);
+        if (inKerb(pt)) continue;
+        // Measure tangent smoothly over a 0.9 m window so vertices on curved corners yield true radial normals.
+        const before = sampleAt(Math.max(0, s - 0.45)).pt;
+        const after = sampleAt(Math.min(total, s + 0.45)).pt;
+        const tBefore = unit(sub(pt, before));
+        const tAfter = unit(sub(after, pt));
+        // Skip sharp kinks (> 28° bend across 0.9 m) where adjacent joints would crowd or cross.
+        if (tBefore && tAfter && dot(tBefore, tAfter) < 0.88) continue;
+        const tangent = unit(sub(after, before));
+        if (!tangent) continue;
+        const normal: Position = [-tangent[1], tangent[0]];
+        joints.push([along(pt, normal, -halfTick), along(pt, normal, halfTick)]);
+      }
+    }
+    return joints;
   };
 
   return {
@@ -397,44 +869,32 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
           deduped.push({ line, ...(key ? { surface: key } : {}) });
         }
       }
-      // If a plain (unsurfaced) sidewalk duplicates a surfaced sidewalk on the same curb, prefer the surfaced one.
+      // Subtract any plain-sidewalk segments already covered by a surfaced sidewalk so two ribbons never double up.
       const surfacedSegs = segmentsOf(deduped.filter((d) => d.surface).map((d) => ({ line: d.line, width: 0 })));
-      const surfacedGrid = segmentGrid(surfacedSegs, 1.5);
-      const filtered = deduped.filter((item) => {
-        if (item.surface || !surfacedSegs.length) return true;
-        const pts = steps(item.line);
-        const covered = pts.filter((p) => surfacedGrid(p).some((seg) => nearest(p, seg).distance <= 1.2)).length;
-        return covered < pts.length * 0.8;
-      });
+      const surfacedGrid = surfacedSegs.length ? segmentGrid(surfacedSegs, 1.5) : undefined;
+      const filtered: CurbSidewalk[] = [];
+      for (const item of deduped) {
+        if (item.surface || !surfacedGrid) {
+          filtered.push(item);
+        } else {
+          for (const piece of subtractCovered(item.line, surfacedGrid, 1.2)) {
+            filtered.push({ line: piece });
+          }
+        }
+      }
       return bridgeCorners(filtered).flatMap((item) => clearOfStreets(addBendCollars(item.line, 0.6))
         .map((line) => ({ ...item, line })));
     },
     link,
-    /**
-     * Extends either endpoint of a footpath that met a raw mapped sidewalk so it reaches the moved curb sidewalk
-     * directly, with no overlapping stub piece.
-     */
     extendFootpath(footpath: Position[], rawSidewalks: Position[][]): Position[] {
-      if (footpath.length < 2 || !rawSidewalks.length) return footpath;
-      const nearRaw = segmentGrid(segmentsOf(rawSidewalks.map((line) => ({ line, width: 0 }))));
-      const touchesRaw = (pt: Position) => nearRaw(pt).some((seg) => nearest(pt, seg).distance <= touch);
-      const extendEnd = (end: Position, inside: Position): Position[] => {
-        if (!touchesRaw(end)) return [end];
-        const here = curb(end);
-        if (!here || here.gap <= touch) return [end];
-        const back = sub(inside, end), size = length(back);
-        for (let walked = 0.25; size && walked <= here.gap * 2 + curbOverlap; walked += 0.25) {
-          const ahead = along(end, back, -walked / size);
-          const gap = curb(ahead)?.gap;
-          if (gap === undefined) break;
-          if (gap <= -curbOverlap) return [ahead];
-        }
-        return [end, here.beside];
-      };
-      const startExt = extendEnd(footpath[0], footpath[1]).reverse();
-      const endExt = extendEnd(footpath[footpath.length - 1], footpath[footpath.length - 2]);
-      const middle = footpath.slice(1, -1);
-      return [...startExt, ...middle, ...endExt].filter((p, i, arr) => !i || length(sub(p, arr[i - 1])) > 0.05);
+      return makeFootpathExtender(rawSidewalks)(footpath);
     },
+    /** Extends a batch of footpaths using a single prebuilt spatial index over `rawSidewalks`. */
+    extendFootpaths(footpaths: Position[][], rawSidewalks: Position[][]): Position[][] {
+      const extend = makeFootpathExtender(rawSidewalks);
+      return footpaths.map(extend);
+    },
+    loweredKerbs,
+    slabJoints,
   };
 }
