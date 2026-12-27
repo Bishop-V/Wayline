@@ -65,3 +65,20 @@ test('streetJunctions finds 4-way and T-junction points once each', () => {
   assert.ok(junctions.some(([x, y]) => Math.hypot(x, y) < 0.1));
   assert.ok(junctions.some(([x, y]) => Math.hypot(x - 25, y) < 0.1));
 });
+
+test('closed-loop roundabout wraps arms continuously and short arms clamp radius gracefully', () => {
+  const r = 13;
+  const ring = Array.from({ length: 13 }, (_, i): [number, number] => {
+    const a = (i / 12) * Math.PI * 2;
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  });
+  const east = corners.streetCorners([street(10, ...ring), street(8, [r, 0], [50, 0])]);
+  assert.ok(east.length >= 2);
+  assert.ok(east.some((c) => c.centre[0] > r && c.centre[1] > 0));
+  assert.ok(east.some((c) => c.centre[0] > r && c.centre[1] < 0));
+
+  // Short 10 m side street meeting a 10 m main road gets clamped radius in [1.8, 5).
+  const clamped = corners.streetCorners([street(10, [-50, 0], [50, 0]), street(8, [0, 0], [0, 9])]);
+  assert.equal(clamped.length, 2);
+  for (const c of clamped) assert.ok(c.radius >= 1.8 && c.radius < 5, `radius ${c.radius}`);
+});

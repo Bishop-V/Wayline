@@ -146,3 +146,14 @@ test('a footpath that met the mapped sidewalk runs straight on to the moved one'
   assert.ok(Math.abs(side[2][1] - (7 - curbOverlap)) < 1e-9);
   assert.equal(link([3, 40], [3, 30]), undefined);
 });
+
+test('bent sidewalk includes bend collars flanking the bend so straight segments stay miter-free', () => {
+  const bent = [street(10, [-50, 0], [0, 0], [40, 30])];
+  const line = curbSidewalks(bent, streetCorners(bent), 2.7).line([[-40, 9], [0, 9], [35, 35]]);
+  // There should be short ~0.6 m steps flanking the bend instead of a single long jump straight into it.
+  const hasShortCollar = line.slice(1).some((p, i) => {
+    const d = Math.hypot(p[0] - line[i][0], p[1] - line[i][1]);
+    return d >= 0.45 && d <= 0.75;
+  });
+  assert.ok(hasShortCollar, 'expected bend collar segment ~0.6 m');
+});

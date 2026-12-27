@@ -5,6 +5,7 @@ import type { ViteDevServer } from 'vite';
 
 let server: ViteDevServer;
 let dedupeAndStitch: typeof import('../src/line-stitch.ts').dedupeAndStitch;
+let addBendCollars: typeof import('../src/line-stitch.ts').addBendCollars;
 
 before(async () => {
   server = await createServer({
@@ -14,7 +15,7 @@ before(async () => {
     logLevel: 'error',
     server: { middlewareMode: true, hmr: false },
   });
-  ({ dedupeAndStitch } = await server.ssrLoadModule('/src/line-stitch.ts') as typeof import('../src/line-stitch.ts'));
+  ({ dedupeAndStitch, addBendCollars } = await server.ssrLoadModule('/src/line-stitch.ts') as typeof import('../src/line-stitch.ts'));
 });
 after(() => server.close());
 
@@ -51,4 +52,17 @@ test('crossing perpendicular lines are neither dropped nor merged', () => {
     [[0, -20], [0, 20]],
   ]);
   assert.equal(result.length, 2);
+});
+
+test('addBendCollars flanks bends with short straight collars and leaves straight lines unchanged', () => {
+  const bent = addBendCollars([[0, 0], [30, 0], [30, 30]], 0.6);
+  assert.equal(bent.length, 5);
+  assert.deepEqual(bent[0], [0, 0]);
+  assert.ok(Math.hypot(bent[1][0] - 29.4, bent[1][1]) < 1e-9);
+  assert.deepEqual(bent[2], [30, 0]);
+  assert.ok(Math.hypot(bent[3][0] - 30, bent[3][1] - 0.6) < 1e-9);
+  assert.deepEqual(bent[4], [30, 30]);
+
+  const straight = addBendCollars([[0, 0], [15, 0], [30, 0]], 0.6);
+  assert.deepEqual(straight, [[0, 0], [15, 0], [30, 0]]);
 });

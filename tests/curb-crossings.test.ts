@@ -83,3 +83,16 @@ test('duplicate crossings collapse preferring street-markings style, and unmarke
   ]);
   assert.equal(suppressed.length, 0);
 });
+
+test('zebra crossings quantize symmetrically to full bar counts while lines crossings keep full span', () => {
+  const street = { line: [[-50, 0], [50, 0]] as Position[], width: 11.7 }; // curb-inset span = 10.6 m
+  const zebra = curbCrossings([street], [], [{ line: [[0, -10], [0, 10]], style: 'zebra' }], { zebraPitch: 1.1 });
+  assert.equal(zebra.length, 1);
+  // floor(10.6 / 1.1 + 0.5) = 10 bars => (10 - 0.5) * 1.1 = 10.45 m, centred at y = 0
+  assert.ok(Math.abs(len(zebra[0].line[0], zebra[0].line[1]) - 10.45) < 1e-6);
+  assert.ok(Math.abs(zebra[0].line[0][1] + zebra[0].line[1][1]) < 1e-6);
+
+  const lines = curbCrossings([street], [], [{ line: [[0, -10], [0, 10]], style: 'lines' }], { zebraPitch: 1.1 });
+  assert.equal(lines.length, 1);
+  assert.ok(Math.abs(len(lines[0].line[0], lines[0].line[1]) - 10.6) < 1e-6);
+});

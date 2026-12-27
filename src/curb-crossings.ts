@@ -92,7 +92,12 @@ type Candidate = {
 };
 
 /** Clips and deduplicates crosswalks against all streets and their rounded corners. */
-export function curbCrossings(streets: Street[], corners: Corner[], rawCrossings: RawCrossing[]): ClippedCrossing[] {
+export function curbCrossings(
+  streets: Street[],
+  corners: Corner[],
+  rawCrossings: RawCrossing[],
+  options: { zebraPitch?: number } = {},
+): ClippedCrossing[] {
   if (!rawCrossings.length || !streets.length) return [];
   const segments = segmentsOf(streets);
   const maxHalf = Math.max(0, ...streets.map((s) => s.width / 2));
@@ -225,7 +230,20 @@ export function curbCrossings(streets: Street[], corners: Corner[], rawCrossings
     if (cluster.some((c) => c.unmarked)) continue;
     cluster.sort((a, b) => b.priority - a.priority);
     const best = cluster[0];
-    out.push({ line: [best.line[0], best.line[1]], style: best.style, center: best.center });
+    let [p0, p1] = best.line;
+    const pitch = options.zebraPitch;
+    if (pitch && pitch > 0 && (best.style === 'zebra' || best.style === 'ladder' || best.style === 'marked')) {
+      const spanLen = length(sub(p1, p0));
+      const bars = Math.floor(spanLen / pitch + 0.5);
+      if (bars >= 3) {
+        const exact = (bars - 0.5) * pitch;
+        if (exact <= spanLen && exact >= minCrossingLength) {
+          p0 = along(best.center, best.dir, -exact / 2);
+          p1 = along(best.center, best.dir, exact / 2);
+        }
+      }
+    }
+    out.push({ line: [p0, p1], style: best.style, center: best.center });
   }
   return out;
 }

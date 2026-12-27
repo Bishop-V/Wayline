@@ -3991,38 +3991,46 @@
    "filter": [
     "all",
     [
-     "!has",
-     "is_tunnel"
-    ],
-    [
-     "!has",
-     "is_bridge"
-    ],
-    [
      "all",
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!has",
+      "is_bridge"
+     ],
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
+       "all",
+       [
+        "==",
+        "kind",
+        "path"
+       ],
+       [
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
       ],
       [
        "!in",
        "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
+       "cycleway",
+       "bridleway",
+       "path"
       ]
-     ],
-     [
-      "!in",
-      "kind_detail",
-      "cycleway",
-      "bridleway",
-      "path"
      ]
+    ],
+    [
+     "!=",
+     "kind_detail",
+     "steps"
     ]
    ],
    "paint": {
@@ -4066,6 +4074,100 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
+   },
+   "minzoom": 17.5
+  },
+  {
+   "id": "footpath_treads",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!has",
+      "is_bridge"
+     ],
+     [
+      "all",
+      [
+       "all",
+       [
+        "==",
+        "kind",
+        "path"
+       ],
+       [
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
+      ],
+      [
+       "!in",
+       "kind_detail",
+       "cycleway",
+       "bridleway",
+       "path"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "steps"
+    ]
+   ],
+   "paint": {
+    "line-color": "#cfd6df",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     1.7,
+     17,
+     4.93,
+     18,
+     9.775,
+     20,
+     39.1
+    ],
+    "line-dasharray": [
+     0.09,
+     0.21
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17.5,
+     0,
+     18.25,
+     1
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "minzoom": 17.5
   },
@@ -8917,7 +9019,8 @@
     ]
    ],
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "paint": {
     "line-color": [
@@ -8947,6 +9050,10 @@
      0.8,
      20,
      2
+    ],
+    "line-dasharray": [
+     4,
+     4
     ],
     "line-offset": [
      "interpolate",
@@ -9082,7 +9189,8 @@
     ]
    ],
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "paint": {
     "line-color": [
@@ -9112,6 +9220,10 @@
      0.8,
      20,
      2
+    ],
+    "line-dasharray": [
+     4,
+     4
     ],
     "line-offset": [
      "interpolate",
@@ -9247,7 +9359,8 @@
     ]
    ],
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "paint": {
     "line-color": [
@@ -9277,6 +9390,10 @@
      0.8,
      20,
      2
+    ],
+    "line-dasharray": [
+     4,
+     4
     ],
     "line-offset": [
      "interpolate",
@@ -9412,7 +9529,8 @@
     ]
    ],
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "paint": {
     "line-color": [
@@ -9442,6 +9560,10 @@
      0.8,
      20,
      2
+    ],
+    "line-dasharray": [
+     4,
+     4
     ],
     "line-offset": [
      "interpolate",
@@ -9577,7 +9699,8 @@
     ]
    ],
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "paint": {
     "line-color": [
@@ -9607,6 +9730,10 @@
      0.8,
      20,
      2
+    ],
+    "line-dasharray": [
+     4,
+     4
     ],
     "line-offset": [
      "interpolate",
@@ -9742,7 +9869,8 @@
     ]
    ],
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "paint": {
     "line-color": [
@@ -9772,6 +9900,10 @@
      0.8,
      20,
      2
+    ],
+    "line-dasharray": [
+     4,
+     4
     ],
     "line-offset": [
      "interpolate",
@@ -9907,7 +10039,8 @@
     ]
    ],
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "paint": {
     "line-color": [
@@ -9937,6 +10070,10 @@
      0.8,
      20,
      2
+    ],
+    "line-dasharray": [
+     4,
+     4
     ],
     "line-offset": [
      "interpolate",

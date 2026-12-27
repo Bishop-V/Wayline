@@ -77,12 +77,37 @@ export function sidewalkLayers(line: LineLayerSpecification, palette: Palette, n
   return [...band(line, palette.sidewalkEdge, palette.sidewalk, name), jointsAcross(line, name + '_joints', palette.sidewalkJoint, 1.15)];
 }
 
+/** Transverse stair treads for `steps` ways, rendered cleanly inside the footpath band. */
+export function stepTreadsLayer(line: LineLayerSpecification, palette: Palette, name: string): LineLayerSpecification {
+  return {
+    ...texture(line, `${name}_treads`),
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint: {
+      'line-color': palette.sidewalkDot,
+      'line-width': scaledFootpath((width) => width * 0.85),
+      'line-dasharray': [0.09, 0.21],
+      'line-opacity': textureFade,
+    },
+  };
+}
+
 /**
  * A footpath is a slightly slimmer pale band with a single clean centre row of subtle dots.
+ * Ways tagged as `steps` draw crisp transverse stair treads instead of dots.
  */
-export function footpathLayers(line: LineLayerSpecification, palette: Palette, name = 'footpath'): LayerSpecification[] {
+export function footpathLayers(
+  line: LineLayerSpecification,
+  palette: Palette,
+  name = 'footpath',
+  options: { flatFilter?: ExpressionSpecification; stepsFilter?: ExpressionSpecification } = {},
+): LayerSpecification[] {
   const [edge, path] = band({ ...line, id: name }, palette.sidewalkEdge, palette.footpathBand, name, scaledFootpath);
-  return [edge, path, centreDots(line, name, palette.sidewalkDot, scaledFootpath)];
+  const dotLine: LineLayerSpecification = options.flatFilter ? { ...line, filter: options.flatFilter } : line;
+  const out: LayerSpecification[] = [edge, path, centreDots(dotLine, name, palette.sidewalkDot, scaledFootpath)];
+  if (options.stepsFilter) {
+    out.push(stepTreadsLayer({ ...line, filter: options.stepsFilter }, palette, name));
+  }
+  return out;
 }
 
 /**
