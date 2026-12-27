@@ -4873,7 +4873,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#353e49",
+    "line-color": "#424d5c",
     "line-width": [
      "interpolate",
      [
@@ -4973,7 +4973,7 @@
     "line-cap": "butt"
    },
    "paint": {
-    "line-color": "#353e49",
+    "line-color": "#424d5c",
     "line-width": [
      "interpolate",
      [
