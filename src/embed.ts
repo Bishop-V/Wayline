@@ -3,6 +3,7 @@ import './embed.css';
 import { areaByReference, areaForPlace, isNameOnly } from './areas';
 import { fullMapUrlFromEmbedUrl, mapHash, parseMapHash } from './embed-code';
 import type { MapPlaceHover, MapView } from './map-renderer';
+import { syncZoomButtons } from './map-detail';
 import type { Theme } from './map-style';
 import { readLinkedStop } from './address';
 import { findPlaceByReference, parseCoordinates, pin, placeFromLinkedStop } from './places';
@@ -220,9 +221,12 @@ async function boot() {
     return;
   }
 
+  const updateZoomButtons = () => syncZoomButtons(mapView, byId<HTMLButtonElement>('embed-zoom-in'), byId<HTMLButtonElement>('embed-zoom-out'));
   byId('embed-zoom-in').addEventListener('click', () => mapView?.zoomIn());
   byId('embed-zoom-out').addEventListener('click', () => mapView?.zoomOut());
+  updateZoomButtons();
   mapView.onMoveEnd(() => {
+    updateZoomButtons();
     if (!trackingViewLink || !mapView) return;
     const { center, zoom } = mapView.browseViewport();
     updateFullMapLink('#' + mapHash(center, zoom));
@@ -230,6 +234,7 @@ async function boot() {
   mapView.whenReady(() => {
     showMapStatus('');
     void applyHash();
+    updateZoomButtons();
     window.addEventListener('hashchange', () => { void applyHash(); });
   });
 }

@@ -171,6 +171,7 @@ const featureZoom: Record<string, number> = {
   landuse_industrial: mapDetail.industrial,
   landuse_pedestrian: mapDetail.pedestrianArea,
   places_subplace: mapDetail.neighbourhood,
+  water_waterway_label: mapDetail.riverName,
   address_label: mapDetail.address,
 };
 
@@ -327,8 +328,6 @@ function worldLook(layer: LayerSpecification, palette: ReturnType<typeof mapPale
   }
   if (layer.id === 'places_locality') {
     layer.minzoom = worldView.cityNames;
-    layer.paint = { ...layer.paint,
-      'text-opacity': ['interpolate', ['linear'], ['zoom'], worldView.cityNames, 0, worldView.cityNames + 0.5, 1] };
   }
   if (layer.id === 'water_label_ocean') {
     const ocean = ['==', ['get', 'kind'], 'ocean'] as ExpressionSpecification;
