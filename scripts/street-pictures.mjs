@@ -24,6 +24,20 @@ const site = new URL(options.site);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm', '.pbf': 'application/x-protobuf' };
 
+/** Answers with what the site has at this address. A path such as `//other.site/` would lead off the site, so it is refused. */
+async function passOn(request, url, response) {
+  try {
+    const target = new URL(url.pathname + url.search, site);
+    if (target.origin !== site.origin) { response.writeHead(403).end(); return; }
+    const { range } = request.headers;
+    const answer = await fetch(target, { headers: range ? { range } : {}, signal: AbortSignal.timeout(30_000) });
+    const headers = Object.fromEntries(['content-type', 'content-range', 'accept-ranges', 'etag'].flatMap((name) =>
+      (answer.headers.has(name) ? [[name, answer.headers.get(name)]] : [])));
+    response.writeHead(answer.status, headers);
+    if (answer.body) Readable.fromWeb(answer.body).on('error', () => response.destroy()).pipe(response); else response.end();
+  } catch { response.headersSent ? response.destroy() : response.writeHead(502).end(); }
+}
+
 /** Serves a build under the site's own path, and the site's answer for whatever the build doesn't have. */
 async function serve(folder) {
   const root = resolve(folder);
@@ -35,14 +49,7 @@ async function serve(folder) {
       const file = path.startsWith(root + sep) ? await readFile(path).catch(() => undefined) : undefined;
       if (file) { response.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' }).end(file); return; }
     }
-    try {
-      const { range } = request.headers;
-      const answer = await fetch(new URL(url.pathname + url.search, site), { headers: range ? { range } : {}, signal: AbortSignal.timeout(30_000) });
-      const headers = Object.fromEntries(['content-type', 'content-range', 'accept-ranges', 'etag'].flatMap((name) =>
-        (answer.headers.has(name) ? [[name, answer.headers.get(name)]] : [])));
-      response.writeHead(answer.status, headers);
-      if (answer.body) Readable.fromWeb(answer.body).on('error', () => response.destroy()).pipe(response); else response.end();
-    } catch { response.headersSent ? response.destroy() : response.writeHead(502).end(); }
+    await passOn(request, url, response);
   });
   await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });
   return { server, address: `http://127.0.0.1:${server.address().port}${site.pathname}` };
