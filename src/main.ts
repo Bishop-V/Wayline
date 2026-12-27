@@ -7,13 +7,11 @@ import { areaAt, areaByReference, areaForPlace, isNameOnly, isPopulatedPlace, lo
 import { liveOverview, remoteArea } from './admin-areas';
 import type { MapArea } from './areas';
 import { onPlaceRefreshed } from './place-refresh';
-import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt } from './contribute';
+import { onMovePlace, openContribution, reportProblemAt } from './contribute';
 import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
 import { onAccountChange, setListSyncSettings, setupAccount } from './account';
-import { hasDepartures, stationDepartures } from './departure-board';
 import { setupVehicleTrips } from './vehicle-trips';
-import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
@@ -32,9 +30,10 @@ import { saveJourney } from './route-gpx';
 import { createTripClock } from './trip-clock';
 import type { TimeZones } from './trip-clock';
 import { setupPlaceSheet } from './place-sheet';
-import { addDetailRow, createPlaceRows, phoneNumbers } from './place-rows';
+import { createPlaceRows, phoneNumbers } from './place-rows';
 import { createPlaceTabs } from './place-tabs';
 import { createPlaceCover } from './place-cover';
+import { createPlaceDetail } from './place-detail';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
@@ -54,8 +53,7 @@ import { setupOfflineMenu } from './offline-menu';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
-import { renderPlaceMedia } from './place-media';
-import { localitySubtitle, placeRating, renderGoodToKnow, wheelchairLabels } from './place-presentation';
+import { placeRating } from './place-presentation';
 import { resultRow } from './place-results';
 import { savedListsView } from './saved-lists-ui';
 import { shownSavedPlaces } from './saved-lists';
@@ -66,8 +64,7 @@ import {
   categories, findPlaceByReference, kindLabel, nearbyAreaAt, normalize, osmFeature,
   linkedStopOf, parseCoordinates, pin, placeDetails, placeFromLinkedStop, placeOverview, placePhotos, placeReference, samePlace, savedPlaceDetails, serverOpenState, sharedPlaceByReference,
 } from './places';
-import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
-import { poiIcon } from './poi-symbols';
+import type { BrowseQuery, Category, NearbySearchArea, Place, PlacePhoto, Point, PriceLevel } from './places';
 import { liveCoverPhotos } from './commons-live';
 import { asset, coverageAt, coverageNames, coveredBounds, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
 import { showNoMap } from './no-map';
@@ -86,7 +83,7 @@ import { createRouteSuggestions } from './route-suggestions';
 import type { Endpoint } from './route-stops';
 import { setupTooltips } from './tooltips';
 import { createAreaWeather } from './area-weather';
-import { action, byId, element, icon, iconAction, initializeIcons, setControlLabel, websiteUrl } from './ui';
+import { action, byId, element, icon, initializeIcons, setControlLabel } from './ui';
 
 declare global {
   interface Window {
@@ -922,18 +919,20 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
 }
 
 // Rows of facts on a place page (see place-rows.ts).
-const { openingHoursLabel, addCopyDetailRow, addWebsiteRow, addPhoneRows, addHoursRow, syncClosedBanner, redrawHours } = createPlaceRows({
+const placeRows = createPlaceRows({
   copy: (value, prompt, button) => { void copyToClipboard(value, prompt, button); },
   use24h: () => clock24h,
   suggestHours: (place) => contributionsEnabled && osmFeature(place)
     ? () => openContribution(place, 'edit', '', 'opening_hours') : undefined,
   serverOpenState: (place) => serverOpenState(place),
 });
+const { openingHoursLabel, redrawHours } = placeRows;
 
 /** How long a place page waits for a Commons photo before it opens without one; a later photo still becomes the cover. */
 const coverPhotoWaitMs = 1200;
 
-const { renderPlaceCover, renderPlaceDescription } = createPlaceCover({ openPhotos: (place, photos, from) => gallery.open(place, photos, from) });
+const placeCover = createPlaceCover({ openPhotos: (place, photos, from) => gallery.open(place, photos, from) });
+const { renderPlaceCover } = placeCover;
 
 const placeDetailTabs = createPlaceTabs({
   open: (place) => selectPlace(place),
@@ -948,133 +947,31 @@ function savePlaceButton(place: Place, notice: HTMLElement, compact = false) {
   return savedLists.saveButton(place, notice, compact);
 }
 
-function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], overview: PlaceOverview | undefined) {
-  const title = element('h2', '', place.name);
-  title.id = detail.id + '-title';
-  title.title = place.name;
-  title.tabIndex = -1;
-  detail.setAttribute('role', 'region');
-  detail.setAttribute('aria-labelledby', title.id);
-  const heading = element('div', 'detail-heading');
-  const locality = isPopulatedPlace(place);
-  detail.toggleAttribute('data-locality', locality);
-  const kind = element('p', 'detail-kind');
-  if (locality) kind.textContent = localitySubtitle(place);
-  else kind.append(poiIcon(place), kindLabel(place));
-  if (place.network) kind.append(' · ' + place.network);
-  heading.append(title);
-  const transit = hasDepartures(place) ? stationDepartures(place, routeTime, beginSearchLoading,
-    (departure) => void vehicleTrips.open(departure)) : undefined;
-  if (transit) heading.append(transit.stopCodes);
-  heading.append(kind);
-  // Closed for now is said under the kind of place too, where it's seen before the details.
-  syncClosedBanner(kind, place);
-  if (locality) renderLocalityWeather(heading, place, (value, zone) => tripClock.timeIn(value, zone));
-  const overviewPanel = element('div');
-  const reviewsPanel = element('div');
-  const aboutPanel = element('div');
-  detail.toggleAttribute('data-area-trail', Boolean(areaOrigin));
-  const origin = areaOrigin && !samePlace(areaOrigin, place) ? areaOrigin : undefined;
-  const tabs = placeDetailTabs(detail, { overview: overviewPanel, reviews: reviewsPanel, about: aboutPanel }, transit?.panel, origin);
-  const navigation = element('div', 'detail-navigation');
-  const close = iconAction('x', 'Close details', () => { closePlaceDetail(); }, 'icon-button detail-close');
-  const scrollTitle = element('div', 'detail-scroll-title', place.name);
-  scrollTitle.setAttribute('aria-hidden', 'true');
-  navigation.append(scrollTitle, tabs.back, close);
-  const header = element('header', 'detail-header');
-  header.append(navigation, heading, tabs.tabList);
-  const actions = element('div', 'detail-actions');
-  const notice = element('p', 'muted detail-notice');
-  notice.setAttribute('role', 'status');
-  const save = savePlaceButton(place, notice);
-  const directions = action('Directions', 'corner-up-right', () => directionsTo(place), 'emphasis');
-  const nearby = action('Nearby', 'nearby', () => openNearbyChooser(place, nearby));
-  const nearbyOpen = Boolean(nearbyChooser && samePlace(nearbyChooser.place, place));
-  if (nearbyChooser && nearbyOpen) nearbyChooser.trigger = nearby;
-  nearby.setAttribute('aria-controls', nearbySuggestions.id);
-  nearby.setAttribute('aria-expanded', String(nearbyOpen));
-  const copy = action('Share', 'share-2', () => { void share(place, copy); });
-  actions.append(directions, save, nearby, copy);
-  const osm = element('a', 'osm-link', 'View or edit in OpenStreetMap');
-  const openMap = new URL('https://www.openstreetmap.org/');
-  const feature = osmFeature(place);
-  if (feature) openMap.pathname = '/' + feature;
-  else openMap.hash = 'map=17/' + place.point[1] + '/' + place.point[0];
-  osm.href = openMap.href;
-  osm.target = '_blank';
-  osm.rel = 'noopener noreferrer';
-  osm.append(icon('external-link'));
-  const contactInfo = element('ul', 'detail-info');
-  if (!locality && place.address) addCopyDetailRow(contactInfo, 'map-pin', 'Address', place.address);
-  if (place.openingHours) addHoursRow(contactInfo, place.openingHours, place);
-  const website = websiteUrl(place.website);
-  if (website) addWebsiteRow(contactInfo, website);
-  if (place.phone) addPhoneRows(contactInfo, place.phone);
-  const aboutInfo = element('ul', 'detail-info');
-  if (place.aliases?.length) addDetailRow(aboutInfo, 'tag', 'Also known as ' + place.aliases.join(', '));
-  if (!place.address) addCopyDetailRow(aboutInfo, 'map-pin', 'Coordinates', formatPoint(place.point));
-  if (place.operator && place.operator !== place.network) addDetailRow(aboutInfo, 'info', 'Operated by ' + place.operator);
-  const access = place.wheelchair;
-  if (access === 'yes' || access === 'limited' || access === 'no') {
-    const row = addDetailRow(aboutInfo, 'accessibility', wheelchairLabels[access]);
-    if (access !== 'no') {
-      row.tabIndex = -1;
-      const badge = action('', 'accessibility', () => {
-        tabs.select('about');
-        row.focus();
-      }, 'detail-accessibility');
-      badge.dataset.tooltip = wheelchairLabels[access];
-      badge.setAttribute('aria-label', wheelchairLabels[access]);
-      badge.setAttribute('aria-controls', aboutPanel.id);
-      kind.append(badge);
-    }
-  }
-  const issues = element('a', 'osm-link', 'Report a map issue');
-  const note = new URL('/note/new', openMap);
-  note.hash = 'map=17/' + place.point[1] + '/' + place.point[0];
-  issues.href = note.href;
-  issues.target = '_blank';
-  issues.rel = 'noopener noreferrer';
-  const links = element('div', 'osm-links');
-  links.append(osm, issues);
-  const preview = element('div', 'detail-description detail-description-preview');
-  const full = element('div', 'detail-description detail-description-full');
-  full.id = detail.id + '-description';
-  preview.hidden = full.hidden = true;
-  overviewPanel.append(actions, preview);
-  if (contactInfo.childElementCount) overviewPanel.append(contactInfo);
-  if (!locality) renderGoodToKnow(overviewPanel, place, detail.id + '-good-to-know');
-  renderPlaceMedia(overviewPanel, place, photos, (list, index, trigger) => gallery.open(place, list, trigger, index));
-  aboutPanel.append(full);
-  if (aboutInfo.childElementCount) aboutPanel.append(aboutInfo);
-  aboutPanel.append(links);
-  if (transit) {
-    transit.panel.id = detail.id + '-departures';
-    transit.button.setAttribute('aria-controls', transit.panel.id);
-    transit.button.addEventListener('click', () => {
-      tabs.openBoard(transit.button);
-      void transit.showBoard();
-    });
-    overviewPanel.append(transit.summary);
-  }
-  renderPlaceDescription(preview, full, place, overview, () => {
-    tabs.select('about');
-    tabs.focusTab();
-  });
-  if (locality) {
-    preview.prepend(element('h3', '', 'Quick facts'));
-    renderLocalityRecommendations(overviewPanel, place,
-      (item) => { void selectPlace(item); },
-      (radius) => searchNearPlace(place, { category: 'hotels' }, radius));
-  } else renderPlaceContribution(overviewPanel, place);
-  renderPlaceCover(heading, place, photos);
-  detail.replaceChildren(header, notice, overviewPanel, reviewsPanel, aboutPanel);
-  if (transit) {
-    detail.append(transit.panel);
-    void transit.load().catch(() => {});
-  }
-  void placeReviewsSection.render(reviewsPanel, place);
-}
+const renderDetail = createPlaceDetail({
+  rows: placeRows,
+  cover: placeCover,
+  tabs: placeDetailTabs,
+  routeTime,
+  timeIn: (value, zone) => tripClock.timeIn(value, zone),
+  beginLoading: beginSearchLoading,
+  openTrip: (departure) => { void vehicleTrips.open(departure); },
+  close: () => { closePlaceDetail(); },
+  directionsTo,
+  saveButton: (place, notice) => savePlaceButton(place, notice),
+  nearbyControlsId: nearbySuggestions.id,
+  openNearby: openNearbyChooser,
+  bindNearbyTrigger(place, button) {
+    const open = Boolean(nearbyChooser && samePlace(nearbyChooser.place, place));
+    if (nearbyChooser && open) nearbyChooser.trigger = button;
+    return open;
+  },
+  share: (place, button) => { void share(place, button); },
+  openGallery: (place, list, trigger, index) => gallery.open(place, list, trigger, index),
+  selectPlace: (item) => { void selectPlace(item); },
+  searchNearPlace: (place, query, radius) => searchNearPlace(place, query, radius),
+  renderReviews: (panel, place) => placeReviewsSection.render(panel, place),
+  areaOrigin: () => areaOrigin,
+});
 function clearAreaTrail() {
   if (!areaOrigin) return;
   areaOrigin = undefined;
