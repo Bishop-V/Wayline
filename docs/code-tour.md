@@ -24,7 +24,7 @@ For real map data, follow [Run it locally](../README.md#run-it-locally).
 | Folder | What is in it |
 | --- | --- |
 | [server/](../server) | The server, in Rust: one program, `wayline` |
-| [src/](../src) | The web app, in TypeScript, with no framework |
+| [src/](../src) | The web app, in TypeScript, with no framework ([its files by feature](web-files.md)) |
 | [clients/](../clients) | API types generated from the server's description; don't edit them |
 | [config/](../config) | The only place for values about one region, plus web app settings |
 | [tests/](../tests) | Web unit tests; `tests/visual` holds the browser checks and the made-up town |

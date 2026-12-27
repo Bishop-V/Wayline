@@ -2,7 +2,7 @@ import type { PinFrame } from './map-renderer';
 import type { Point } from './places';
 
 // The selected place's red pin grows out of the place when it is picked and shrinks back into it when it is let go,
-// as in Google Maps (docs/google-maps/observations.md, "Pins"). The keyframes live in style.css; these timings match
+// as in Google Maps (docs/google-maps/observations.md, "Pins"). The keyframes are in styles/map.css; these timings match
 // them, and the Android app uses the same numbers (SelectedPinMotion.kt).
 
 /** How long the red pin takes to grow in, overshoot and settle. */
