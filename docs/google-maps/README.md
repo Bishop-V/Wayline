@@ -49,7 +49,7 @@ No public Google page documents these, and our 2026-12-14 live desktop check ran
 - Keyboard controls inside Street View and whether Immersive View exists on the web.
 - Whether Immersive Navigation has reached countries outside the US.
 
-A second signed-out check later on 2026-12-14, in Vancouver, answered what a category search with no match in view does (it lists the nearest matches beyond the view); see [Observations](observations.md#search).
+A second signed-out check later on 2026-12-14, in Vancouver, answered what a category search with no match in view does (it lists the nearest matches beyond the view); see [Observations](observations/search.md).
 
 ## Updating these notes
 
