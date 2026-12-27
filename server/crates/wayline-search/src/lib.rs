@@ -12,8 +12,10 @@ mod area;
 mod categories;
 mod index;
 mod map;
+mod near;
 mod photon;
 mod read_only;
+mod words;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -25,9 +27,9 @@ use wayline_model::Source;
 
 pub use index::{
     ESTIMATED_ID, Entry, Hit, INDEX_SCHEMA_VERSION, IndexWriter, Query, Record, SearchIndex,
-    normalise,
 };
 pub use photon::PUBLIC_PHOTON;
+pub use words::normalise;
 
 /// The `[modules.search]` settings.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
