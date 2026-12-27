@@ -199,11 +199,19 @@ export function streetCorners(streets: Street[]): Corner[] {
   const segments = segmentsOf(streets);
   const near = segmentGrid(segments);
   const done = pointSet();
+  const insideRoadbed = (corner: Corner) => {
+    const midAngle = corner.from + corner.sweep / 2;
+    const arcMid: Position = [
+      corner.centre[0] + corner.radius * Math.cos(midAngle),
+      corner.centre[1] + corner.radius * Math.sin(midAngle),
+    ];
+    return near(arcMid).some((seg) => nearest(arcMid, seg).distance < streets[seg.street].width / 2 - 0.4);
+  };
   return candidates(streets, segments).flatMap((point) => {
     if (done.has(point)) return [];
     const corners = junctionFillets(armsAt(point, near(point), streets), point);
     if (corners.length) done.add(point);
-    return corners;
+    return corners.filter((corner) => !insideRoadbed(corner));
   });
 }
 

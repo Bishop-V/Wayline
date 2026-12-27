@@ -110,3 +110,45 @@ test('splayed divided-road crossings collapse into one crosswalk with no V-fork 
   ]);
   assert.equal(res.length, 1);
 });
+
+test('implicit crossings trigger for walkways crossing non-service streets, including shared-node vertices', () => {
+  const street = { line: [[-50, 0], [50, 0]] as Position[], width: 11.7 };
+  // Un-noded segment crossing.
+  const direct = curbCrossings([street], [], [{ line: [[10, -15], [10, 15]], style: 'zebra', implicit: true }]);
+  assert.equal(direct.length, 1);
+  assert.ok(Math.abs(len(direct[0].line[0], direct[0].line[1]) - (11.7 - 2 * curbInset)) < 0.01);
+
+  // Shared-node vertex on the street centreline with arms on opposite sides.
+  const shared = curbCrossings([street], [], [{ line: [[20, -15], [20, 0], [20, 15]], style: 'zebra', implicit: true }]);
+  assert.equal(shared.length, 1);
+  assert.ok(Math.abs(shared[0].center[0] - 20) < 0.01);
+});
+
+test('implicit crossings skip T-ends, parallel sidewalks, service alleys, and unmarked suppressions', () => {
+  const street = { line: [[-50, 0], [50, 0]] as Position[], width: 11.7 };
+  const service = { line: [[-50, 20], [50, 20]] as Position[], width: 6, service: true };
+  // Ends at the street centreline (does not reach both sides).
+  assert.equal(curbCrossings([street], [], [{ line: [[0, 0], [0, 15]], style: 'zebra', implicit: true }]).length, 0);
+  // Parallel sidewalk.
+  assert.equal(curbCrossings([street], [], [{ line: [[-30, 8], [30, 8]], style: 'zebra', implicit: true }]).length, 0);
+  // Crosses only a service alley/driveway.
+  assert.equal(curbCrossings([service], [], [{ line: [[0, 10], [0, 30]], style: 'zebra', implicit: true }]).length, 0);
+  // Suppressed by explicit unmarked crossing.
+  const suppressed = curbCrossings([street], [], [
+    { line: [[10, -15], [10, 15]], style: 'zebra', implicit: true },
+    { line: [[10, -6], [10, 6]], style: 'none', unmarked: true, fromMarkings: true },
+  ]);
+  assert.equal(suppressed.length, 0);
+});
+
+test('clearCorners does not over-shorten a narrow local street crossing near a corner', () => {
+  const streets = [
+    { line: [[-50, 0], [50, 0]] as Position[], width: 6.5 },
+    { line: [[0, -50], [0, 50]] as Position[], width: 6.5 },
+  ];
+  const corners = streetCorners(streets);
+  const res = curbCrossings(streets, corners, [{ line: [[6.5, -10], [6.5, 10]], style: 'zebra', implicit: true }]);
+  assert.equal(res.length, 1);
+  assert.ok(len(res[0].line[0], res[0].line[1]) >= 1.5);
+});
+

@@ -107,13 +107,28 @@ export function footpathLayers(
   name = 'footpath',
   options: { flatFilter?: ExpressionSpecification; stepsFilter?: ExpressionSpecification } = {},
 ): LayerSpecification[] {
-  const [edge, path] = band({ ...line, id: name }, palette.sidewalkEdge, palette.footpathBand, name, scaledFootpath);
   const dotLine: LineLayerSpecification = options.flatFilter ? { ...line, filter: options.flatFilter } : line;
-  const out: LayerSpecification[] = [edge, path, centreDots(dotLine, name, palette.sidewalkDot, scaledFootpath)];
-  if (options.stepsFilter) {
-    out.push(stepTreadsLayer({ ...line, filter: options.stepsFilter }, palette, name));
+  if (!options.stepsFilter) {
+    const [edge, path] = band({ ...line, id: name }, palette.sidewalkEdge, palette.footpathBand, name, scaledFootpath);
+    return [edge, path, centreDots(dotLine, name, palette.sidewalkDot, scaledFootpath)];
   }
-  return out;
+  const [edge, path] = band({ ...dotLine, id: name }, palette.sidewalkEdge, palette.footpathBand, name, scaledFootpath);
+  const stepsLine: LineLayerSpecification = { ...line, filter: options.stepsFilter };
+  const stepsBand: LineLayerSpecification[] = [
+    {
+      ...stepsLine,
+      id: `${name}_steps_edge`,
+      layout: { 'line-join': 'round', 'line-cap': 'butt' },
+      paint: { 'line-color': palette.sidewalkEdge, 'line-width': scaledFootpath((width) => width + 1.2) },
+    },
+    {
+      ...stepsLine,
+      id: `${name}_steps`,
+      layout: { 'line-join': 'round', 'line-cap': 'butt' },
+      paint: { 'line-color': palette.footpathBand, 'line-width': scaledFootpath((width) => width) },
+    },
+  ];
+  return [edge, path, ...stepsBand, centreDots(dotLine, name, palette.sidewalkDot, scaledFootpath), stepTreadsLayer(stepsLine, palette, name)];
 }
 
 /**

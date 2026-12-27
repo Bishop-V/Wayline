@@ -822,127 +822,6 @@
       ],
       0,
       1
-     ],
-     16.5,
-     [
-      "case",
-      [
-       "any",
-       [
-        "!",
-        [
-         "in",
-         [
-          "get",
-          "kind_detail"
-         ],
-         [
-          "literal",
-          [
-           "cycleway",
-           "bridleway",
-           "path"
-          ]
-         ]
-        ]
-       ],
-       [
-        "all",
-        [
-         "==",
-         [
-          "get",
-          "kind_detail"
-         ],
-         "cycleway"
-        ],
-        [
-         "any",
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Street"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Avenue"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -5
-          ],
-          " Road"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -6
-          ],
-          " Drive"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -10
-          ],
-          " Boulevard"
-         ]
-        ]
-       ]
-      ],
-      0,
-      1
      ]
     ]
    },
@@ -2230,127 +2109,6 @@
       ],
       0,
       1
-     ],
-     16.5,
-     [
-      "case",
-      [
-       "any",
-       [
-        "!",
-        [
-         "in",
-         [
-          "get",
-          "kind_detail"
-         ],
-         [
-          "literal",
-          [
-           "cycleway",
-           "bridleway",
-           "path"
-          ]
-         ]
-        ]
-       ],
-       [
-        "all",
-        [
-         "==",
-         [
-          "get",
-          "kind_detail"
-         ],
-         "cycleway"
-        ],
-        [
-         "any",
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Street"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Avenue"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -5
-          ],
-          " Road"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -6
-          ],
-          " Drive"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -10
-          ],
-          " Boulevard"
-         ]
-        ]
-       ]
-      ],
-      0,
-      1
      ]
     ]
    },
@@ -3418,45 +3176,53 @@
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
+       "all",
+       [
+        "==",
+        "kind",
+        "path"
+       ],
+       [
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
       ],
       [
-       "!in",
-       "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
+       "any",
+       [
+        "in",
+        "kind_detail",
+        "cycleway",
+        "bridleway",
+        "path"
+       ],
+       [
+        "all",
+        [
+         "!=",
+         "kind_detail",
+         "steps"
+        ],
+        [
+         "has",
+         "name"
+        ],
+        [
+         "!=",
+         "name",
+         ""
+        ]
+       ]
       ]
      ],
      [
-      "any",
-      [
-       "in",
-       "kind_detail",
-       "cycleway",
-       "bridleway",
-       "path"
-      ],
-      [
-       "all",
-       [
-        "!=",
-        "kind_detail",
-        "steps"
-       ],
-       [
-        "has",
-        "name"
-       ],
-       [
-        "!=",
-        "name",
-        ""
-       ]
-      ]
+      "!=",
+      "kind_detail",
+      "cycleway"
      ]
     ]
    ],
@@ -3597,127 +3363,6 @@
       ],
       0,
       1
-     ],
-     16.5,
-     [
-      "case",
-      [
-       "any",
-       [
-        "!",
-        [
-         "in",
-         [
-          "get",
-          "kind_detail"
-         ],
-         [
-          "literal",
-          [
-           "cycleway",
-           "bridleway",
-           "path"
-          ]
-         ]
-        ]
-       ],
-       [
-        "all",
-        [
-         "==",
-         [
-          "get",
-          "kind_detail"
-         ],
-         "cycleway"
-        ],
-        [
-         "any",
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Street"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Avenue"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -5
-          ],
-          " Road"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -6
-          ],
-          " Drive"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -10
-          ],
-          " Boulevard"
-         ]
-        ]
-       ]
-      ],
-      0,
-      1
      ]
     ]
    },
@@ -3735,38 +3380,46 @@
    "filter": [
     "all",
     [
-     "!has",
-     "is_tunnel"
-    ],
-    [
-     "!has",
-     "is_bridge"
-    ],
-    [
      "all",
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!has",
+      "is_bridge"
+     ],
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
+       "all",
+       [
+        "==",
+        "kind",
+        "path"
+       ],
+       [
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
       ],
       [
        "!in",
        "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
+       "cycleway",
+       "bridleway",
+       "path"
       ]
-     ],
-     [
-      "!in",
-      "kind_detail",
-      "cycleway",
-      "bridleway",
-      "path"
      ]
+    ],
+    [
+     "!=",
+     "kind_detail",
+     "steps"
     ]
    ],
    "paint": {
@@ -3793,6 +3446,83 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
+   },
+   "minzoom": 16
+  },
+  {
+   "id": "footpath_steps_edge",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!has",
+      "is_bridge"
+     ],
+     [
+      "all",
+      [
+       "all",
+       [
+        "==",
+        "kind",
+        "path"
+       ],
+       [
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
+      ],
+      [
+       "!in",
+       "kind_detail",
+       "cycleway",
+       "bridleway",
+       "path"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "steps"
+    ]
+   ],
+   "paint": {
+    "line-color": "#dce1e8",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     3.2,
+     17,
+     7,
+     18,
+     12.7,
+     20,
+     47.2
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "minzoom": 16
   },
@@ -3922,38 +3652,46 @@
    "filter": [
     "all",
     [
-     "!has",
-     "is_tunnel"
-    ],
-    [
-     "!has",
-     "is_bridge"
-    ],
-    [
      "all",
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!has",
+      "is_bridge"
+     ],
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
+       "all",
+       [
+        "==",
+        "kind",
+        "path"
+       ],
+       [
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
       ],
       [
        "!in",
        "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
+       "cycleway",
+       "bridleway",
+       "path"
       ]
-     ],
-     [
-      "!in",
-      "kind_detail",
-      "cycleway",
-      "bridleway",
-      "path"
      ]
+    ],
+    [
+     "!=",
+     "kind_detail",
+     "steps"
     ]
    ],
    "paint": {
@@ -3980,6 +3718,83 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
+   },
+   "minzoom": 16
+  },
+  {
+   "id": "footpath_steps",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!has",
+      "is_bridge"
+     ],
+     [
+      "all",
+      [
+       "all",
+       [
+        "==",
+        "kind",
+        "path"
+       ],
+       [
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
+      ],
+      [
+       "!in",
+       "kind_detail",
+       "cycleway",
+       "bridleway",
+       "path"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "steps"
+    ]
+   ],
+   "paint": {
+    "line-color": "#ffffff",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     2,
+     17,
+     5.8,
+     18,
+     11.5,
+     20,
+     46
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
    },
    "minzoom": 16
   },
@@ -8944,6 +8759,76 @@
    "minzoom": 4
   },
   {
+   "id": "roads_other_cycleway",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 13.5,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "kind"
+     ],
+     "path"
+    ],
+    [
+     "==",
+     [
+      "get",
+      "kind_detail"
+     ],
+     "cycleway"
+    ],
+    [
+     "!",
+     [
+      "has",
+      "is_bridge"
+     ]
+    ],
+    [
+     "!",
+     [
+      "has",
+      "is_tunnel"
+     ]
+    ]
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "paint": {
+    "line-color": "#2e9e66",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.6
+     ],
+     [
+      "zoom"
+     ],
+     13.5,
+     1.2,
+     15,
+     1.8,
+     16,
+     2.5,
+     17,
+     3.6,
+     18,
+     5.5,
+     20,
+     14
+    ],
+    "line-opacity": 0.9
+   }
+  },
+  {
    "id": "roads_crossings",
    "type": "line",
    "source": "basemap",
@@ -11390,127 +11275,6 @@
       ],
       0,
       1
-     ],
-     16.5,
-     [
-      "case",
-      [
-       "any",
-       [
-        "!",
-        [
-         "in",
-         [
-          "get",
-          "kind_detail"
-         ],
-         [
-          "literal",
-          [
-           "cycleway",
-           "bridleway",
-           "path"
-          ]
-         ]
-        ]
-       ],
-       [
-        "all",
-        [
-         "==",
-         [
-          "get",
-          "kind_detail"
-         ],
-         "cycleway"
-        ],
-        [
-         "any",
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Street"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Avenue"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -5
-          ],
-          " Road"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -6
-          ],
-          " Drive"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -10
-          ],
-          " Boulevard"
-         ]
-        ]
-       ]
-      ],
-      0,
-      1
      ]
     ]
    },
@@ -12894,127 +12658,6 @@
           "cycleway",
           "bridleway",
           "path"
-         ]
-        ]
-       ]
-      ],
-      0,
-      1
-     ],
-     16.5,
-     [
-      "case",
-      [
-       "any",
-       [
-        "!",
-        [
-         "in",
-         [
-          "get",
-          "kind_detail"
-         ],
-         [
-          "literal",
-          [
-           "cycleway",
-           "bridleway",
-           "path"
-          ]
-         ]
-        ]
-       ],
-       [
-        "all",
-        [
-         "==",
-         [
-          "get",
-          "kind_detail"
-         ],
-         "cycleway"
-        ],
-        [
-         "any",
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Street"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -7
-          ],
-          " Avenue"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -5
-          ],
-          " Road"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -6
-          ],
-          " Drive"
-         ],
-         [
-          "==",
-          [
-           "slice",
-           [
-            "coalesce",
-            [
-             "get",
-             "name"
-            ],
-            ""
-           ],
-           -10
-          ],
-          " Boulevard"
          ]
         ]
        ]

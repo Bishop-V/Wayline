@@ -58,6 +58,8 @@ export const roadWidth = {
 export const sidewalkWidth: WidthStops = [[16, 2.5], [17, 7], [18, 14], [20, 56]];
 /** Footpath bands, slightly slimmer than sidewalks for crisp hierarchy. */
 export const footpathWidthBand: WidthStops = [[16, 2], [17, 5.8], [18, 11.5], [20, 46]];
+/** Dedicated bike lanes shown cleanly on the default map. */
+export const bikeLaneWidth: WidthStops = [[13.5, 1.2], [15, 1.8], [16, 2.5], [17, 3.6], [18, 5.5], [20, 14]];
 
 /** The same exponential (base 1.6) curve MapLibre draws between `stops`. */
 export function widthAt(stops: WidthStops, zoom: number) {
