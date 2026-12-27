@@ -78,9 +78,9 @@ function centreDots(
   };
 }
 
-/** A sidewalk is one calm slab after another, with hairline joints fading in close up. */
+/** A sidewalk is a calm, continuous pale band with a subtle edge so bends never show colliding joint lines. */
 export function sidewalkLayers(line: LineLayerSpecification, palette: Palette, name = 'sidewalk'): LayerSpecification[] {
-  return [...band(line, palette.sidewalkEdge, palette.sidewalk, name), jointsAcross(line, name + '_joints', palette.sidewalkJoint, 1.15)];
+  return band(line, palette.sidewalkEdge, palette.sidewalk, name);
 }
 
 /** Transverse stair treads for `steps` ways, rendered cleanly inside the footpath band. */

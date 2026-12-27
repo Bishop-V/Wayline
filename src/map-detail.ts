@@ -59,7 +59,7 @@ export const sidewalkWidth: WidthStops = [[16, 2.5], [17, 7], [18, 14], [20, 56]
 /** Footpath bands, slightly slimmer than sidewalks for crisp hierarchy. */
 export const footpathWidthBand: WidthStops = [[16, 2], [17, 5.8], [18, 11.5], [20, 46]];
 /** Dedicated bike lanes shown cleanly on the default map. */
-export const bikeLaneWidth: WidthStops = [[13.5, 1.2], [15, 1.8], [16, 2.5], [17, 3.6], [18, 5.5], [20, 14]];
+export const bikeLaneWidth: WidthStops = [[13.5, 1], [15, 1.3], [16, 1.8], [17, 2.2], [18, 3], [20, 6]];
 
 /** The same exponential (base 1.6) curve MapLibre draws between `stops`. */
 export function widthAt(stops: WidthStops, zoom: number) {
@@ -79,8 +79,10 @@ export const localEdgeFade = [15.5, 16.5] as const;
 /** Main streets are one flat pale band until here, and turn white with an edge over the next zoom. */
 export const mainEdgeFade = localEdgeFade;
 
-/** Close in, streets turn one flat blue-grey with no outline over these zooms. */
-export const closeColorZooms = [16.5, 17.5] as const;
+/** Close in, every street (including highways) turns one flat blue-grey with no outline by zoom 17, where crossings appear. */
+export const closeColorZooms = [16.0, 17.0] as const;
+/** Ground-level roads end flush close in rather than poking rounded caps into cross streets or class transitions. */
+export const roadCap: ExpressionSpecification = ['step', ['zoom'], 'round', closeColorZooms[0], 'butt'];
 /**
  * Lanes and driveways end square close in, so one that stops at a wall or a ramp has no bulb on its end. The square
  * reaches half the lane's width past the end, which fills corners where two lanes meet and the gap at a slanted wall.
