@@ -24,11 +24,13 @@ const site = new URL(options.site);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm', '.pbf': 'application/x-protobuf' };
 
-/** Answers with what the site has at this address. A path such as `//other.site/` would lead off the site, so it is refused. */
+/** Answers with what the site has at this address. */
 async function passOn(request, url, response) {
   try {
-    const target = new URL(url.pathname + url.search, site);
-    if (target.origin !== site.origin) { response.writeHead(403).end(); return; }
+    // Set part by part, so no path can lead to another host.
+    const target = new URL(site);
+    target.pathname = url.pathname;
+    target.search = url.search;
     const { range } = request.headers;
     const answer = await fetch(target, { headers: range ? { range } : {}, signal: AbortSignal.timeout(30_000) });
     const headers = Object.fromEntries(['content-type', 'content-range', 'accept-ranges', 'etag'].flatMap((name) =>
@@ -58,14 +60,15 @@ async function serve(folder) {
 const size = { width: 900, height: 700 };
 const onlyMap = 'body * { visibility: hidden !important } canvas.maplibregl-canvas { visibility: visible !important }';
 
-/** The map once it has stopped changing: two pictures a second apart are the same. */
+/** The map once it has stopped changing: three pictures in a row, a second apart, are the same. */
 async function settled(page) {
   await page.waitForSelector('canvas.maplibregl-canvas', { timeout: 30_000 });
-  let last;
+  let last, same = 0;
   for (let tries = 0; tries < 30; tries++) {
     await page.waitForTimeout(1000);
     const picture = await page.screenshot({ style: onlyMap });
-    if (tries > 3 && last?.equals(picture)) return picture;
+    same = last?.equals(picture) ? same + 1 : 0;
+    if (tries > 3 && same >= 2) return picture;
     last = picture;
   }
   console.warn('The map kept changing; this is how it looked after 30 seconds.');
