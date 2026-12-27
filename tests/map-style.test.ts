@@ -507,20 +507,38 @@ test('a driveway or bus loop named after its station goes unnamed, and real stre
   assert.equal(shown('Old Station', 'residential'), 'Old Station');
 });
 
-test('the world view names countries in ordinary letters and no cities', () => {
+test('the world view names countries in ordinary letters and shows cities at full contrast from zoom 3', () => {
   for (const theme of ['light', 'dark'] as const) {
     const style = mapStyle(theme);
     const layer = (id: string) => style.layers.find((candidate) => candidate.id === id);
     const country = layer('places_country');
     assert.ok(country?.type === 'symbol');
     assert.equal(country.layout?.['text-transform'], 'none');
-    assert.equal(layer('places_locality')?.minzoom, 3);
+    const locality = layer('places_locality') as { minzoom?: number; paint?: Record<string, unknown> };
+    assert.equal(locality?.minzoom, 3);
+    assert.equal(locality?.paint?.['text-opacity'], undefined);
     // The world's colours settle into the town colours by zoom 6.
     const water = layer('water');
     assert.ok(water?.type === 'fill');
     const color = water.paint?.['fill-color'] as unknown[];
     assert.deepEqual(color.slice(3), [4, mapPalette(theme).world_water, 6, mapPalette(theme).water]);
   }
+});
+
+test('city overview names neighbourhoods and rivers from zoom 11, and dark mode keeps sidewalks, water labels and addresses legible', async () => {
+  const { zoomButtonState } = await server.ssrLoadModule('/src/map-detail.ts') as typeof import('../src/map-detail.ts');
+  for (const theme of ['light', 'dark'] as const) {
+    const style = mapStyle(theme);
+    assert.equal(style.layers.find((layer) => layer.id === 'places_subplace')?.minzoom, 11);
+    assert.equal(style.layers.find((layer) => layer.id === 'water_waterway_label')?.minzoom, 11);
+  }
+  const night = mapPalette('dark');
+  assert.ok(contrast(night.address_label, night.buildings) >= 4.5, 'dark address numbers read on buildings');
+  assert.ok(contrast(night.sidewalk, night.buildings) >= 1.15, 'dark sidewalks stay distinct from buildings');
+  assert.ok(contrast(night.ocean_label, night.water) >= 5.5, 'dark river and lake names read clearly on water');
+  assert.deepEqual(zoomButtonState(2, { min: 2, max: 19 }), { canZoomIn: true, canZoomOut: false });
+  assert.deepEqual(zoomButtonState(12, { min: 2, max: 19 }), { canZoomIn: true, canZoomOut: true });
+  assert.deepEqual(zoomButtonState(19, { min: 2, max: 19 }), { canZoomIn: false, canZoomOut: true });
 });
 
 test('the basemap’s own pins and names are the size of Wayline’s, so no pin changes size as one takes over', async () => {

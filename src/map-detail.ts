@@ -3,7 +3,8 @@ import type { ExpressionSpecification } from 'maplibre-gl';
 // Use MapLibre zoom levels throughout.
 export const mapDetail = {
   rail: 12,
-  neighbourhood: 12,
+  neighbourhood: 11,
+  riverName: 11,
   industrial: 13,
   pedestrianArea: 14.5,
   campusTitle: 14.5,
@@ -116,3 +117,25 @@ export const labelPriority = {
  * city names wait for `cityNames` and roads for `roads`, so the widest views show countries and seas.
  */
 export const worldView = { fade: [4, 6], cityNames: 3, roads: 4 } as const;
+
+/** Disables Zoom in / Zoom out when the map is already at its highest or lowest zoom, as on Google Maps. */
+export function zoomButtonState(zoom: number, bounds: { min: number; max: number }) {
+  const epsilon = 1e-3;
+  return {
+    canZoomIn: zoom < bounds.max - epsilon,
+    canZoomOut: zoom > bounds.min + epsilon,
+  };
+}
+
+/** Updates Zoom in / Zoom out buttons from the map's current zoom and limits. */
+export function syncZoomButtons(
+  map: { browseViewport(): { zoom: number }; zoomBounds?(): { min: number; max: number } } | undefined,
+  zoomIn: { disabled: boolean },
+  zoomOut: { disabled: boolean },
+) {
+  const bounds = map?.zoomBounds?.();
+  if (!map || !bounds) return;
+  const { canZoomIn, canZoomOut } = zoomButtonState(map.browseViewport().zoom, bounds);
+  zoomIn.disabled = !canZoomIn;
+  zoomOut.disabled = !canZoomOut;
+}

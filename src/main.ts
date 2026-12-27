@@ -14,6 +14,7 @@ import { onAccountChange, setListSyncSettings, setupAccount } from './account';
 import { setupVehicleTrips } from './vehicle-trips';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
+import { syncZoomButtons } from './map-detail';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
 import { setupMapMenu } from './map-menu';
 import { setupMapLayers } from './map-layers-ui';
@@ -2423,7 +2424,9 @@ async function startMap() {
   mapView.onMoveEnd(() => searchPanel.refreshArea());
   mapView.onMoveEnd(areaWeather.show);
   areaWeather.show();
-  mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); });
+  const updateZoomButtons = () => syncZoomButtons(mapView, byId<HTMLButtonElement>('zoom-in'), byId<HTMLButtonElement>('zoom-out'));
+  mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); updateZoomButtons(); });
+  updateZoomButtons();
   syncResultPins();
   syncSearchArea();
   mapView.setLocation(whereabouts.point());
@@ -2438,6 +2441,7 @@ async function startMap() {
   mapView.whenReady(() => {
     finish();
     openFromAddress();
+    updateZoomButtons();
     mapView?.onMoveEnd(addressBar.schedule);
     if (!start) openOnServerArea();
     whereabouts.mapReady();

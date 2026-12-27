@@ -858,7 +858,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       map.easeTo({ ...target, animate: shouldAnimateTo(target.center), duration: mapNavigationDurationMs });
     },
     zoomIn() { map.zoomIn(); },
-    zoomOut() { map.zoomOut(); },
+    zoomOut() { map.zoomOut(); }, zoomBounds() { return { min: map.getMinZoom(), max: map.getMaxZoom() }; },
     whenReady(callback) {
       if (map.loaded()) callback();
       else map.once('load', callback);

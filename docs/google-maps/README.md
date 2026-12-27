@@ -2,7 +2,7 @@
 
 Wayline aims to feel familiar to people who use Google Maps, while keeping its own colours, icons and map style. These notes describe how Google Maps looks and behaves today, area by area, so a change to Wayline can be checked against it. Each page also says whether Wayline matches each behaviour, chose not to, or doesn't yet.
 
-Last checked: **2026-12-14** (live signed-out desktop check of `google.com/maps`, added to [Observations](observations.md) and the topic pages below; help pages and developer docs last checked **2026-12-12**–**2026-12-14**, with [mobile apps, navigation and AI](apps-navigation-ai.md) added on **2026-12-13**). Every claim links to the page it came from, and each page lists its sources with the date they were read. The notes summarise those pages and browser observations in our own words; nothing here is copied from Google's text or images.
+Last checked: **2026-12-27** (live signed-out desktop zoom-level comparison of `google.com/maps` across z4–z19 added to [Observations](observations.md) and [The map](map.md); broader desktop check **2026-12-14**; help pages and developer docs last checked **2026-12-12**–**2026-12-14**, with [mobile apps, navigation and AI](apps-navigation-ai.md) added on **2026-12-13**). Every claim links to the page it came from, and each page lists its sources with the date they were read. The notes summarise those pages and browser observations in our own words; nothing here is copied from Google's text or images.
 
 ## Pages
 
