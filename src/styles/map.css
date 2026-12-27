@@ -1,0 +1,185 @@
+/* The map: pins, dropped pin, controls, scale and credits. */
+
+.map-shell { position: absolute; inset: 0; background: var(--canvas); }
+#map { position: absolute; inset: 0; z-index: 0; }
+/* Where the map would be, when it can't start (no-map.ts). Clear of the side panel, and its controls go away. */
+#map[data-renderer="none"] { display: grid; place-items: center; box-sizing: border-box; padding: 1rem 1rem 1rem calc(var(--map-content-left, 0px) + 1rem); text-align: center; }
+.no-map { max-width: 22rem; margin: 0; color: var(--ink); }
+/* Near the top on phones, where the bottom sheet doesn't cover it. */
+@media (max-width: 600px) { #map[data-renderer="none"] { place-items: start center; align-content: start; padding-top: 10rem; } }
+:root:has(#map[data-renderer="none"]) :is(.map-navigation, .map-layers-control, #map-scale, #add-place, #edit-map, #reset-map, label:has(> #refresh-search)) { display: none !important; }
+#map .location-marker {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #3478e5;
+  box-shadow: 0 0 0 7px rgb(52 120 229 / 23%), 0 1px 3px #0004;
+  pointer-events: none;
+  z-index: 3;
+}
+#map .maplibregl-canvas-container.maplibregl-interactive { cursor: default; }
+.maplibregl-canvas.neighbourhood-hover { cursor: pointer; }
+#map .maplibregl-canvas-container.maplibregl-interactive:active { cursor: move; }
+.picking .maplibregl-canvas { cursor: crosshair; }
+/* Invisible buttons over the pins the map draws itself, so each pin can be reached with Tab. */
+.map-pin-keys { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.map-pin-key { position: absolute; left: 0; top: 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: transparent; pointer-events: none; }
+.map-pin-key:focus { outline: none; }
+.map-pin-key:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* A copy of the selected pin over the map while it grows in or shrinks away (map-pin-layer.ts). */
+.map-pin-motion { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.map-pin-motion > span { position: absolute; left: 0; top: 0; }
+.map-pin-motion svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.map-pin-shadow { fill: #000; fill-opacity: 0.28; }
+:root[data-theme="dark"] .map-pin-shadow { fill-opacity: 0.45; }
+/* The selected place's red pin, drawn here while it grows or shrinks. The map draws it the rest of the time. */
+.selected-pin-marker path { fill: var(--pin-selected); stroke: var(--pin-selected-edge); stroke-width: 1px; stroke-linejoin: round; }
+.selected-pin-marker circle { fill: var(--pin-selected-dot); }
+/*
+ * The red pin grows out of the place's point when the place is picked, overshoots a little and settles, and shrinks
+ * back into the point when the place is let go, as in Google Maps (pin-animation.ts has the timings). It scales from
+ * its tip, so the tip never leaves the place.
+ */
+.selected-pin-marker { transform-box: view-box; transform-origin: 15px 34.5px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pin-entering .selected-pin-marker { animation: selected-pin-grow 300ms both; }
+  .pin-leaving .selected-pin-marker { animation: selected-pin-shrink 160ms cubic-bezier(0.4, 0, 1, 1) both; }
+  @keyframes selected-pin-grow {
+    0% { transform: scale(0); opacity: 0; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+    15% { opacity: 1; }
+    60% { transform: scale(1.12); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes selected-pin-shrink { to { transform: scale(0); opacity: 0; } }
+}
+.dropped-pin {
+  position: absolute;
+  z-index: 1;
+  left: calc((100% + var(--map-content-left)) / 2);
+  bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 0.3rem + var(--travel-time-room, 0px));
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 0.55rem;
+  width: max-content;
+  max-width: min(23rem, calc(100% - var(--map-content-left) - 1.25rem));
+  padding: 0.5rem 0.55rem 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.dropped-pin-symbol { display: grid; place-items: center; color: var(--detail-icon); }
+.dropped-pin-details { overflow-wrap: anywhere; }
+.dropped-pin-details h2 { font-size: 0.9rem; letter-spacing: 0; }
+#dropped-pin-area { display: block; padding: 0; border: 0; background: transparent; font: inherit; text-align: start; }
+#dropped-pin-area:disabled { cursor: default; }
+#dropped-pin-area:enabled:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
+.dropped-pin-details p { margin-top: 0.15rem; font-size: 0.75rem; line-height: 1.2; color: var(--muted); }
+#dropped-pin-coordinates { color: var(--detail-icon); font-variant-numeric: tabular-nums; }
+.dropped-pin-actions { display: flex; align-items: center; gap: 0.2rem; margin-inline-start: 0.35rem; }
+.dropped-pin-actions button, .dropped-pin-close { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--control-icon); }
+.dropped-pin-actions .dropped-pin-directions { background: color-mix(in srgb, var(--detail-icon) 18%, var(--panel)); color: var(--detail-icon); }
+.dropped-pin-actions .lucide, .dropped-pin-close .lucide { width: 16px; height: 16px; }
+.dropped-pin-close { margin-inline-start: -0.35rem; }
+@media (max-width: 600px) {
+  .dropped-pin { bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 5.75rem + var(--travel-time-room, 0px)); }
+}
+@media (max-width: 450px) {
+  .dropped-pin {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 0.25rem;
+    padding-inline: 0.6rem 0.45rem;
+  }
+  .dropped-pin-symbol { display: none; }
+  .dropped-pin-actions { margin-inline-start: 0; }
+  .dropped-pin-close { margin-inline-start: 0; }
+}
+@media (max-width: 360px) {
+  #dropped-pin-coordinates { font-size: 0.6875rem; }
+}
+:root[data-theme="dark"] .map-preview-star { color: #ffc468; }
+.map-controls { position: absolute; display: grid; }
+.map-navigation { right: calc(env(safe-area-inset-right, 0px) + 0.5rem); bottom: var(--map-controls-bottom); --control-size: 28px; gap: 6px; }
+.map-controls button { display: grid; place-items: center; width: var(--control-size); height: var(--control-size); padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink); }
+.map-controls button .lucide { display: block; }
+.indoor-floor { display: grid; gap: 0.15rem; padding: 0.25rem; border-radius: 7px; background: var(--panel); box-shadow: var(--shadow); text-align: center; font-size: 0.72rem; }
+.indoor-floor select { border: 1px solid var(--border); border-radius: 4px; background: var(--soft); color: var(--ink); font: inherit; }
+.map-navigation > button, .map-zoom { border-radius: 7px; background: var(--panel); box-shadow: var(--shadow); }
+.map-zoom { padding: 1px; }
+.map-navigation > button { width: 100%; height: calc(var(--control-size) + 2px); }
+.map-zoom button:first-child { border-radius: 6px 6px 0 0; }
+.map-zoom button:last-child { border-top: 1px solid var(--border); border-radius: 0 0 6px 6px; }
+.map-navigation button .lucide { width: 16px; height: 16px; }
+.map-controls button:focus-visible { outline-offset: -2px; }
+.map-layers-control {
+  position: absolute;
+  left: var(--layers-left);
+  bottom: var(--map-controls-bottom);
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.map-layers {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  flex: none;
+  width: var(--layers-size);
+  height: var(--layers-size);
+  padding: 0.5rem 0.3rem;
+  border: 2px solid var(--panel);
+  border-radius: 9px;
+  background: linear-gradient(transparent 20%, #152523e6 88%), linear-gradient(140deg, #5b7445, #344f3f 55%, #2c4656) #30443f;
+  background-position: center;
+  background-size: cover;
+  box-shadow: var(--shadow);
+  color: white;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.map-layers[data-shows="default"] { background-image: linear-gradient(transparent 20%, #152523e6 88%), url('../map-preview.png'); }
+.map-layers-name { display: flex; align-items: center; gap: 0.25rem; }
+.map-layers .lucide { width: 17px; height: 17px; }
+.map-layers:hover, .map-layers-control[data-open] .map-layers { border-color: #aec2ba; }
+.map-status { position: absolute; z-index: 3; top: var(--second-row); left: calc(var(--dock-left) + var(--dock-width) + var(--edge)); right: var(--edge); display: flex; align-items: center; gap: 0.5rem; width: fit-content; max-width: calc(100% - var(--sidebar-offset) - var(--dock-width) - 3 * var(--edge)); padding: 0.55rem 0.7rem; background: var(--panel); border-radius: 10px; border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 0.875rem; }
+.map-status[hidden] { display: none; }
+.map-status-dismiss { display: grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; margin: -0.15rem -0.2rem -0.15rem 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.1rem; line-height: 1; }
+.map-status-dismiss:is(:hover, :focus-visible) { background: var(--soft); color: var(--ink); }
+.map-legends { position: absolute; top: var(--second-row); right: var(--edge); max-width: calc(100% - var(--dock-left) - var(--dock-width) - 2 * var(--edge)); display: grid; justify-items: end; gap: 0.4rem; }
+.map-shell:has(#map-status:not([hidden])) .map-legends { top: calc(var(--second-row) + 3.4rem); }
+.train-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.7rem; padding: 0.52rem 0.65rem; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); font-size: 0.8125rem; }
+.train-legend span { white-space: nowrap; }
+.train-legend b { display: inline-block; width: 1.1rem; height: 0.22rem; margin-right: 0.2rem; vertical-align: middle; border-radius: 5px; }
+.map-footer {
+  position: absolute;
+  right: env(safe-area-inset-right, 0px);
+  bottom: env(safe-area-inset-bottom, 0px);
+  display: flex;
+  align-items: end;
+  width: max-content;
+  max-width: calc(100% - max(var(--map-content-left), env(safe-area-inset-left, 0px)) - env(safe-area-inset-right, 0px));
+  gap: 0.375rem;
+  padding: 0.15rem 0.375rem;
+  background: color-mix(in srgb, var(--panel) 62%, transparent);
+  color: var(--muted);
+  font-size: 0.625rem;
+  line-height: 1.1;
+  pointer-events: none;
+}
+#map-scale { flex: none; }
+#map-scale:empty { display: none; }
+/* Like Google Maps: the distance, then a bar with end ticks. Clicking switches between metric and imperial. */
+.map-scale-bar { display: flex; align-items: end; gap: 0.3rem; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+.map-scale-bar:is(:hover, :focus-visible) { color: var(--ink); }
+.map-scale-bar:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+.map-scale-line { display: block; height: 0.3rem; border: solid currentColor; border-width: 0 1px 2px; box-sizing: border-box; transition: none; }
+.explore-clear-filters { margin-inline-start: 0.45rem; font-size: 0.875rem; font-weight: 600; }
+.attribution { display: flex; flex-wrap: wrap; justify-content: flex-end; min-width: 0; gap: 0 0.25rem; overflow-wrap: anywhere; text-align: right; }
+.attribution a { color: inherit; text-decoration: none; pointer-events: auto; }
+.attribution a:hover, .attribution a:focus-visible { color: var(--ink); }
+.attribution a:focus-visible { outline-offset: 1px; }
