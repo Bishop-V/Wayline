@@ -259,6 +259,15 @@
      ],
      "#1f352a",
      "#1d2229"
+    ],
+    "fill-antialias": [
+     "step",
+     [
+      "zoom"
+     ],
+     false,
+     11,
+     true
     ]
    }
   },
@@ -856,48 +865,60 @@
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
-      ],
-      [
-       "!in",
-       "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
-      ]
-     ],
-     [
-      "none",
-      [
-       "any",
+       "all",
        [
-        "in",
-        "kind_detail",
-        "cycleway",
-        "bridleway",
+        "==",
+        "kind",
         "path"
        ],
        [
-        "all",
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
+      ],
+      [
+       "none",
+       [
+        "any",
         [
-         "!=",
+         "in",
          "kind_detail",
-         "steps"
+         "cycleway",
+         "bridleway",
+         "path"
         ],
         [
-         "has",
-         "name"
-        ],
-        [
-         "!=",
-         "name",
-         ""
+         "all",
+         [
+          "!=",
+          "kind_detail",
+          "steps"
+         ],
+         [
+          "has",
+          "name"
+         ],
+         [
+          "!=",
+          "name",
+          ""
+         ]
         ]
        ]
       ]
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!=",
+      "kind_detail",
+      "corridor"
      ]
     ]
    ],
@@ -2140,53 +2161,65 @@
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
-      ],
-      [
-       "!in",
-       "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
-      ]
-     ],
-     [
-      "none",
-      [
-       "any",
+       "all",
        [
-        "in",
-        "kind_detail",
-        "cycleway",
-        "bridleway",
+        "==",
+        "kind",
         "path"
        ],
        [
-        "all",
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
+      ],
+      [
+       "none",
+       [
+        "any",
         [
-         "!=",
+         "in",
          "kind_detail",
-         "steps"
+         "cycleway",
+         "bridleway",
+         "path"
         ],
         [
-         "has",
-         "name"
-        ],
-        [
-         "!=",
-         "name",
-         ""
+         "all",
+         [
+          "!=",
+          "kind_detail",
+          "steps"
+         ],
+         [
+          "has",
+          "name"
+         ],
+         [
+          "!=",
+          "name",
+          ""
+         ]
         ]
        ]
       ]
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!=",
+      "kind_detail",
+      "corridor"
      ]
     ]
    ],
    "paint": {
-    "line-color": "#292929",
+    "line-color": "#3f4a56",
     "line-dasharray": [
      4.5,
      0.5
@@ -2936,7 +2969,67 @@
     ]
    },
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     3,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     2,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary"
+      ],
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary_street"
+      ]
+     ],
+     1,
+     0
+    ]
    },
    "minzoom": 4
   },
@@ -6712,83 +6805,65 @@
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
-      ],
-      [
-       "!in",
-       "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
-      ]
-     ],
-     [
-      "none",
-      [
-       "any",
+       "all",
        [
-        "in",
-        "kind_detail",
-        "cycleway",
-        "bridleway",
+        "==",
+        "kind",
         "path"
        ],
        [
-        "all",
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
+      ],
+      [
+       "none",
+       [
+        "any",
         [
-         "!=",
+         "in",
          "kind_detail",
-         "steps"
+         "cycleway",
+         "bridleway",
+         "path"
         ],
         [
-         "has",
-         "name"
-        ],
-        [
-         "!=",
-         "name",
-         ""
+         "all",
+         [
+          "!=",
+          "kind_detail",
+          "steps"
+         ],
+         [
+          "has",
+          "name"
+         ],
+         [
+          "!=",
+          "name",
+          ""
+         ]
         ]
        ]
       ]
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!=",
+      "kind_detail",
+      "corridor"
      ]
     ]
    ],
    "paint": {
-    "line-color": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     16.5,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      "#4f8a72",
-      "#353c46"
-     ],
-     17.5,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      "#4f8a72",
-      "#434e5e"
-     ]
-    ],
+    "line-color": "#3f4a56",
     "line-width": [
      "interpolate",
      [
@@ -8556,7 +8631,67 @@
    },
    "layout": {
     "line-join": "round",
-    "line-cap": "round"
+    "line-cap": "round",
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     3,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     2,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary"
+      ],
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary_street"
+      ]
+     ],
+     1,
+     0
+    ]
    },
    "minzoom": 4
   },
@@ -10840,14 +10975,70 @@
       "zoom"
      ],
      [
-      "!",
+      "all",
       [
-       "has",
-       "service"
+       "!",
+       [
+        "has",
+        "service"
+       ]
+      ],
+      [
+       "any",
+       [
+        "!",
+        [
+         "has",
+         "is_tunnel"
+        ]
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "rail"
+       ]
       ]
      ],
      14,
-     true
+     [
+      "any",
+      [
+       "!",
+       [
+        "has",
+        "is_tunnel"
+       ]
+      ],
+      [
+       "all",
+       [
+        "!",
+        [
+         "has",
+         "service"
+        ]
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "rail"
+       ]
+      ]
+     ],
+     16,
+     [
+      "!",
+      [
+       "has",
+       "is_tunnel"
+      ]
+     ]
     ]
    ],
    "paint": {
@@ -10868,27 +11059,93 @@
    "filter": [
     "all",
     [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "rail"
      ],
-     "rail"
+     [
+      "step",
+      [
+       "zoom"
+      ],
+      [
+       "all",
+       [
+        "!",
+        [
+         "has",
+         "service"
+        ]
+       ],
+       [
+        "any",
+        [
+         "!",
+         [
+          "has",
+          "is_tunnel"
+         ]
+        ],
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "rail"
+        ]
+       ]
+      ],
+      14,
+      [
+       "any",
+       [
+        "!",
+        [
+         "has",
+         "is_tunnel"
+        ]
+       ],
+       [
+        "all",
+        [
+         "!",
+         [
+          "has",
+          "service"
+         ]
+        ],
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "rail"
+        ]
+       ]
+      ],
+      16,
+      [
+       "!",
+       [
+        "has",
+        "is_tunnel"
+       ]
+      ]
+     ]
     ],
     [
-     "step",
+     "!",
      [
-      "zoom"
-     ],
-     [
-      "!",
-      [
-       "has",
-       "service"
-      ]
-     ],
-     14,
-     true
+      "has",
+      "is_tunnel"
+     ]
     ]
    ],
    "paint": {
@@ -11308,48 +11565,60 @@
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
-      ],
-      [
-       "!in",
-       "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
-      ]
-     ],
-     [
-      "none",
-      [
-       "any",
+       "all",
        [
-        "in",
-        "kind_detail",
-        "cycleway",
-        "bridleway",
+        "==",
+        "kind",
         "path"
        ],
        [
-        "all",
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
+      ],
+      [
+       "none",
+       [
+        "any",
         [
-         "!=",
+         "in",
          "kind_detail",
-         "steps"
+         "cycleway",
+         "bridleway",
+         "path"
         ],
         [
-         "has",
-         "name"
-        ],
-        [
-         "!=",
-         "name",
-         ""
+         "all",
+         [
+          "!=",
+          "kind_detail",
+          "steps"
+         ],
+         [
+          "has",
+          "name"
+         ],
+         [
+          "!=",
+          "name",
+          ""
+         ]
         ]
        ]
       ]
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!=",
+      "kind_detail",
+      "corridor"
      ]
     ]
    ],
@@ -12694,65 +12963,65 @@
      [
       "all",
       [
-       "==",
-       "kind",
-       "path"
-      ],
-      [
-       "!in",
-       "kind_detail",
-       "sidewalk",
-       "crossing",
-       "corridor",
-       "pier"
-      ]
-     ],
-     [
-      "none",
-      [
-       "any",
+       "all",
        [
-        "in",
-        "kind_detail",
-        "cycleway",
-        "bridleway",
+        "==",
+        "kind",
         "path"
        ],
        [
-        "all",
+        "!in",
+        "kind_detail",
+        "sidewalk",
+        "crossing",
+        "corridor",
+        "pier"
+       ]
+      ],
+      [
+       "none",
+       [
+        "any",
         [
-         "!=",
+         "in",
          "kind_detail",
-         "steps"
+         "cycleway",
+         "bridleway",
+         "path"
         ],
         [
-         "has",
-         "name"
-        ],
-        [
-         "!=",
-         "name",
-         ""
+         "all",
+         [
+          "!=",
+          "kind_detail",
+          "steps"
+         ],
+         [
+          "has",
+          "name"
+         ],
+         [
+          "!=",
+          "name",
+          ""
+         ]
         ]
        ]
       ]
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!=",
+      "kind_detail",
+      "corridor"
      ]
     ]
    ],
    "paint": {
-    "line-color": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     16.5,
-     "#353c46",
-     17.5,
-     "#434e5e"
-    ],
+    "line-color": "#3f4a56",
     "line-dasharray": [
      2,
      1
@@ -13688,7 +13957,67 @@
     ]
    },
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     3,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     2,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary"
+      ],
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary_street"
+      ]
+     ],
+     1,
+     0
+    ]
    }
   },
   {

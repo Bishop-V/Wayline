@@ -433,6 +433,45 @@ test('railway track is a pale hairline with ticks close in, and yards wait until
   }
 });
 
+test('subway tunnels never draw as track, and a main line runs on through a tunnel until close in, without ticks', () => {
+  const layers = mapStyle('light').layers;
+  const draws = (id: string, zoom: number, properties: Record<string, unknown>) =>
+    featureFilter((layers.find((layer) => layer.id === id) as { filter: never }).filter, 'filter')
+      .filter({ zoom } as never, { type: 2, properties: { kind: 'rail', ...properties } } as never);
+  for (const zoom of [12, 14, 18]) {
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway', is_tunnel: true }), false);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway' }), true);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', is_tunnel: true, service: 'yard' }), false);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', is_tunnel: true }), zoom < 16);
+    assert.equal(draws('roads_rail_ticks', zoom, { kind_detail: 'rail', is_tunnel: true }), false);
+  }
+});
+
+test('where main roads cross, a numbered route lies over a pale main street', () => {
+  for (const id of ['roads_major', 'roads_bridges_major']) {
+    const layer = mapStyle('light').layers.find((candidate) => candidate.id === id)!;
+    const key = createExpression((layer.layout as Record<string, unknown>)['line-sort-key'] as never, { type: 'number' } as never);
+    assert.equal(key.result, 'success');
+    const order = (properties: Record<string, string>) =>
+      (key.value as { evaluate(globals: unknown, feature: unknown): number }).evaluate({ zoom: 9 }, { type: 2, properties });
+    const [trunk, route, primary, secondary] = [{ kind_detail: 'trunk' }, { kind_detail: 'primary', ref: '7' },
+      { kind_detail: 'primary' }, { kind_detail: 'secondary', ref: '7' }].map(order);
+    assert.ok(trunk > route && route > primary && primary > secondary, id);
+  }
+});
+
+test('before they are bands, unnamed walkways are pale lines, and passages indoors or underground do not draw', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const layer = mapStyle(theme).layers.find(({ id }) => id === 'roads_other_walkway')! as { filter: never; paint: Record<string, unknown> };
+    assert.equal(layer.paint['line-color'], mapPalette(theme).walkway);
+    const { filter } = featureFilter(layer.filter, 'filter');
+    const draws = (properties: Record<string, unknown>) => filter({ zoom: 15 } as never, { type: 2, properties: { kind: 'path', ...properties } } as never);
+    assert.equal(draws({ kind_detail: 'footway' }), true);
+    assert.equal(draws({ kind_detail: 'corridor' }), false);
+    assert.equal(draws({ kind_detail: 'footway', is_tunnel: true }), false);
+  }
+});
+
 test('ferry routes are dashed lines under the roads, named close in', () => {
   for (const theme of ['light', 'dark'] as const) {
     const layers = mapStyle(theme).layers as { id: string; minzoom?: number; paint?: Record<string, unknown> }[];
