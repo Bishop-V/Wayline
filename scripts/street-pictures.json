@@ -6,5 +6,12 @@
   { "name": "new-westminster-carnarvon-10th", "map": "18.6/49.20060/-122.91550" },
   { "name": "new-westminster-royal-merivale", "map": "18/49.20790/-122.90640" },
   { "name": "calgary-downtown", "map": "18/51.04500/-114.05700" },
-  { "name": "calgary-downtown-dark", "map": "18/51.04500/-114.05700", "dark": true }
+  { "name": "calgary-downtown-dark", "map": "18/51.04500/-114.05700", "dark": true },
+  { "name": "vancouver-melville-bute", "map": "19.0/49.28775/-123.12430" },
+  { "name": "vancouver-pender-bute", "map": "19.0/49.28840/-123.12345" },
+  { "name": "vancouver-broughton-eihu", "map": "19.0/49.28820/-123.12970" },
+  { "name": "vancouver-haro-broughton", "map": "19.0/49.28725/-123.13110" },
+  { "name": "vancouver-barclay-broughton", "map": "19.1/49.28660/-123.13205" },
+  { "name": "new-westminster-sixth-columbia", "map": "18.3/49.20305/-122.90775" },
+  { "name": "new-westminster-columbia-front", "map": "18.4/49.20075/-122.91255" }
 ]

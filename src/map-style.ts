@@ -10,7 +10,7 @@ import { withShortStreetNames } from './street-names';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, crossingDepth, streetMarkingColors, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
-import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
+import { curbSlabJointsLayer, footpathLayers, loweredKerbLayers, sidewalkLayers, surfaceLayers } from './path-style';
 import { curbCrossingsSource, curbSidewalksSource, streetClearSource, streetShapeStyle, streetShapesZoom } from './street-shapes';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
@@ -612,7 +612,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       stepsFilter: ['all', isPath('footpath'), ['==', ['get', 'steps'], 'yes']],
     }) : [];
   const curbSidewalkLines = lazyDetails
-    ? sidewalkLayers(ground('curb_sidewalks', curbSidewalksSource, streetShapesZoom, isPath('sidewalk'), ['!', ['has', 'surface']]), palette, 'curb_sidewalks') : [];
+    ? sidewalkLayers(ground('curb_sidewalks', curbSidewalksSource, streetShapesZoom, isPath('sidewalk'), ['!', ['has', 'surface']]), palette, 'curb_sidewalks', { omitJoints: true }) : [];
   const isEdge = (layer: LayerSpecification) => layer.id.endsWith('_edge');
   const pedestrianEdges = [...basemapFootpaths, ...curbFootpaths, ...mappedSidewalks, ...taggedSidewalks, ...curbSidewalkLines].filter(isEdge);
   const footpathFills = [...basemapFootpaths, ...curbFootpaths].filter((layer) => !isEdge(layer));
@@ -628,9 +628,11 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...(!lazyDetails ? surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetShapesZoom }, palette) : []),
   );
   // At the curb, sidewalks lie over the streets, so a street drawn wider than it is never cuts one off, and one runs on
-  // over the mouth of a lane. Their edges stay under the streets, and bike lanes and crosswalks go on top.
+  // over the mouth of a lane with lowered kerbs. Their edges stay under the streets, and bike lanes and crosswalks go on top.
   if (lazyDetails) styled.splice(styled.findIndex((layer) => layer.id === bikeLanes.id), 0, ...curbSidewalkFills,
-    ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette));
+    ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette, 'sidewalk', { omitConcreteJoints: true }),
+    curbSlabJointsLayer(curbSidewalksSource, palette, streetShapesZoom),
+    ...loweredKerbLayers(curbSidewalksSource, palette, streetShapesZoom));
   // Buildings cover the streets and paths on the ground, so a road or a footpath that runs into or under one stops at
   // its wall. Bridges still cross above them.
   const isBuilding = ({ id }: LayerSpecification) => id === 'buildings' || id === 'building_parts';

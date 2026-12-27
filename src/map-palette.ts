@@ -54,6 +54,10 @@ const day = {
   sidewalkEdge: '#dce1e8',
   sidewalkJoint: '#e5e9ef',
   sidewalkDot: '#cfd6df',
+  // Lowered kerbs (dropped curbs / driveway aprons and crosswalk ramps) step clearly toward the road surface.
+  kerbApron: '#dce3ec',
+  kerbLip: '#bcc8d6',
+  kerbWing: '#98a8bc',
   // What a path is made of, where OpenStreetMap says: its own colour, then its joints, planks or grains.
   surfaces: { concrete: ['#ffffff', '#e5e9ef'], asphalt: ['#dcdfe4', '#dcdfe4'], stone: ['#efeeea', '#dedcd4'],
     brick: ['#ecdad2', '#e0cac0'], wood: ['#eadfce', '#d8c8af'], gravel: ['#f1ede3', '#ded7c8'], earth: ['#e6dccb', '#d5c9b3'],
@@ -149,6 +153,9 @@ const night = {
   sidewalkEdge: '#475362',
   sidewalkJoint: '#424d5c',
   sidewalkDot: '#536071',
+  kerbApron: '#3f4b5b',
+  kerbLip: '#4b586b',
+  kerbWing: '#5c6b80',
   surfaces: { concrete: ['#36404d', '#424d5c'], asphalt: ['#353b45', '#353b45'], stone: ['#33363a', '#404448'],
     brick: ['#3f3430', '#4c3f3a'], wood: ['#3c352b', '#494034'], gravel: ['#37352f', '#434039'], earth: ['#39332a', '#453e33'],
     sand: ['#3d392c', '#3d392c'], grass: ['#2c3b30', '#2c3b30'] },

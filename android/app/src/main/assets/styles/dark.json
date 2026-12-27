@@ -4243,7 +4243,7 @@
     ]
    ],
    "layout": {
-    "line-join": "round",
+    "line-join": "bevel",
     "line-cap": "butt"
    },
    "paint": {
@@ -4351,7 +4351,7 @@
     ]
    ],
    "layout": {
-    "line-join": "round",
+    "line-join": "bevel",
     "line-cap": "butt"
    },
    "paint": {
@@ -4460,7 +4460,7 @@
     ]
    ],
    "layout": {
-    "line-join": "round",
+    "line-join": "bevel",
     "line-cap": "butt"
    },
    "paint": {
@@ -4911,7 +4911,7 @@
     ]
    },
    "layout": {
-    "line-join": "round",
+    "line-join": "bevel",
     "line-cap": "butt"
    },
    "minzoom": 17.5
@@ -4969,7 +4969,7 @@
     "sidewalk"
    ],
    "layout": {
-    "line-join": "round",
+    "line-join": "bevel",
     "line-cap": "butt"
    },
    "paint": {
@@ -5129,7 +5129,7 @@
     ]
    ],
    "layout": {
-    "line-join": "round",
+    "line-join": "bevel",
     "line-cap": "butt"
    },
    "paint": {
@@ -5226,7 +5226,7 @@
     ]
    ],
    "layout": {
-    "line-join": "round",
+    "line-join": "bevel",
     "line-cap": "butt"
    },
    "paint": {
@@ -5324,7 +5324,7 @@
     ]
    ],
    "layout": {
-    "line-join": "round",
+    "line-join": "bevel",
     "line-cap": "butt"
    },
    "paint": {

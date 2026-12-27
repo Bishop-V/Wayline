@@ -6,16 +6,17 @@ import type { CurbSidewalk } from './curb-sidewalks';
 import type { Position, Street } from './ground-geometry';
 import { dedupeAndStitch } from './line-stitch';
 import { closeColorZooms, roadWidth, sidewalkWidth, widthAt } from './map-detail';
-import { streetCorners, streetJunctions } from './street-corners';
+import { streetCornersAndJunctions } from './street-corners';
 import { crossingDepth, streetMarkingsSource } from './street-markings';
 
 /**
  * The street shapes the web map works out from what is on screen, since the basemap has only centre lines: rounded
- * corners (including subtle alley returns), curb-aligned deduplicated sidewalks, seamlessly extended footpaths,
- * curb-to-curb clipped crosswalks, and arrow-clearing points for junctions and crosswalks.
+ * corners (including subtle alley returns and butt-cap joint fills), curb-aligned deduplicated sidewalks with exact
+ * perpendicular slab joints and lowered kerbs at road intersections, seamlessly extended footpaths, curb-to-curb
+ * clipped crosswalks, and arrow-clearing points for junctions and crosswalks.
  */
 export const streetCornersSource = 'street-corners';
-/** Sidewalks at the curb, with the `surface` the street markings give some, and stitched/extended footpaths. */
+/** Sidewalks at the curb, slab joints, lowered kerbs, and stitched/extended footpaths. */
 export const curbSidewalksSource = 'curb-sidewalks';
 /** Crosswalks clipped strictly between the drawn curbs and deduplicated across tiles and sources. */
 export const curbCrossingsSource = 'curb-crossings';
@@ -26,6 +27,8 @@ export const streetShapesZoom = 17;
 
 const metresPerDegree = 111_195;
 const circumference = 40_075_016.686;
+/** Maximum padding (in metres) around the viewport when querying basemap features, capping work at z16.4–17. */
+const maxMarginMetres = 220;
 type Basemap = { kind?: string; kind_detail?: string; is_link?: unknown; is_bridge?: unknown; is_tunnel?: unknown };
 const widthClass: Record<string, keyof typeof roadWidth> = { highway: 'highway', major_road: 'major', minor_road: 'local' };
 
@@ -88,14 +91,26 @@ function linesOf(geometry: GeoJSON.Geometry): number[][][] {
   return geometry.type === 'MultiLineString' ? geometry.coordinates : [];
 }
 
-/** Keeps lines that come within one screen of the view, so panning finds its shapes already drawn. */
-function nearView(map: MapLibreMap) {
+type BoundsBox = { west: number; south: number; east: number; north: number };
+
+/** Keeps lines that come within a bounded margin around the view, so panning and zooming stay smooth and bounded. */
+function viewWindow(map: MapLibreMap, eastScale: number): { box: BoundsBox; inside: (line: number[][]) => boolean } {
   const bounds = map.getBounds();
   const [west, south, east, north] = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
-  const x = east - west, y = north - south;
-  const outside = (values: number[], low: number, high: number) => Math.max(...values) < low || Math.min(...values) > high;
-  return (line: number[][]) => !outside(line.map(([lon]) => lon), west - x, east + x)
-    && !outside(line.map(([, lat]) => lat), south - y, north + y);
+  const padX = Math.min((east - west) * 0.55, maxMarginMetres / eastScale);
+  const padY = Math.min((north - south) * 0.55, maxMarginMetres / metresPerDegree);
+  const box: BoundsBox = { west: west - padX, south: south - padY, east: east + padX, north: north + padY };
+  const inside = (line: number[][]) => {
+    let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+    for (const [lon, lat] of line) {
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+    return maxLon >= box.west && minLon <= box.east && maxLat >= box.south && minLat <= box.north;
+  };
+  return { box, inside };
 }
 
 /** The streets, sidewalks, footpaths, crossings and junctions loaded near the view, in metres. */
@@ -104,8 +119,8 @@ function waysNearView(map: MapLibreMap) {
   const east = metresPerDegree * shrink;
   // Ground-true from zoom 17, so the pixel widths at 18 stand for these metres at every zoom the shapes show.
   const metresPerPixel = circumference * shrink / (512 * 2 ** 18);
-  const inView = nearView(map);
-  const metres = (geometry: GeoJSON.Geometry) => linesOf(geometry).filter(inView)
+  const { box, inside } = viewWindow(map, east);
+  const metres = (geometry: GeoJSON.Geometry) => linesOf(geometry).filter(inside)
     .map((line) => line.map(([lon, lat]): Position => [lon * east, lat * metresPerDegree]));
 
   const streetGroups = new Map<string, { width: number; service: boolean; lines: Position[][] }>();
@@ -172,13 +187,16 @@ function waysNearView(map: MapLibreMap) {
       rawCrossings.push(...metres(geometry).map((line) => ({ line, style: 'none', unmarked: true, fromMarkings: true })));
     } else if (kind === 'junction' && geometry.type === 'Point') {
       const [lon, lat] = geometry.coordinates;
-      extraJunctions.push([lon * east, lat * metresPerDegree]);
+      if (lon >= box.west && lon <= box.east && lat >= box.south && lat <= box.north) {
+        extraJunctions.push([lon * east, lat * metresPerDegree]);
+      }
     }
   }
 
   const back = (line: Position[]) => line.map(([x, y]) => [x / east, y / metresPerDegree]);
   const backPoint = ([x, y]: Position): [number, number] => [x / east, y / metresPerDegree];
   return {
+    box,
     streets,
     sidewalks,
     rawSidewalks,
@@ -193,27 +211,39 @@ function waysNearView(map: MapLibreMap) {
   };
 }
 
-/** Start computing street shapes below zoom 17 so curb sidewalks and crossings are warm before zooming past it. */
-const prewarmZoom = streetShapesZoom - 1.5;
+/** Start warming street shapes just below zoom 17 so shapes are ready before z17 without scanning huge z15 areas. */
+const prewarmZoom = streetShapesZoom - 0.6;
 
-/** Keeps the shapes in step with the streets on screen. */
+/** Keeps the shapes in step with the streets on screen without blocking active zoom gestures. */
 export function followStreetShapes(map: MapLibreMap) {
-  let shown: Record<string, string> = {};
   let style: unknown;
+  let sourceRevision = 0;
+  let covered: (BoundsBox & { revision: number }) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const show = (id: string, features: GeoJSON.Feature[]) => {
+
+  const setFeatures = (id: string, features: GeoJSON.Feature[]) => {
     const source = map.getSource(id) as GeoJSONSource | undefined;
-    const next = JSON.stringify(features);
-    if (!source || next === shown[id]) return;
-    shown[id] = next;
-    source.setData({ type: 'FeatureCollection', features });
+    if (source) source.setData({ type: 'FeatureCollection', features });
   };
-  const update = () => {
+
+  const viewCovered = (requireFreshTiles: boolean) => {
+    if (!covered) return false;
+    if (requireFreshTiles && covered.revision !== sourceRevision) return false;
+    const b = map.getBounds();
+    return b.getWest() >= covered.west && b.getEast() <= covered.east
+      && b.getSouth() >= covered.south && b.getNorth() <= covered.north;
+  };
+
+  const update = (force = false) => {
     if (timer) { clearTimeout(timer); timer = undefined; }
     // A new style starts with empty sources.
-    if (map.style !== style) { style = map.style; shown = {}; }
+    if (map.style !== style) { style = map.style; covered = undefined; }
     if (!map.getSource(streetCornersSource) || map.getZoom() < prewarmZoom) return;
+    // Skip redundant recomputation when the cached area already covers the current viewport at the current tile revision.
+    if (!force && viewCovered(true)) return;
+    const revisionAtStart = sourceRevision;
     const {
+      box,
       streets,
       sidewalks,
       rawSidewalks,
@@ -230,42 +260,77 @@ export function followStreetShapes(map: MapLibreMap) {
     if (!streets.length) return;
     const line = (coordinates: Position[], properties: Record<string, string>): GeoJSON.Feature =>
       ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates: back(coordinates) } });
+    const polygon = (ring: Position[], properties: Record<string, string> = {}): GeoJSON.Feature =>
+      ({ type: 'Feature', properties, geometry: { type: 'Polygon', coordinates: [back(ring)] } });
 
-    const corners = streetCorners(streets);
-    show(streetCornersSource, corners.map(({ ring }) =>
-      ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [back(ring)] } })));
+    const { corners, junctions, jointCaps } = streetCornersAndJunctions(streets);
+    setFeatures(streetCornersSource, [
+      ...corners.map(({ ring }) => polygon(ring)),
+      ...jointCaps.map((ring) => polygon(ring)),
+    ]);
 
     const curb = curbSidewalks(streets, corners, width);
     const curbLines = curb.lines(sidewalks);
-    const extendedFootpaths = footpaths.map((fp) => curb.extendFootpath(fp, rawSidewalks));
-    const extendedSteps = steps.map((st) => curb.extendFootpath(st, rawSidewalks));
-    show(curbSidewalksSource, [
+    const extendedFootpaths = curb.extendFootpaths(footpaths, rawSidewalks);
+    const extendedSteps = curb.extendFootpaths(steps, rawSidewalks);
+    const crossings = curbCrossings(streets, corners, rawCrossings, { zebraPitch });
+    const kerbs = curb.loweredKerbs(curbLines, crossings);
+    const joints = curb.slabJoints(curbLines, kerbs);
+
+    const kerbFeatures: GeoJSON.Feature[] = [];
+    for (const kerb of kerbs) {
+      kerbFeatures.push(polygon(kerb.apron, { path: 'kerb-apron' }));
+      if (kerb.lip) kerbFeatures.push(polygon(kerb.lip, { path: 'kerb-lip' }));
+      for (const wing of kerb.wings) kerbFeatures.push(line(wing, { path: 'kerb-wing' }));
+    }
+
+    setFeatures(curbSidewalksSource, [
       ...curbLines.map(({ line: sw, surface }) => line(sw, { path: 'sidewalk', ...(surface ? { surface } : {}) })),
       ...extendedFootpaths.map((fp) => line(fp, { path: 'footpath' })),
       ...extendedSteps.map((st) => line(st, { path: 'footpath', steps: 'yes' })),
+      ...joints.map((joint) => line(joint, { path: 'sidewalk-joint' })),
+      ...kerbFeatures,
     ]);
 
-    const crossings = curbCrossings(streets, corners, rawCrossings, { zebraPitch });
-    show(curbCrossingsSource, crossings.map((c) => line(c.line, { marking: 'crossing', style: c.style })));
+    setFeatures(curbCrossingsSource, crossings.map((c) => line(c.line, { marking: 'crossing', style: c.style })));
 
-    const junctions = [...streetJunctions(streets), ...extraJunctions];
-    show(streetClearSource, [
-      ...junctions.map((pt): GeoJSON.Feature => ({
+    const allJunctions = [...junctions, ...extraJunctions];
+    setFeatures(streetClearSource, [
+      ...allJunctions.map((pt): GeoJSON.Feature => ({
         type: 'Feature',
         properties: { marking: 'junction' },
         geometry: { type: 'Point', coordinates: backPoint(pt) },
       })),
       ...crossings.map((c) => line(c.line, { marking: 'crossing' })),
     ]);
+
+    covered = { ...box, revision: revisionAtStart };
   };
-  const schedule = () => {
-    if (!timer) timer = setTimeout(update, 150);
+
+  const schedule = (delay: number) => {
+    if (timer || map.getZoom() < prewarmZoom) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!map.isZooming()) update();
+    }, delay);
   };
-  // Tiles are in by the time the map is idle; a pan over loaded ones needn't wait for that.
-  map.on('idle', update);
-  map.on('moveend', update);
-  map.on('move', schedule);
+
+  map.on('idle', () => update());
+  map.on('moveend', () => update());
+  map.on('move', () => {
+    if (map.getZoom() < prewarmZoom) return;
+    // Never interrupt an active zoom gesture once shapes are already covering the viewport.
+    if (map.isZooming()) {
+      if (!covered) schedule(120);
+      return;
+    }
+    // During panning, only schedule if the viewport moved past our buffered coverage area.
+    if (!viewCovered(false)) schedule(180);
+  });
   map.on('sourcedata', (event) => {
-    if ((event.sourceId === 'basemap' || event.sourceId === streetMarkingsSource) && event.isSourceLoaded) update();
+    if ((event.sourceId === 'basemap' || event.sourceId === streetMarkingsSource) && event.isSourceLoaded) {
+      sourceRevision++;
+      if (!map.isZooming() && !map.isMoving()) schedule(120);
+    }
   });
 }

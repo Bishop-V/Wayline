@@ -214,3 +214,26 @@ test('a sidewalk along a street stays whole where another street is drawn over i
   const pieces = curbSidewalks([wide], [], 2.7).lines([{ line: [[-40, 5], [40, 5]] }]);
   assert.equal(pieces.length, 1);
 });
+
+test('loweredKerbs marks alley mouths and crosswalk ends, and slabJoints stays perpendicular and skips kerbs', () => {
+  const alley = { line: [[0, 0], [0, 60]] as Position[], width: 5, service: true };
+  const streets = [eastward, alley];
+  const sw = curbSidewalks(streets, streetCorners(streets), 2.7);
+  const lines = sw.lines([{ line: [[-45, 8], [45, 8]] }]);
+  assert.equal(lines.length, 1);
+
+  const kerbs = sw.loweredKerbs(lines, [{ line: [[30, -4.5], [30, 4.5]] }]);
+  assert.ok(kerbs.some((k) => Math.abs(k.center[0]) < 1.0 && k.apron.length >= 6 && k.lip && k.wings.length === 2), 'expected alley lowered kerb');
+  assert.ok(kerbs.some((k) => Math.abs(k.center[0] - 30) < 1.5 && k.apron.length >= 6), 'expected crosswalk curb ramp');
+
+  const joints = sw.slabJoints(lines, kerbs);
+  assert.ok(joints.length > 10);
+  for (const [a, b] of joints) {
+    // Joints run perpendicular to the east-west sidewalk (constant x, spanning y).
+    assert.ok(Math.abs(a[0] - b[0]) < 0.05, `skewed joint ${a}..${b}`);
+    // No slab joint should land inside the alley lowered kerb apron around x = 0.
+    assert.ok(Math.abs((a[0] + b[0]) / 2) > 2.5, `joint inside alley kerb at ${a[0]}`);
+  }
+  // Non-concrete surfaces skip concrete slab joints.
+  assert.equal(sw.slabJoints([{ line: lines[0].line, surface: 'asphalt' }], []).length, 0);
+});

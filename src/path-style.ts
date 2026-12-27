@@ -50,7 +50,8 @@ function jointsAcross(
 ): LineLayerSpecification {
   return {
     ...texture(line, id),
-    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    // Bevel joins avoid MapLibre WebGL painting semicircular round-join pie wedges when a dash hits a bend.
+    layout: { 'line-join': 'bevel', 'line-cap': 'butt' },
     paint: {
       'line-color': color,
       'line-width': scale((width) => width),
@@ -79,8 +80,67 @@ function centreDots(
 }
 
 /** A sidewalk is one calm slab after another, with hairline joints fading in close up. */
-export function sidewalkLayers(line: LineLayerSpecification, palette: Palette, name = 'sidewalk'): LayerSpecification[] {
-  return [...band(line, palette.sidewalkEdge, palette.sidewalk, name), jointsAcross(line, name + '_joints', palette.sidewalkJoint, 1.15)];
+export function sidewalkLayers(
+  line: LineLayerSpecification,
+  palette: Palette,
+  name = 'sidewalk',
+  options: { omitJoints?: boolean } = {},
+): LayerSpecification[] {
+  const bands = band(line, palette.sidewalkEdge, palette.sidewalk, name);
+  return options.omitJoints ? bands : [...bands, jointsAcross(line, name + '_joints', palette.sidewalkJoint, 1.15)];
+}
+
+/** Crisp explicit 2-point perpendicular concrete slab joints for web curb sidewalks (zero WebGL dash artifacts). */
+export function curbSlabJointsLayer(source: string, palette: Palette, minzoom: number): LineLayerSpecification {
+  return {
+    id: 'curb_sidewalks_joints',
+    type: 'line',
+    source,
+    minzoom: Math.max(minzoom, textureZoom),
+    filter: ['==', ['get', 'path'], 'sidewalk-joint'],
+    layout: { 'line-cap': 'butt' },
+    paint: {
+      'line-color': palette.sidewalkJoint,
+      'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], textureZoom, 0.75, 18.5, 1.0, 20, 1.8],
+      'line-opacity': textureFade,
+    },
+  };
+}
+
+/** Lowered kerbs (dropped-curb driveway aprons and pedestrian crosswalk ramps) where roads meet sidewalks. */
+export function loweredKerbLayers(source: string, palette: Palette, minzoom: number): LayerSpecification[] {
+  const kerbFade: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], minzoom, 0, minzoom + 0.5, 1];
+  return [
+    {
+      id: 'curb_kerb_aprons',
+      type: 'fill',
+      source,
+      minzoom,
+      filter: ['==', ['get', 'path'], 'kerb-apron'],
+      paint: { 'fill-color': palette.kerbApron, 'fill-opacity': kerbFade },
+    },
+    {
+      id: 'curb_kerb_lips',
+      type: 'fill',
+      source,
+      minzoom,
+      filter: ['==', ['get', 'path'], 'kerb-lip'],
+      paint: { 'fill-color': palette.kerbLip, 'fill-opacity': kerbFade },
+    },
+    {
+      id: 'curb_kerb_wings',
+      type: 'line',
+      source,
+      minzoom: Math.max(minzoom, textureZoom - 0.3),
+      filter: ['==', ['get', 'path'], 'kerb-wing'],
+      layout: { 'line-cap': 'butt' },
+      paint: {
+        'line-color': palette.kerbWing,
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 17.2, 0.8, 18.5, 1.15, 20, 2.0],
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], 17.2, 0, 17.8, 0.95],
+      },
+    },
+  ];
 }
 
 /** Transverse stair treads for `steps` ways, rendered cleanly inside the footpath band. */
@@ -139,6 +199,7 @@ export function surfaceLayers(
   line: LineLayerSpecification,
   palette: Palette,
   scaleKind: 'sidewalk' | 'footpath' = 'sidewalk',
+  options: { omitConcreteJoints?: boolean } = {},
 ): LayerSpecification[] {
   const scale = scaleKind === 'footpath' ? scaledFootpath : scaled;
   const name = line.id;
@@ -150,7 +211,7 @@ export function surfaceLayers(
   const pavers = made('stone', 'brick');
   return [
     { ...round(made(...surfaces)), paint: { 'line-color': color(0), 'line-width': scale((width) => width) } },
-    jointsAcross(made('concrete'), name + '_slabs', color(1), 1.15, scale),
+    ...(options.omitConcreteJoints ? [] : [jointsAcross(made('concrete'), name + '_slabs', color(1), 1.15, scale)]),
     jointsAcross(made('wood'), name + '_planks', color(1), 0.25, scale),
     jointsAcross(pavers, name + '_pavers', color(1), 0.5, scale),
     {
