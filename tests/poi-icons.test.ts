@@ -39,6 +39,16 @@ test('cash machines get a cash machine sign in a blue violet of their own, as on
   assert.match(atm.color, /^#[0-9a-f]{6}$/i);
 });
 
+test('streets, land and parking machines get no pin, and station entrances get a transit badge', () => {
+  for (const kind of ['residential', 'pedestrian', 'peninsula', 'vending_machine', 'telephone']) {
+    assert.equal(symbols.isPinnedKind(kind), false, kind);
+    assert.notEqual(symbols.poiSymbol(kind).glyph, Store, kind);
+  }
+  for (const kind of ['restaurant', 'subway_entrance', 'parcel_locker', 'something_new']) assert.equal(symbols.isPinnedKind(kind), true, kind);
+  assert.ok(symbols.isBadgeKind('subway_entrance'));
+  assert.equal(symbols.poiSymbol('subway_entrance').glyph, symbols.poiSymbol('station').glyph);
+});
+
 test('unknown kinds fall back to a shopfront, never an empty circle', () => {
   assert.equal(symbols.poiSymbol('something_new').glyph, Store);
   assert.notEqual(symbols.poiSymbol('something_new').glyph, Circle);
