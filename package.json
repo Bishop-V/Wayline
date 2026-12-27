@@ -14,7 +14,8 @@
     "data:prepare": "node scripts/prepare-data.mjs",
     "routing": "node scripts/serve-routing.mjs",
     "check": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts scripts/*.test.mjs",
+    "test": "node --test --test-reporter=./scripts/short-test-report.mjs tests/*.test.ts scripts/*.test.mjs",
+    "test:all-names": "node --test --test-reporter=spec tests/*.test.ts scripts/*.test.mjs",
     "api:types": "openapi-typescript server/openapi.json -o clients/typescript/schema.d.ts",
     "android:style": "node scripts/native-style.mjs"
   },
