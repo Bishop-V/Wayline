@@ -3,10 +3,15 @@
 use std::{
     collections::HashMap,
     fs::File,
-    io::{Read as _, Seek as _, SeekFrom},
+    io::Read as _,
     path::Path,
     sync::{Arc, Mutex, PoisonError},
 };
+
+#[cfg(not(unix))]
+use std::io::{Seek as _, SeekFrom};
+#[cfg(unix)]
+use std::os::unix::fs::FileExt as _;
 
 use anyhow::Context as _;
 
@@ -14,6 +19,40 @@ use anyhow::Context as _;
 const LARGEST: u64 = 32 << 20;
 /// Leaf directories kept.
 const KEPT_LEAVES: usize = 256;
+
+/// Random-access reads from one open file: positional (`pread`) on Unix so concurrent tile reads
+/// don't serialize behind a lock, falling back to a mutex-guarded seek elsewhere.
+#[derive(Debug)]
+struct RandomAccess {
+    #[cfg(unix)]
+    file: File,
+    #[cfg(not(unix))]
+    file: Mutex<File>,
+}
+
+impl RandomAccess {
+    fn new(file: File) -> Self {
+        Self {
+            #[cfg(unix)]
+            file,
+            #[cfg(not(unix))]
+            file: Mutex::new(file),
+        }
+    }
+
+    fn read_exact_at(&self, offset: u64, bytes: &mut [u8]) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            self.file.read_exact_at(bytes, offset)
+        }
+        #[cfg(not(unix))]
+        {
+            let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+            file.seek(SeekFrom::Start(offset))?;
+            file.read_exact(bytes)
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Entry {
@@ -25,7 +64,7 @@ struct Entry {
 
 #[derive(Debug)]
 pub(crate) struct Archive {
-    file: Mutex<File>,
+    file: RandomAccess,
     metadata: Option<Vec<u8>>,
     root: Vec<Entry>,
     leaves: Mutex<HashMap<u64, Arc<Vec<Entry>>>>,
@@ -72,7 +111,7 @@ impl Archive {
             let bytes = header[at..at + 4].try_into().expect("four bytes");
             f64::from(i32::from_le_bytes(bytes)) / 1e7
         };
-        let file = Mutex::new(file);
+        let file = RandomAccess::new(file);
         let directory_compression = header[97];
         let root = directory(&decompress(
             read(&file, number(8), number(16))?,
@@ -197,12 +236,10 @@ fn find(entries: &[Entry], id: u64) -> Option<Entry> {
     after.checked_sub(1).map(|index| entries[index])
 }
 
-fn read(file: &Mutex<File>, offset: u64, length: u64) -> anyhow::Result<Vec<u8>> {
+fn read(file: &RandomAccess, offset: u64, length: u64) -> anyhow::Result<Vec<u8>> {
     anyhow::ensure!(length <= LARGEST, "a part of the archive is too large");
     let mut bytes = vec![0; usize::try_from(length)?];
-    let mut file = file.lock().unwrap_or_else(PoisonError::into_inner);
-    file.seek(SeekFrom::Start(offset))?;
-    file.read_exact(&mut bytes)?;
+    file.read_exact_at(offset, &mut bytes)?;
     Ok(bytes)
 }
 

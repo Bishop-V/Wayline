@@ -143,4 +143,45 @@ fn a_damaged_map_is_logged_once_however_often_it_is_read() {
         1,
         "{logged}"
     );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn concurrent_threads_read_distinct_tiles_without_corrupting_offsets() {
+    let points = [
+        point(1, "North Café", 10.0, 50.0),
+        point(2, "East Café", 12.0, 50.0),
+        point(3, "South Café", 10.0, 48.0),
+        point(4, "West Café", 8.0, 50.0),
+        point(5, "Far North Café", 10.0, 52.0),
+        point(6, "Far East Café", 14.0, 50.0),
+        point(7, "Far South Café", 10.0, 46.0),
+        point(8, "Far West Café", 6.0, 50.0),
+    ];
+    let folder = release("concurrent", &points);
+    let map = Basemap::open(&folder.join("site/maps/basemap/test.pmtiles")).expect("opens");
+    let cases = [
+        ([9.99, 49.99, 10.01, 50.01], "North Café"),
+        ([11.99, 49.99, 12.01, 50.01], "East Café"),
+        ([9.99, 47.99, 10.01, 48.01], "South Café"),
+        ([7.99, 49.99, 8.01, 50.01], "West Café"),
+        ([9.99, 51.99, 10.01, 52.01], "Far North Café"),
+        ([13.99, 49.99, 14.01, 50.01], "Far East Café"),
+        ([9.99, 45.99, 10.01, 46.01], "Far South Café"),
+        ([5.99, 49.99, 6.01, 50.01], "Far West Café"),
+    ];
+    std::thread::scope(|scope| {
+        for (bbox, expected) in cases {
+            let map = &map;
+            scope.spawn(move || {
+                for _ in 0..8 {
+                    let found = map.pois(bbox, 1_000, |_| true).expect("reads");
+                    assert!(found.complete);
+                    assert_eq!(found.pois.len(), 1);
+                    assert_eq!(found.pois[0].name, expected);
+                }
+            });
+        }
+    });
+    let _ = std::fs::remove_dir_all(folder);
 }
