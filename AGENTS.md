@@ -47,6 +47,7 @@ Run the checks that match your changes before opening or merging a pull request 
   - `npm run check`
   - `npm test`
   - `npm run build`
+- **Changes to how streets, sidewalks, crossings or paths draw:** look at the pictures before merging. The [Street pictures](.github/workflows/street-pictures.yml) job on the pull request keeps real streets before and after the change side by side in its `street-pictures` artifact. To take them on your own computer, see [street-pictures.mjs](scripts/street-pictures.mjs), and add a place to [street-pictures.json](scripts/street-pictures.json) when someone reports a problem there.
 - **Server changes (`server/`):**
   - `cd server && cargo xtask check`
   - After changing an API type or route, run `cargo xtask spec` in `server/` and `npm run api:types` at the repository root; commit the generated `server/openapi.json` and `clients/typescript/`.

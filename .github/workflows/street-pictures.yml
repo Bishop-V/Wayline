@@ -1,0 +1,59 @@
+name: Street pictures
+
+# Draws the same real streets with the web app before and after a pull request, side by side, so a change to how streets
+# look is seen before it merges. The map data comes from the live demo site; the artifact `street-pictures` has them.
+on:
+  pull_request:
+    paths:
+      - src/map-*.ts
+      - src/path-style.ts
+      - src/street-*.ts
+      - src/curb-*.ts
+      - src/line-stitch.ts
+      - src/ground-geometry.ts
+      - scripts/street-pictures.*
+      - .github/workflows/street-pictures.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: street-pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    name: Street pictures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WAYLINE_DATA: server
+      WAYLINE_BASEMAP: north-america
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the web app after the change
+        run: npx vite build --outDir "$RUNNER_TEMP/after"
+      - name: Build the web app before the change
+        # A pull request is checked out merged into its target branch, so the first parent is that branch.
+        run: |
+          git worktree add "$RUNNER_TEMP/target" HEAD^1
+          cd "$RUNNER_TEMP/target"
+          npm ci
+          npx vite build --outDir "$RUNNER_TEMP/before"
+      - run: npx playwright install --with-deps chromium
+      - name: Take the pictures
+        run: node scripts/street-pictures.mjs --before "$RUNNER_TEMP/before" --after "$RUNNER_TEMP/after" --out street-pictures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: street-pictures
+          path: street-pictures/
+          retention-days: 14
+          if-no-files-found: ignore
