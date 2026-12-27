@@ -126,3 +126,16 @@ export function zoomButtonState(zoom: number, bounds: { min: number; max: number
     canZoomOut: zoom > bounds.min + epsilon,
   };
 }
+
+/** Updates Zoom in / Zoom out buttons from the map's current zoom and limits. */
+export function syncZoomButtons(
+  map: { browseViewport(): { zoom: number }; zoomBounds?(): { min: number; max: number } } | undefined,
+  zoomIn: { disabled: boolean },
+  zoomOut: { disabled: boolean },
+) {
+  const bounds = map?.zoomBounds?.();
+  if (!map || !bounds) return;
+  const { canZoomIn, canZoomOut } = zoomButtonState(map.browseViewport().zoom, bounds);
+  zoomIn.disabled = !canZoomIn;
+  zoomOut.disabled = !canZoomOut;
+}

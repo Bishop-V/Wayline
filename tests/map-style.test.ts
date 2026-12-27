@@ -510,9 +510,9 @@ test('the world view names countries in ordinary letters and shows cities at ful
     const country = layer('places_country');
     assert.ok(country?.type === 'symbol');
     assert.equal(country.layout?.['text-transform'], 'none');
-    const locality = layer('places_locality');
+    const locality = layer('places_locality') as { minzoom?: number; paint?: Record<string, unknown> };
     assert.equal(locality?.minzoom, 3);
-    assert.equal(locality?.type === 'symbol' ? locality.paint?.['text-opacity'] : undefined, undefined);
+    assert.equal(locality?.paint?.['text-opacity'], undefined);
     // The world's colours settle into the town colours by zoom 6.
     const water = layer('water');
     assert.ok(water?.type === 'fill');
