@@ -17,7 +17,8 @@ import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
 import { setupMapMenu } from './map-menu';
 import { setupMapLayers } from './map-layers-ui';
-import { dialogOpen, matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
+import { shortcutGroups } from './keyboard-shortcuts';
+import { createKeyboardHandler } from './keyboard-handler';
 import { createRecentSearches } from './recent-searches';
 import { setupRecents } from './recents';
 import { mapHash, parseMapHash } from './embed-code';
@@ -2198,128 +2199,83 @@ byId('locate').addEventListener('click', async () => {
     showMapStatus('Could not read your location. Check browser permissions.', { dismissible: true, autoHideMs: 6000 });
   }
 });
-window.addEventListener('keydown', (event) => {
-  if (shortcutsDialog.open) {
-    if (matchKeyboardShortcut(event) === 'help') {
-      event.preventDefault();
-      shortcutsDialog.close();
-    }
-    return;
+function closeActivePanelOnEscape() {
+  if (resultsPanel.hidden) return false;
+  if (view === 'route') {
+    if (routeSuggestions.side()) routeSuggestions.close();
+    else if (!byId('route-details').hidden) directions.returnToList();
+    else closeDirections();
+    return true;
   }
-  if (mapMenu.open) {
-    if (matchKeyboardShortcut(event) === 'toggle-menu') {
-      event.preventDefault();
-      closeMapMenu();
-    }
-    return;
+  const boardBack = resultsPanel.querySelector<HTMLButtonElement>('.place-detail[data-tab="departures"]:not([hidden]) .detail-back');
+  if (boardBack) {
+    boardBack.click();
+    return true;
   }
-  if (dialogOpen(document)) return;
-  if (!recentSearchPanel.hidden && recentSearchPanel.contains(document.activeElement)
-    && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
-    focusRecentSearchInput();
+  if (!closePlaceDetail()) {
+    if (view === 'saved' || view === 'recents') clearSearchAndClosePanel();
+    else closeSearchPanel();
+    const toggle = byId('panel-toggle');
+    (toggle.getClientRects().length ? toggle : searchInput).focus();
   }
+  return true;
+}
+
+window.addEventListener('keydown', createKeyboardHandler({
+  shortcutsDialogOpen: () => shortcutsDialog.open,
+  closeShortcutsDialog: () => shortcutsDialog.close(),
+  mapMenuOpen: () => mapMenu.open,
+  closeMapMenu: () => closeMapMenu(),
+  isRecentSearchFocused: () => !recentSearchPanel.hidden && recentSearchPanel.contains(document.activeElement),
+  focusRecentSearchInput,
   // The full map editor makes the app behind it inert and handles its own Escape; leave the panels behind it alone.
-  if (resultsPanel.closest('[inert]')) return;
-  if (event.key === 'Escape' && byId('map-details-panel').hidden && !contextMenu.isOpen()) {
-    const boardBack = resultsPanel.querySelector<HTMLButtonElement>('.place-detail[data-tab="departures"]:not([hidden]) .detail-back');
-    if (closeNearbyChooser(true)) {
-      event.preventDefault();
-      return;
-    }
-    if (view === 'trip') {
-      event.preventDefault();
-      switchView('explore');
-      return;
-    }
-    if (!searchDropdown.hidden) {
-      event.preventDefault();
+  isInert: () => Boolean(resultsPanel.closest('[inert]')),
+  canEscape: () => byId('map-details-panel').hidden && !contextMenu.isOpen(),
+  escapeSteps: [
+    () => closeNearbyChooser(true),
+    () => { if (view !== 'trip') return false; switchView('explore'); return true; },
+    () => {
+      if (searchDropdown.hidden) return false;
       searchDropdownRequested = false;
       syncSearchExtras();
       searchInput.focus({ preventScroll: true });
-      return;
-    }
-    if (areaWeather.shown && searchDock.contains(document.activeElement)) {
-      event.preventDefault();
+      return true;
+    },
+    () => {
+      if (!areaWeather.shown || !searchDock.contains(document.activeElement)) return false;
       searchInput.focus({ preventScroll: true });
       dismissSearchExtras();
-      return;
-    }
-    if (finishPlaceLoading) {
-      event.preventDefault();
-      cancelPlaceSelection();
-      return;
-    }
-    if (measure.active) {
-      event.preventDefault();
-      measure.stop(true);
-    }
-    else if (droppedPin.active) {
-      event.preventDefault();
-      droppedPin.dismiss(true);
-    }
-    else if (!resultsPanel.hidden) {
-      event.preventDefault();
-      if (view === 'route') {
-        if (routeSuggestions.side()) routeSuggestions.close();
-        else if (!byId('route-details').hidden) directions.returnToList();
-        else closeDirections();
-      } else if (boardBack) {
-        boardBack.click();
-      } else if (!closePlaceDetail()) {
-        if (view === 'saved' || view === 'recents') clearSearchAndClosePanel();
-        else closeSearchPanel();
-        const toggle = byId('panel-toggle');
-        (toggle.getClientRects().length ? toggle : searchInput).focus();
-      }
-    }
-    return;
-  }
-  const action = matchKeyboardShortcut(event);
-  if (!action) return;
-  event.preventDefault();
-  switch (action) {
-    case 'help':
-      shortcutsDialog.showModal();
-      break;
-    case 'search':
-      switchView('explore');
-      searchInput.focus();
-      break;
-    case 'toggle-menu':
-      closeNearbyChooser();
-      showMapMenu();
-      break;
-    case 'toggle-panel':
+      return true;
+    },
+    () => { if (!finishPlaceLoading) return false; cancelPlaceSelection(); return true; },
+    () => { if (!measure.active) return false; measure.stop(true); return true; },
+    () => { if (!droppedPin.active) return false; droppedPin.dismiss(true); return true; },
+    closeActivePanelOnEscape,
+  ],
+  actions: {
+    help: () => shortcutsDialog.showModal(),
+    search: () => { switchView('explore'); searchInput.focus(); },
+    'toggle-menu': () => { closeNearbyChooser(); showMapMenu(); },
+    'toggle-panel': () => {
       if (!panelEdgeToggle.hidden) panelEdgeToggle.click();
       else setPanelOpen(resultsPanel.hidden);
-      break;
-    case 'locate':
-      byId<HTMLButtonElement>('locate').click();
-      break;
-    case 'share': {
+    },
+    locate: () => byId<HTMLButtonElement>('locate').click(),
+    share: () => {
       const url = (view === 'route' && directionsLink())
         || (selected && !byId('place-detail').hidden ? placeLink(selected) : location.href);
       void copyToClipboard(url, 'Copy this map link');
-      break;
-    }
-    case 'directions':
+    },
+    directions: () => {
       if (view === 'route' && !resultsPanel.hidden) routeStops.add();
       else void openDirections(selected && !byId('place-detail').hidden ? selected : undefined);
-      break;
-    case 'layer-satellite':
-      mapLayers.toggleSatellite();
-      break;
-    case 'layer-transit':
-      mapLayers.toggleLayer('transit');
-      break;
-    case 'layer-biking':
-      mapLayers.toggleLayer('biking');
-      break;
-    case 'layer-terrain':
-      mapLayers.toggleLayer('terrain');
-      break;
-  }
-});
+    },
+    'layer-satellite': () => mapLayers.toggleSatellite(),
+    'layer-transit': () => mapLayers.toggleLayer('transit'),
+    'layer-biking': () => mapLayers.toggleLayer('biking'),
+    'layer-terrain': () => mapLayers.toggleLayer('terrain'),
+  },
+}));
 
 /**
  * Where to open the map. With location allowed it opens where the person last was, as Google Maps does, so the map
