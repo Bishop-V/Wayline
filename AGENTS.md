@@ -14,6 +14,12 @@ This file is the single source of truth for Wayline's codebase and contributor r
 - **Public references only:** commit messages, pull request titles and descriptions, branch names, code comments and docs may refer only to public GitHub issues and pull requests (`#123`). Never include ids or links from private trackers, chats or notes, because other contributors can't open them.
 - **Keep the README short.** [README.md](README.md) is the front page for people: what Wayline is, how to run it locally, and links to the docs. Put feature detail, setup and server steps in `docs/`, and rules for contributors and coding agents here.
 
+## Searching the code
+
+- **Use `rg` or `git grep`, and name the part you need:** `rg -n postcode server/crates/wayline-search`, `rg -n weather src tests`. The docs and the phone apps match most words too.
+- **Generated files, lists of data, lock files and old notes are left out of `rg` results.** [.ignore](.ignore) lists them. To look in one, name it: `rg '"amenity/cafe"' src/place-types.json`, or `rg -A20 'RouteRequest:' clients/typescript/schema.d.ts` for the API's types. Plain `grep -r` still reads them all.
+- **Don't open or edit a generated file.** Change what it's built from and run its script. `git diff` only says that one changed ([.gitattributes](.gitattributes)); `git diff --text` shows how.
+
 ## Branches, commits and merging
 
 - **One branch, one change.** Branch from `main`, name the branch after the change (`fix-search-order`), and open the pull request against `main`. The [Branch name check](.github/workflows/branch-name.yml) fails on a private tracker's issue number.

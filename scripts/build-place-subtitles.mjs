@@ -5,6 +5,7 @@
 // Run after updating @openstreetmap/id-tagging-schema: node scripts/build-place-subtitles.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { jsonLines } from './json-lines.mjs';
 
 const schemaDir = fileURLToPath(new URL('../node_modules/@openstreetmap/id-tagging-schema/', import.meta.url));
 const read = (path) => JSON.parse(readFileSync(schemaDir + path, 'utf8'));
@@ -58,5 +59,5 @@ for (const [value, name] of Object.entries(english.fields.cuisine.options)) {
 }
 
 const data = { source: `@openstreetmap/id-tagging-schema ${version} (ISC licence)`, kinds, shops, cuisines };
-writeFileSync(output, JSON.stringify(data) + '\n');
+writeFileSync(output, jsonLines(data));
 console.log(`Wrote ${Object.keys(kinds).length} kinds (${shops.length} shops) and ${Object.keys(cuisines).length} cuisines to src/place-subtitles.json`);
