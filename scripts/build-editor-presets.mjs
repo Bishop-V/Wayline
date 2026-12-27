@@ -6,6 +6,7 @@
 // Run after updating @openstreetmap/id-tagging-schema: node scripts/build-editor-presets.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { jsonLines } from './json-lines.mjs';
 
 const schemaDir = fileURLToPath(new URL('../node_modules/@openstreetmap/id-tagging-schema/', import.meta.url));
 const read = (path) => JSON.parse(readFileSync(schemaDir + path, 'utf8'));
@@ -130,5 +131,5 @@ for (const preset of Object.values(presets)) {
 }
 
 const data = { source: `@openstreetmap/id-tagging-schema ${version} (ISC licence)`, types, fields: usedFields, areaKeys };
-writeFileSync(output, JSON.stringify(data) + '\n');
+writeFileSync(output, jsonLines(data));
 console.log(`Wrote ${types.length} feature types and ${Object.keys(usedFields).length} fields to src/editor-presets.json`);

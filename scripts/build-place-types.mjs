@@ -5,6 +5,7 @@
 // Run after updating @openstreetmap/id-tagging-schema: node scripts/build-place-types.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { jsonLines } from './json-lines.mjs';
 
 const schemaDir = fileURLToPath(new URL('../node_modules/@openstreetmap/id-tagging-schema/', import.meta.url));
 const read = (path) => JSON.parse(readFileSync(schemaDir + path, 'utf8'));
@@ -107,5 +108,5 @@ for (const [id, preset] of Object.entries(presets)) {
 types.sort((a, b) => a.name.localeCompare(b.name));
 
 const data = { source: `@openstreetmap/id-tagging-schema ${version} (ISC licence)`, types, fields: usedFields };
-writeFileSync(output, JSON.stringify(data) + '\n');
+writeFileSync(output, jsonLines(data));
 console.log(`Wrote ${types.length} place types and ${Object.keys(usedFields).length} questions to src/place-types.json`);

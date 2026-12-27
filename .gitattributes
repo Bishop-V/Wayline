@@ -1,0 +1,10 @@
+# Generated files. git diff, show, log and grep say only that they changed or match, and GitHub folds them away in a
+# pull request. To see what changed inside one, use git diff --text.
+/android/app/src/main/assets/styles/*.json linguist-generated -diff
+/clients/typescript/schema.d.ts            linguist-generated -diff
+/src/editor-presets.json                   linguist-generated -diff
+/src/place-subtitles.json                  linguist-generated -diff
+/src/place-types.json                      linguist-generated -diff
+
+# Generated too, but a change here is a change to the public API, so its diff stays readable.
+/server/openapi.json                       linguist-generated
