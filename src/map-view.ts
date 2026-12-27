@@ -853,6 +853,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     },
     zoomIn() { map.zoomIn(); },
     zoomOut() { map.zoomOut(); },
+    zoomBounds() { return { min: map.getMinZoom(), max: map.getMaxZoom() }; },
     whenReady(callback) {
       if (map.loaded()) callback();
       else map.once('load', callback);

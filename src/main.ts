@@ -14,6 +14,7 @@ import { onAccountChange, setListSyncSettings, setupAccount } from './account';
 import { setupVehicleTrips } from './vehicle-trips';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
+import { zoomButtonState } from './map-detail';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
 import { setupMapMenu } from './map-menu';
 import { setupMapLayers } from './map-layers-ui';
@@ -2423,7 +2424,20 @@ async function startMap() {
   mapView.onMoveEnd(() => searchPanel.refreshArea());
   mapView.onMoveEnd(areaWeather.show);
   areaWeather.show();
-  mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); });
+  const zoomInButton = byId<HTMLButtonElement>('zoom-in');
+  const zoomOutButton = byId<HTMLButtonElement>('zoom-out');
+  const syncZoomButtons = () => {
+    const bounds = mapView?.zoomBounds?.();
+    if (!mapView || !bounds) return;
+    const { canZoomIn, canZoomOut } = zoomButtonState(mapView.browseViewport().zoom, bounds);
+    zoomInButton.disabled = !canZoomIn;
+    zoomOutButton.disabled = !canZoomOut;
+  };
+  mapView.onMoveEnd(() => {
+    if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom);
+    syncZoomButtons();
+  });
+  syncZoomButtons();
   syncResultPins();
   syncSearchArea();
   mapView.setLocation(whereabouts.point());
@@ -2438,6 +2452,7 @@ async function startMap() {
   mapView.whenReady(() => {
     finish();
     openFromAddress();
+    syncZoomButtons();
     mapView?.onMoveEnd(addressBar.schedule);
     if (!start) openOnServerArea();
     whereabouts.mapReady();

@@ -54,6 +54,7 @@ export interface MapView {
   fitPoints(points: Point[], onSettled: () => void): void;
   zoomIn(): void;
   zoomOut(): void;
+  zoomBounds?(): { min: number; max: number };
   reset(): void;
   showTrains(visible: boolean): void;
   /** Bus stop names are off unless the person turns them on in the Layers menu. */

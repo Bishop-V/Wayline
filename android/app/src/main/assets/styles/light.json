@@ -110,18 +110,18 @@
       "kind"
      ],
      "grassland",
-     "#bbecd8",
+     "#d4ebd8",
      "barren",
-     "#f5f0e4",
+     "#f3eee2",
      "urban_area",
-     "#f0f1f3",
+     "#eff0f2",
      "farmland",
-     "#bbecd8",
+     "#dcede0",
      "glacier",
-     "#fafcfd",
+     "#edf1f4",
      "scrub",
-     "#a7e6cc",
-     "#90e0be"
+     "#c5e4cf",
+     "#b4dec4"
     ],
     "fill-opacity": [
      "interpolate",
@@ -11299,8 +11299,8 @@
     ]
    ],
    "paint": {
-    "fill-color": "#e3e5ea",
-    "fill-outline-color": "#ccd0d8",
+    "fill-color": "#dfe3e9",
+    "fill-outline-color": "#c2c8d2",
     "fill-opacity": [
      "interpolate",
      [
@@ -11345,8 +11345,8 @@
     ]
    ],
    "paint": {
-    "fill-color": "#e3e5ea",
-    "fill-outline-color": "#ccd0d8",
+    "fill-color": "#dfe3e9",
+    "fill-outline-color": "#c2c8d2",
     "fill-opacity": [
      "interpolate",
      [
@@ -22671,7 +22671,7 @@
    "type": "symbol",
    "source": "basemap",
    "source-layer": "water",
-   "minzoom": 13,
+   "minzoom": 11,
    "filter": [
     "in",
     "kind",
@@ -28505,7 +28505,7 @@
     "text-halo-width": 2,
     "text-halo-blur": 1.5
    },
-   "minzoom": 12
+   "minzoom": 11
   },
   {
    "id": "roads_shields",
@@ -32688,20 +32688,7 @@
     "text-color": "#262b31",
     "text-halo-color": "#f8f9fa",
     "text-halo-width": 2,
-    "text-halo-blur": 1.5,
-    "text-opacity": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     3,
-     0,
-     3.5,
-     1
-    ]
+    "text-halo-blur": 1.5
    },
    "minzoom": 3
   },

@@ -3,6 +3,7 @@ import './embed.css';
 import { areaByReference, areaForPlace, isNameOnly } from './areas';
 import { fullMapUrlFromEmbedUrl, mapHash, parseMapHash } from './embed-code';
 import type { MapPlaceHover, MapView } from './map-renderer';
+import { zoomButtonState } from './map-detail';
 import type { Theme } from './map-style';
 import { readLinkedStop } from './address';
 import { findPlaceByReference, parseCoordinates, pin, placeFromLinkedStop } from './places';
@@ -220,9 +221,20 @@ async function boot() {
     return;
   }
 
-  byId('embed-zoom-in').addEventListener('click', () => mapView?.zoomIn());
-  byId('embed-zoom-out').addEventListener('click', () => mapView?.zoomOut());
+  const zoomInButton = byId<HTMLButtonElement>('embed-zoom-in');
+  const zoomOutButton = byId<HTMLButtonElement>('embed-zoom-out');
+  const syncZoomButtons = () => {
+    const bounds = mapView?.zoomBounds?.();
+    if (!mapView || !bounds) return;
+    const { canZoomIn, canZoomOut } = zoomButtonState(mapView.browseViewport().zoom, bounds);
+    zoomInButton.disabled = !canZoomIn;
+    zoomOutButton.disabled = !canZoomOut;
+  };
+  zoomInButton.addEventListener('click', () => mapView?.zoomIn());
+  zoomOutButton.addEventListener('click', () => mapView?.zoomOut());
+  syncZoomButtons();
   mapView.onMoveEnd(() => {
+    syncZoomButtons();
     if (!trackingViewLink || !mapView) return;
     const { center, zoom } = mapView.browseViewport();
     updateFullMapLink('#' + mapHash(center, zoom));
@@ -230,6 +242,7 @@ async function boot() {
   mapView.whenReady(() => {
     showMapStatus('');
     void applyHash();
+    syncZoomButtons();
     window.addEventListener('hashchange', () => { void applyHash(); });
   });
 }
