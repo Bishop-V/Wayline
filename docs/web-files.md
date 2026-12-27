@@ -23,13 +23,15 @@ Most files start with a comment that says what they do. Tests are in [tests/](..
 | Routing engines | `routing` (picks one), `valhalla`, `drive-options`, `motis` | [navigation](navigation.md) |
 | Turn-by-turn guidance | `navigation`, `navigation-start`, `navigation-core`, `drive-guidance`, `landmarks`, `arrival` | [navigation](navigation.md) |
 | Transit | `transit`, `departure-board`, `transit-lines`, `rail-lines`, `live-transit`, `vehicle-trips`, `vehicle-icons` | [transit](transit.md) |
-| The map itself | `map-view` (the map on the page, from createMap), `map-renderer` (the MapView interface the rest of the app calls, and where pins and labels go), `no-map`, `map-scale`, `keyboard-pan`, `device-location`, `pmtiles-protocol`, `sparse-basemap`, `map-cells` (overlays in grid cells) | [architecture](architecture.md) |
+| The map itself | `map-view` (the map on the page, from createMap), `map-renderer` (MapView, the interface the rest of the app calls, and route lines), `no-map`, `map-scale`, `keyboard-pan`, `device-location`, `pmtiles-protocol`, `sparse-basemap`, `map-cells` (overlays in grid cells) | [architecture](architecture.md) |
 | Map style | `map-style`, `map-palette`, `map-detail`, `street-names`, `side-streets`, `route-badges` | [the map](google-maps/map.md) |
 | Streets close in | `street-shapes`, `street-corners`, `street-markings`, `curb-sidewalks`, `curb-crossings`, `path-style`, `line-stitch`, `ground-geometry` | [the map](google-maps/map.md) |
-| Pins and what is under the pointer | `map-pin-layer`, `poi-symbols`, `pin-animation`, `server-pins`, `map-place-preview`, `map-details` (traffic lights, parking), `indoor`, `facility-icons` | [the map](google-maps/map.md) |
+| Pins and what is under the pointer | `pin-placement` (which pins and names fit), `pin-labels` (their words), `map-pin-layer` (draws them), `poi-symbols`, `pin-animation`, `server-pins`, `map-place-preview`, `map-details` (traffic lights, parking), `indoor`, `facility-icons` | [the map](google-maps/map.md) |
 | Layers menu | `map-layers`, `map-layers-ui`, `map-overlays`, `map-overlay-style`, `credit-button` | [layers](google-maps/layers-and-street-view.md) |
 | Map menu, dropped pin and measuring | `map-menu`, `map-context-menu`, `dropped-pin`, `measure-tool`, `map-measure` | [map menu](google-maps/map-menu-and-measure.md) |
 | Sharing and embedding | `share`, `embed`, `embed-code` | [saved, Recents and sharing](google-maps/saved-recents-sharing.md) |
 | Offline maps | `offline`, `offline-menu`, `offline-store`, `offline-db`, `offline-map`, `offline-places`, `offline-places.worker`, `offline-answers` | [offline](google-maps/settings-timeline-offline.md) |
 
-Styles are in the CSS file of the same name where a part has one, and otherwise in `style.css`: search it for the class.
+Styles are in the CSS file of the same name where a part has one, and otherwise in [src/styles/](../src/styles). `style.css` lists those files and says what each holds.
+
+A test that needs a page and a server can use `browserPage()` from [browser-page.ts](../tests/helpers/browser-page.ts).

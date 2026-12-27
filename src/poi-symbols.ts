@@ -551,7 +551,7 @@ function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph 
   return frame;
 }
 
-// A tile pin is the size of Wayline's own (poiMarkerSize in map-renderer.ts), so no pin changes size when one takes
+// A tile pin is the size of Wayline's own (poiMarkerSize in pin-placement.ts), so no pin changes size when one takes
 // over from the other.
 export const poiTileSize = { width: 26, height: 31 };
 

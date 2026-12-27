@@ -3,13 +3,13 @@ import { after, before, beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
-import type { PinFrame, PoiViewport } from '../src/map-renderer.ts';
+import type { PinFrame, PoiViewport } from '../src/pin-placement.ts';
 
 // A site with no place list of its own gets its pins from its server, which lists at most 500 places at once.
 let server: ViteDevServer;
 let win: Window;
 let places: typeof import('../src/places.ts');
-let renderer: typeof import('../src/map-renderer.ts');
+let pinPlacement: typeof import('../src/pin-placement.ts');
 let symbols: typeof import('../src/poi-symbols.ts');
 const realFetch = globalThis.fetch;
 
@@ -76,7 +76,7 @@ before(async () => {
   };
   server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
   places = await server.ssrLoadModule('/src/places.ts') as typeof places;
-  renderer = await server.ssrLoadModule('/src/map-renderer.ts') as typeof renderer;
+  pinPlacement = await server.ssrLoadModule('/src/pin-placement.ts') as typeof pinPlacement;
   symbols = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof symbols;
 });
 
@@ -182,7 +182,7 @@ test('short of street level every pin has a name, and a busy area shows far more
       labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
     });
     let frame: PinFrame | undefined;
-    renderer.poiPlacement(viewport, (next) => { frame = next; }).scheduleLayout();
+    pinPlacement.poiPlacement(viewport, (next) => { frame = next; }).scheduleLayout();
     await until(() => !!frame?.pins.length);
     await settled();
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -197,10 +197,10 @@ test('short of street level every pin has a name, and a busy area shows far more
 });
 
 test('a bus stop keeps its pin without a name, which other places only do from street level', () => {
-  assert.ok(renderer.needsPinName({ kind: 'cafe' }, 16.9));
-  assert.ok(!renderer.needsPinName({ kind: 'cafe' }, 17));
-  assert.ok(!renderer.needsPinName({ kind: 'bus_stop' }, 14));
-  assert.ok(!renderer.needsPinName({ kind: 'bicycle_rental' }, 15));
+  assert.ok(pinPlacement.needsPinName({ kind: 'cafe' }, 16.9));
+  assert.ok(!pinPlacement.needsPinName({ kind: 'cafe' }, 17));
+  assert.ok(!pinPlacement.needsPinName({ kind: 'bus_stop' }, 14));
+  assert.ok(!pinPlacement.needsPinName({ kind: 'bicycle_rental' }, 15));
 });
 
 for (const [zoom, kind] of [[14.5, 'cafe'], [17, 'cafe']] as const) {
@@ -227,7 +227,7 @@ for (const [zoom, kind] of [[14.5, 'cafe'], [17, 'cafe']] as const) {
       labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
     });
     let frame: PinFrame | undefined;
-    const placement = renderer.poiPlacement(viewport, (next) => { frame = next; });
+    const placement = pinPlacement.poiPlacement(viewport, (next) => { frame = next; });
     // The map draws itself once; nobody touches it after that.
     placement.scheduleLayout();
     await until(() => !!frame?.pins.length);

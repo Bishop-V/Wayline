@@ -10,7 +10,7 @@ let server: ViteDevServer;
 let symbols: typeof import('../src/poi-symbols.ts');
 let details: typeof import('../src/osm-details.ts');
 let places: typeof import('../src/places.ts');
-let renderer: typeof import('../src/map-renderer.ts');
+let pinLabels: typeof import('../src/pin-labels.ts');
 
 before(async () => {
   (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
@@ -21,7 +21,7 @@ before(async () => {
   symbols = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof symbols;
   details = await server.ssrLoadModule('/src/osm-details.ts') as typeof details;
   places = await server.ssrLoadModule('/src/places.ts') as typeof places;
-  renderer = await server.ssrLoadModule('/src/map-renderer.ts') as typeof renderer;
+  pinLabels = await server.ssrLoadModule('/src/pin-labels.ts') as typeof pinLabels;
 });
 after(() => server?.close());
 
@@ -53,8 +53,8 @@ test('a bridge reads Bridge and has a grey bridge pin of its own', () => {
   assert.notEqual(bridge.glyph, Store);
   assert.notEqual(bridge.glyph, Building2);
   assert.equal(bridge.color, symbols.poiSymbol('building').color);
-  assert.equal(renderer.placeDetail({ kind: 'bridge', name: 'Peace Bridge' }), undefined);
-  assert.equal(renderer.placeDetail({ kind: 'bridge', name: 'Lions Gate' }), undefined);
+  assert.equal(pinLabels.placeDetail({ kind: 'bridge', name: 'Peace Bridge' }), undefined);
+  assert.equal(pinLabels.placeDetail({ kind: 'bridge', name: 'Lions Gate' }), undefined);
 });
 
 test('a well-known bridge shows earlier than an ordinary one', () => {
