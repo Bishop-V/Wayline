@@ -84,6 +84,7 @@ Given a position, a search by name or kind also finds the places of [the basemap
 
 - `lib.rs`: the module, its settings, its OpenAPI description
 - `api.rs`: the `/search`, `/search/suggest`, `/search/categories` and `/reverse` handlers
+- `api/beyond.rs`: worldwide geocoder fallback, namesakes and "what in where" area searches
 - `area.rs`: telling what is looked for from where
 - `categories.rs`: the category chips and the everyday words for kinds of place. The web app keeps the same lists in `src/places.ts` and `src/place-search.ts` until its search moves to the server; change both together until then
 - `index.rs`: the fields, the word splitter, `IndexWriter`, `SearchIndex`, the ranking and `nearest`
