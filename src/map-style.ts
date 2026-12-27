@@ -586,7 +586,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...pedestrianEdges,
     ...footpathFills,
     ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetShapesZoom,
-      ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette),
+      ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette, 'footpath'),
     ...sidewalkFills,
     ...surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetShapesZoom }, palette),
     ...curbSidewalkFills,

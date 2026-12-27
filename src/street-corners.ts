@@ -31,8 +31,10 @@ const minArmLength = 7;
 /** An arm's direction is taken this far from the junction, so a kink right at it doesn't turn the corner. */
 const sample = 6;
 /** Corners sharper or flatter than these angles are left as they are. */
-const sharpest = 35 * Math.PI / 180;
+const sharpest = 55 * Math.PI / 180;
 const flattest = 150 * Math.PI / 180;
+/** Maximum tangent reach along each arm so acute angles never project a spike. */
+const maxFilletReach = 8;
 
 /** Where two segments cross, if they do. */
 function crossing(first: Segment, second: Segment): Position | undefined {
@@ -121,7 +123,7 @@ function fillet(point: Position, first: Arm, second: Arm): Corner | undefined {
   const onA = (gap[0] * b[1] - gap[1] * b[0]) / cross;
   const corner = along(fromA, a, onA);
   const onB = (corner[0] - fromB[0]) * b[0] + (corner[1] - fromB[1]) * b[1];
-  const maxReach = Math.min(first.length - onA, second.length - onB);
+  const maxReach = Math.min(first.length - onA, second.length - onB, maxFilletReach);
   if (maxReach <= 0) return;
   const effectiveRadius = Math.min(cornerRadius, maxReach * Math.tan(turn / 2));
   if (effectiveRadius < minRadius) return;
@@ -139,7 +141,7 @@ function fillet(point: Position, first: Arm, second: Arm): Corner | undefined {
     return [centre[0] + effectiveRadius * Math.cos(angle), centre[1] + effectiveRadius * Math.sin(angle)];
   });
   // Tucked a little into both streets, so no hairline of what lies under shows along the joins.
-  const tuck = (p: Position) => along(p, bisector, -0.6);
+  const tuck = (p: Position) => along(p, bisector, -0.35);
   return {
     ring: [tuck(corner), tuck(start), ...arc, tuck(end), tuck(corner)],
     centre,

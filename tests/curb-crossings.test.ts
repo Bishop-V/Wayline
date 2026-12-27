@@ -96,3 +96,17 @@ test('zebra crossings quantize symmetrically to full bar counts while lines cros
   assert.equal(lines.length, 1);
   assert.ok(Math.abs(len(lines[0].line[0], lines[0].line[1]) - 10.6) < 1e-6);
 });
+
+test('splayed divided-road crossings collapse into one crosswalk with no V-fork overlap', () => {
+  const rad = 10 * Math.PI / 180;
+  const dy = Math.tan(rad) * 50;
+  const streets = [
+    { line: [[-50, 0], [50, 0]] as Position[], width: 11.7 },
+    { line: [[-50, 8 - dy], [50, 8 + dy]] as Position[], width: 11.7 },
+  ];
+  const res = curbCrossings(streets, [], [
+    { line: [[0, -12], [0, 20]], style: 'zebra', fromMarkings: true },
+    { line: [[1.2, -10], [1.2, 18]], style: 'zebra' },
+  ]);
+  assert.equal(res.length, 1);
+});
