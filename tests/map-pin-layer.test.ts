@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import type { PinFrame } from '../src/map-renderer.ts';
+import type { PinFrame } from '../src/pin-placement.ts';
 
 // Place pins are drawn by the map itself, so check their layers and the features each layout turns into.
 let server: ViteDevServer;

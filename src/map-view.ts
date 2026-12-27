@@ -16,7 +16,11 @@ import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapSta
 import { railLineColor, railLinesOnce } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
-import { arrangeRouteBadges, browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import {
+  arrangeRouteBadges, browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs,
+  navigationPuck, otherRouteLines, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth,
+} from './map-renderer';
+import { poiMarkerHeight, poiOverlayZoom } from './pin-placement';
 import type { Journey } from './motis';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit, RouteChoiceBadge, Vehicles } from './map-renderer';
 import { measureLabelElement, measurePointElement } from './map-renderer';

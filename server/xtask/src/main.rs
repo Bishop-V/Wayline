@@ -180,7 +180,12 @@ fn check() -> Result<(), String> {
             "warnings",
         ],
     )?;
-    run(&root, "tests", &["test", "--workspace", "--locked"])?;
+    // Quiet, so the names of hundreds of passing tests don't bury a failure.
+    run(
+        &root,
+        "tests",
+        &["test", "--workspace", "--locked", "--", "--quiet"],
+    )?;
     println!("== crate boundaries");
     boundaries::check(&root)?;
     println!("All checks passed.");
