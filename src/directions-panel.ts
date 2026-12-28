@@ -226,7 +226,9 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     const near = element('section', 'route-near');
     // A spot picked on the map, or where the person is, has no name to show.
     const named = /\p{L}/u.test(place.name) && !['Dropped pin', 'Your location'].includes(place.name);
-    near.append(element('h2', '', named ? 'Near ' + place.name : 'Near your destination'));
+    const title = named ? 'Near ' + place.name : 'Near your destination';
+    near.setAttribute('aria-label', title);
+    near.append(element('h2', '', title));
     const chips = element('div', 'route-along-chips');
     chips.append(...destinationSearches.map(([label, glyph, search]) => action(label, glyph, () => searchNear(place, search), 'route-along-chip')));
     near.append(chips);

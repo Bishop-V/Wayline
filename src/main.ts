@@ -1702,7 +1702,8 @@ async function openDirections(destination?: Place) {
     origin.value = '';
   }
   if (!destination && origin.value.trim()) {
-    origin.focus();
+    // Back to routes already found, the field's suggestions would cover them.
+    (byId('route-results').querySelector<HTMLButtonElement>('.journey[aria-pressed="true"]') ?? origin).focus();
     return;
   }
 
