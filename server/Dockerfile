@@ -1,4 +1,5 @@
-# The Wayline server as a small container image: one static `wayline` program on Alpine.
+# The Wayline server as a container image: the static `wayline` program on Ubuntu, with the
+# `osmium` tool that building map data for several areas needs.
 #
 # Build from this folder: docker build -t wayline .
 # Run it with deploy/compose.yaml and deploy/compose.source.yaml, which put Caddy in front for
@@ -32,8 +33,13 @@ RUN cargo build --release --locked -p wayline-server --bin wayline \
 FROM scratch AS binary
 COPY --from=build /wayline /wayline
 
-FROM alpine:3.25
-RUN adduser -D -H -u 10001 wayline
+FROM ubuntu:24.04
+# `osmium`, which `wayline data sync` runs to join areas and cut out cities, and the certificates
+# it checks downloads against. `wget` is for the health check.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates osmium-tool wget \
+    && rm -rf /var/lib/apt/lists/*
+RUN useradd --system --no-create-home --user-group --uid 10001 wayline
 # Where `wayline data sync` writes by default. A new volume mounted here takes this owner.
 RUN install -d -o 10001 -g 10001 /var/lib/wayline
 COPY --from=build /wayline /usr/local/bin/wayline

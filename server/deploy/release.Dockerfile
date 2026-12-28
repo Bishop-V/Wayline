@@ -1,4 +1,5 @@
-# The released Wayline image: the static `wayline` program from a release, on Alpine.
+# The released Wayline image: the static `wayline` program from a release, on Ubuntu, with the
+# `osmium` tool that building map data for several areas needs.
 #
 # The release workflow builds the program once per processor type (see ../Dockerfile's `binary`
 # stage), then builds this image for both from those same files, so the image and the downloads
@@ -6,13 +7,10 @@
 #
 #   amd64/wayline   arm64/wayline   LICENSE
 #
-# The only RUN step runs on the building machine, so building the ARM image on an x86-64 machine
-# needs no emulator.
+# Its RUN steps run as the image's processor type, so building the ARM image on an x86-64 machine
+# needs an emulator (QEMU, which the release workflow sets up).
 
-FROM --platform=$BUILDPLATFORM alpine:3.25 AS folders
-RUN mkdir /empty
-
-FROM alpine:3.25
+FROM ubuntu:24.04
 ARG TARGETARCH
 ARG VERSION=unknown
 LABEL org.opencontainers.image.title="Wayline server" \
@@ -23,7 +21,12 @@ LABEL org.opencontainers.image.title="Wayline server" \
 COPY --chmod=0755 ${TARGETARCH}/wayline /usr/local/bin/wayline
 COPY LICENSE /usr/share/licenses/wayline/LICENSE
 # Where `wayline data sync` writes by default. A new volume mounted here takes this owner.
-COPY --from=folders --chown=10001:10001 /empty /var/lib/wayline
+RUN install -d -o 10001 -g 10001 /var/lib/wayline
+# `osmium`, which `wayline data sync` runs to join areas and cut out cities, and the certificates
+# it checks downloads against. `wget` is for the health check.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates osmium-tool wget \
+    && rm -rf /var/lib/apt/lists/*
 # A fixed id with no account, the same as the image built from ../Dockerfile.
 USER 10001:10001
 # `wayline` reads ./wayline.toml when it exists, so mount a folder holding it here.
