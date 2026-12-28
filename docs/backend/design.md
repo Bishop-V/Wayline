@@ -88,6 +88,7 @@ server/
     wayline-server/       the binary: loads config, builds enabled modules, serves
     wayline-build/        the data build: stages, releases and `data sync`
     wayline-ffi/          UniFFI and WebAssembly bindings for wayline-core
+    wayline-streets-wasm/ wayline-streets for the web app, as WebAssembly
   fixtures/               shared test data (planned; each crate keeps its own in tests/fixtures/)
   xtask/                  cargo xtask: check, boundaries, spec, new-module, new-endpoint, release, release-notes
 clients/
@@ -113,7 +114,7 @@ Status says whether the crate or module exists in the repository; it does not me
 | 0. Types | `wayline-model` | nothing in the workspace | API request and response types, IDs, the error catalogue, OpenAPI schema derives | Present |
 | 1. Shared | `wayline-core`, `wayline-kit`, `wayline-basemap` | layer 0 | `core`: pure logic with no I/O, no async, no server code, so it builds for WebAssembly and phones. `kit`: config loading, the shared HTTP client, caches, rate limiting, telemetry, the `Module` trait, privacy wrapper types. `basemap`: reads named places out of the map archive. | `wayline-core`: planned; `wayline-kit`: present |
 | 2. Modules | `wayline-search`, `wayline-places`, `wayline-routing`, `wayline-transit`, `wayline-live`, `wayline-packs`, `wayline-accounts`, `wayline-context`, `wayline-streets` | layers 0 and 1 | One feature area each: routes, handlers, services, storage access, engine adapters. `streets` is no module: it works out the map's street tiles from the basemap, for the server's map files | Search, places, routing, transit, live, accounts, context and packs: present |
-| 3. Builders and bindings | `wayline-build`, `wayline-ffi` | any lower layer | `build`: the data build's stages, the release folder and `data sync`, and the `wayline-build` program. `ffi`: bindings for the apps | Build: present; FFI: planned |
+| 3. Builders and bindings | `wayline-build`, `wayline-ffi`, `wayline-streets-wasm` | any lower layer | `build`: the data build's stages, the release folder and `data sync`, and the `wayline-build` program. `ffi`: bindings for the apps. `streets-wasm`: the street shapes for a browser that can't get the server's | Build and streets-wasm: present; FFI: planned |
 | 4. The program | `wayline-server` | any lower layer | The `wayline` command: `serve`, `data sync`, `init`, `check`, `doctor`. Wiring only. No feature logic | Present |
 
 Rules that keep this extendable:
@@ -121,7 +122,7 @@ Rules that keep this extendable:
 - **Modules never depend on each other.** When one module needs another's data (places needs reverse lookup from search, for example), the need is a trait in `wayline-kit`, and `wayline-server` passes the implementation in when it builds the modules. This keeps every module testable on its own and splittable into its own process.
 - **`wayline-core` has no I/O.** It takes bytes or a reader and returns values. Anything that touches the network, the file system or a clock goes in a module and is passed in.
 - **One owner per table and file.** Each SQLite table and each data release file belongs to exactly one module. Others ask through a trait.
-- **No `unsafe`** outside `wayline-ffi`. The workspace sets `unsafe_code = "forbid"`.
+- **No `unsafe`** outside `wayline-ffi`. The workspace sets `unsafe_code = "forbid"`. `wayline-streets-wasm` only marks the names JavaScript calls, which count as unsafe.
 
 ## Modules
 

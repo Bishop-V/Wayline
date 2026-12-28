@@ -387,6 +387,27 @@ fn a_sidewalk_keeps_its_surface_round_a_corner_and_none_is_drawn_twice() {
 }
 
 #[test]
+fn a_sidewalk_behind_a_lawn_has_slabs_and_a_surface_too() {
+    // Mapped twice, half a metre apart, as the basemap and the street markings do.
+    let mut ways = Ways {
+        streets: vec![street(&[[-60.0, 0.0], [60.0, 0.0]])],
+        sidewalks: vec![
+            walk(&[[-60.0, 24.0], [60.0, 24.0]]),
+            walk(&[[-50.0, 24.5], [50.0, 24.5]]),
+        ],
+        ..Ways::default()
+    };
+    let drawn = shapes(&ways);
+    let mut at: Vec<f64> = drawn.joint.iter().map(|joint| joint.of[0][0]).collect();
+    at.sort_by(f64::total_cmp);
+    assert!(at.len() > 35 && at.windows(2).all(|pair| pair[1] - pair[0] > 2.5));
+    ways.sidewalks[0].surface = Some("brick".into());
+    let drawn = shapes(&ways);
+    let brick = drawn.sidewalk.iter().find(|s| s.style.is_some());
+    assert!(Cutter::new(&brick.expect("brick is laid").of).holds([10.0, 24.0]));
+}
+
+#[test]
 fn a_kerb_is_lowered_for_people_only_where_it_is_mapped() {
     let mut ways = crossroads(2.0);
     assert!(shapes(&ways).kerb.is_empty());

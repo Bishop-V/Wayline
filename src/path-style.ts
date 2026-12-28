@@ -91,77 +91,8 @@ export function sidewalkLayers(
   return options.omitJoints ? bands : [...bands, jointsAcross(line, name + '_joints', palette.sidewalkJoint, 1.15)];
 }
 
-/** Crisp explicit 2-point perpendicular concrete slab joints for web curb sidewalks (zero WebGL dash artifacts). */
-export function curbSlabJointsLayer(source: string, palette: Palette, minzoom: number): LineLayerSpecification {
-  return {
-    id: 'curb_sidewalks_joints',
-    type: 'line',
-    source,
-    minzoom: Math.max(minzoom, textureZoom),
-    filter: ['==', ['get', 'path'], 'sidewalk-joint'],
-    layout: { 'line-cap': 'butt' },
-    paint: {
-      'line-color': palette.sidewalkJoint,
-      'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], textureZoom, 0.75, 18.5, 1.0, 20, 1.8],
-      'line-opacity': 1,
-    },
-  };
-}
-
-/** Sunken concrete lowered kerbs (dropped-curb driveway crossings and explicit pedestrian curb ramps). */
-export function loweredKerbBaseLayers(source: string, palette: Palette, minzoom: number): LayerSpecification[] {
-  return [
-    {
-      id: 'curb_kerb_aprons',
-      type: 'fill',
-      source,
-      minzoom,
-      filter: ['==', ['get', 'path'], 'kerb-apron'],
-      paint: { 'fill-color': palette.kerbApron, 'fill-opacity': 1 },
-    },
-    {
-      id: 'curb_kerb_slopes',
-      type: 'fill',
-      source,
-      minzoom,
-      filter: ['==', ['get', 'path'], 'kerb-slope'],
-      paint: { 'fill-color': palette.kerbSlope, 'fill-opacity': 1 },
-    },
-    {
-      id: 'curb_kerb_tactile',
-      type: 'fill',
-      source,
-      minzoom,
-      filter: ['==', ['get', 'path'], 'kerb-tactile'],
-      paint: { 'fill-color': palette.kerbTactile, 'fill-opacity': 1 },
-    },
-  ];
-}
-
-/** Hairline score lines marking the sloped transition wings of lowered kerbs. */
-export function loweredKerbWingsLayer(source: string, palette: Palette, minzoom: number): LineLayerSpecification {
-  return {
-    id: 'curb_kerb_wings',
-    type: 'line',
-    source,
-    minzoom,
-    filter: ['==', ['get', 'path'], 'kerb-wing'],
-    layout: { 'line-cap': 'butt' },
-    paint: {
-      'line-color': palette.kerbWing,
-      'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], minzoom, 0.7, 18.5, 0.9, 20, 1.5],
-      'line-opacity': 1,
-    },
-  };
-}
-
-/** Convenience helper returning all lowered kerb layers in draw order. */
-export function loweredKerbLayers(source: string, palette: Palette, minzoom: number): LayerSpecification[] {
-  return [...loweredKerbBaseLayers(source, palette, minzoom), loweredKerbWingsLayer(source, palette, minzoom)];
-}
-
 /** Transverse stair treads for `steps` ways, rendered cleanly inside the footpath band. */
-export function stepTreadsLayer(line: LineLayerSpecification, palette: Palette, name: string): LineLayerSpecification {
+function stepTreadsLayer(line: LineLayerSpecification, palette: Palette, name: string): LineLayerSpecification {
   return {
     ...texture(line, `${name}_treads`),
     layout: { 'line-join': 'round', 'line-cap': 'butt' },
@@ -216,10 +147,8 @@ export function surfaceLayers(
   line: LineLayerSpecification,
   palette: Palette,
   scaleKind: 'sidewalk' | 'footpath' = 'sidewalk',
-  options: { omitConcreteJoints?: boolean; cap?: 'round' | 'butt' } = {},
 ): LayerSpecification[] {
   const scale = scaleKind === 'footpath' ? scaledFootpath : scaled;
-  const cap = options.cap ?? 'round';
   const name = line.id;
   const surfaces = Object.keys(palette.surfaces) as Surface[];
   const color = (shade: 0 | 1) => ['match', ['get', 'surface'],
@@ -228,12 +157,12 @@ export function surfaceLayers(
     ({ ...line, filter: ['all', line.filter as ExpressionSpecification, ['in', ['get', 'surface'], ['literal', of]]] });
   const pavers = made('stone', 'brick');
   return [
-    { ...capped(made(...surfaces), cap), paint: { 'line-color': color(0), 'line-width': scale((width) => width) } },
-    ...(options.omitConcreteJoints ? [] : [jointsAcross(made('concrete'), name + '_slabs', color(1), 1.15, scale)]),
+    { ...round(made(...surfaces)), paint: { 'line-color': color(0), 'line-width': scale((width) => width) } },
+    jointsAcross(made('concrete'), name + '_slabs', color(1), 1.15, scale),
     jointsAcross(made('wood'), name + '_planks', color(1), 0.25, scale),
     jointsAcross(pavers, name + '_pavers', color(1), 0.5, scale),
     {
-      ...texture(capped(pavers, cap), `${name}_pavers_1`),
+      ...texture(round(pavers), `${name}_pavers_1`),
       paint: {
         'line-color': color(1),
         'line-width': scale((width) => width * joint),

@@ -5,8 +5,8 @@ import type { mapPalette } from './map-palette';
 import { asset, serverData } from './region';
 
 /**
- * Streets, sidewalks, lowered kerbs and crosswalks as finished shapes, worked out by the server from whole streets
- * (server/crates/wayline-streets). The map only gives them colours: it moves, cuts and joins nothing. No two of the
+ * Streets, sidewalks, lowered kerbs and crosswalks as finished shapes, worked out from whole streets by the server
+ * (server/crates/wayline-streets), or by this device when it can't be reached. The map only gives them colours: it moves, cuts and joins nothing. No two of the
  * areas overlap, so their order can't change how a street looks.
  */
 export const streetTilesSource = 'streets';
@@ -16,30 +16,41 @@ export const streetTilesZoom = 17;
 const aheadZoom = 16.4;
 
 let version: Promise<string> | undefined;
-let missing = !serverData;
 
-/** Whether the server works out the streets, as far as is known: it does until it turns out not to. */
-export const hasStreetTiles = () => !missing;
+/** What the server calls its street tiles just now. Fails when it has none, or can't be reached. */
+async function serverVersion(): Promise<string> {
+  const response = await fetch(asset('streets/tiles.json'));
+  if (!response.ok) throw new Error('This server has no street tiles.');
+  return (await response.json() as { version: string }).version;
+}
 
-/** Starts asking the server for its street tiles, and calls `without` if it has none, or none can be reached. */
-export function followStreetTiles(without: () => void): void {
-  if (missing) { without(); return; }
-  version ??= fetch(asset('streets/tiles.json')).then(async (response) => {
-    if (!response.ok) throw new Error('This server has no street tiles.');
-    return (await response.json() as { version: string }).version;
-  });
+/** A tile from the server. */
+async function serverStreets(x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer> {
   // The version in a tile's address lets browsers keep it until the server would draw it otherwise.
+  const response = await fetch(asset(`streets/16/${x}/${y}.pbf`) + '?v=' + await version, { signal });
+  if (!response.ok) throw new Error('Could not load a street tile (' + response.status + ').');
+  return response.arrayBuffer();
+}
+
+/** Answers the map's asks for street tiles: with the server's, or else with the same shapes worked out on this device. */
+export function serveStreetTiles(): void {
+  if (version) return;
+  version = serverData ? serverVersion() : Promise.reject(new Error('This site has no street tiles.'));
+  version.catch(() => {});
   addProtocol('streets', async ({ url }, { signal }) => {
-    const tile = asset(url.replace('streets://', 'streets/')) + '?v=' + await version;
-    const response = await fetch(tile, { signal });
-    if (!response.ok) throw new Error('Could not load a street tile (' + response.status + ').');
-    return { data: await response.arrayBuffer() };
+    const [x, y] = url.replace('streets://', '').split('/').map(Number);
+    try {
+      return { data: await serverStreets(x, y, signal) };
+    } catch {
+      signal.throwIfAborted();
+      const { deviceStreets } = await import('./device-streets');
+      return { data: await deviceStreets(x, y, signal) };
+    }
   });
-  version.catch(() => { missing = true; without(); });
 }
 
 export function streetTilesSpec(): VectorSourceSpecification {
-  return { type: 'vector', tiles: ['streets://{z}/{x}/{y}.pbf'], minzoom: 16, maxzoom: 16 };
+  return { type: 'vector', tiles: ['streets://{x}/{y}'], minzoom: 16, maxzoom: 16 };
 }
 
 const grow = (size: number): ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'], 17, size / 2, 20, size * 4];

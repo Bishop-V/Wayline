@@ -170,6 +170,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Install the pinned Rust toolchain
+        working-directory: server
+        run: rustup toolchain install
       - run: npm ci
       - name: Build it once for each basemap
         # WAYLINE_DATA=server builds the app without map files: `wayline data sync` makes them on

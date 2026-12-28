@@ -13,6 +13,7 @@
     "tools:install": "node scripts/install-tools.mjs",
     "data:prepare": "node scripts/prepare-data.mjs",
     "routing": "node scripts/serve-routing.mjs",
+    "streets": "node scripts/streets-wasm.mjs",
     "check": "tsc --noEmit",
     "test": "node --test --test-reporter=./scripts/short-test-report.mjs tests/*.test.ts scripts/*.test.mjs",
     "test:all-names": "node --test --test-reporter=spec tests/*.test.ts scripts/*.test.mjs",

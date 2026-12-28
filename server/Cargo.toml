@@ -105,6 +105,13 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
+# What browsers download (`crates/wayline-streets-wasm`): small before fast.
+[profile.browser]
+inherits = "release"
+opt-level = "s"
+lto = true
+panic = "abort"
+
 # Password hashing is slow on purpose; unoptimised, the tests that hash would take minutes.
 [profile.dev.package.scrypt]
 opt-level = 3

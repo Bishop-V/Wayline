@@ -1,0 +1,25 @@
+[package]
+name = "wayline-streets-wasm"
+description = "The street shapes, worked out in a browser."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wayline-streets.workspace = true
+
+# As the workspace's, but for `unsafe_code`: giving a function the name JavaScript calls it by
+# counts as unsafe. There is no unsafe block here.
+[lints.rust]
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"

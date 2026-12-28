@@ -40,8 +40,7 @@ import { tilePoiImages } from './poi-symbols';
 import { locationZoom, tooFarToAnimate } from './start-view';
 import type { StartView } from './start-view';
 import { createMapOverlays } from './map-overlays';
-import { followStreetShapes } from './street-shapes';
-import { followStreetTiles, hasStreetTiles, streetTilesSource } from './street-tiles';
+import { serveStreetTiles, streetTilesSource } from './street-tiles';
 import { serverPlacesArea } from './server-area';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
@@ -74,6 +73,7 @@ const catalogArea: Polygon = {
 export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, startView?: StartView): MapView {
   let navigationMarker: Marker | undefined;
   ensurePmtilesProtocol();
+  serveStreetTiles();
   const map = new Map({
     container: 'map',
     style: mapStyle(theme),
@@ -94,18 +94,6 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     validateStyle: false,
     // Local PMTiles archives never expire; don't re-request tiles that are already cached.
     refreshExpiredTiles: false,
-  });
-  const restyle = () => {
-    map.getCanvas().classList.remove('neighbourhood-hover');
-    basemapLabels.clear();
-    poi.hoverAt();
-    map.setStyle(mapStyle(theme), { diff: false });
-  };
-  // Where the server doesn't work the streets out, the browser does.
-  const styledWithTiles = hasStreetTiles();
-  followStreetTiles(() => {
-    if (styledWithTiles) restyle();
-    followStreetShapes(map);
   });
   const canvas = map.getCanvas();
   let keyboardPanning = false;
@@ -955,7 +943,10 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     setTheme(value: Theme) {
       theme = value;
       highlightAreaLabel();
-      restyle();
+      map.getCanvas().classList.remove('neighbourhood-hover');
+      basemapLabels.clear();
+      poi.hoverAt();
+      map.setStyle(mapStyle(theme), { diff: false });
     },
     setResultPins: poi.setResults,
     setSavedPins: poi.setSaved,

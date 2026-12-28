@@ -26,6 +26,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("wayline-build", 3),
     ("wayline-server", 4),
     ("wayline-ffi", 3),
+    ("wayline-streets-wasm", 3),
 ];
 
 /// Crates outside the layers: tools that never ship in the server.
