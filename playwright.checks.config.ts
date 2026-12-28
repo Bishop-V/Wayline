@@ -6,7 +6,7 @@ const port = process.env.WAYLINE_DEMO_PORT ?? '8199';
 
 export default defineConfig({
   testDir: './tests/visual',
-  testMatch: ['checks.spec.ts', 'directions.spec.ts', 'accessibility.spec.ts'],
+  testMatch: ['checks.spec.ts', 'directions.spec.ts', 'accessibility.spec.ts', 'place-sheet.spec.ts'],
   timeout: 30_000,
   expect: { timeout: 10_000 },
   workers: 2,
