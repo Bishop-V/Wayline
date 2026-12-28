@@ -115,6 +115,20 @@ impl Frame {
 pub fn read(ways: &mut Ways, frame: Frame, tile: &[u8], x: u32, y: u32) -> anyhow::Result<()> {
     let across = f64::from(1_u32 << BASEMAP_ZOOM);
     for layer in layers(tile)? {
+        if layer.name == b"landuse" {
+            for feature in layer.features() {
+                let feature = feature?;
+                if feature.text("kind") == "pedestrian" {
+                    let rings = layer.lines(feature.geometry, x, y, across)?.into_iter();
+                    let metres = |ring: Line| ring.into_iter().map(|p| frame.metres(p)).collect();
+                    let rings: Shape = rings.map(metres).collect();
+                    if rings.iter().any(|ring| frame.reaches(ring)) {
+                        ways.areas.push(rings);
+                    }
+                }
+            }
+            continue;
+        }
         let of: fn(&mut Ways, Frame, &FeatureIn<'_>, Line) = match layer.name {
             b"roads" => file,
             b"buildings" => building,
@@ -174,7 +188,11 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
         }
         return;
     }
-    if bridge || tunnel || feature.text("kind") != "path" {
+    if tunnel || feature.text("kind") != "path" {
+        return;
+    }
+    if bridge {
+        ways.walkways.push(line);
         return;
     }
     let surface = None;
@@ -312,19 +330,25 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
         }
     });
+    tile.layer("span", |tile, layer| {
+        for span in &shapes.span {
+            tile.areas(layer, &span.shape, &[]);
+        }
+    });
     tile.layer("deck", |tile, layer| {
         for bridge in &shapes.bridge {
             tile.areas(layer, &bridge.shape, &[("level", numeral(bridge.level))]);
         }
     });
     tile.layer("deck_edge", |tile, layer| {
-        for bridge in &shapes.bridge {
-            let pieces = bridge
-                .edge
+        let spans = shapes.span.iter().map(|span| (0, &span.edge));
+        let decks = shapes.bridge.iter().map(|deck| (deck.level, &deck.edge));
+        for (level, edges) in spans.chain(decks) {
+            let pieces = edges
                 .iter()
                 .flat_map(|edge| edge.pieces(tile.frame.size / EXTENT));
             for (line, faded) in pieces {
-                let said = [("level", numeral(bridge.level)), ("faded", numeral(faded))];
+                let said = [("level", numeral(level)), ("faded", numeral(faded))];
                 tile.line(layer, &line, &said);
             }
         }

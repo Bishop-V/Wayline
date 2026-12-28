@@ -392,6 +392,48 @@ fn the_pieces_of_a_fading_edge_seldom_turn() {
     assert!(turns < 45, "{turns}");
 }
 
+/// A bridge over a street, with a footpath along it.
+fn bridge_with_a_footpath(area: [Point; 4]) -> Ways {
+    Ways {
+        streets: vec![
+            street(&[[-120.0, 0.0], [-60.0, 0.0]]),
+            street(&[[60.0, 0.0], [120.0, 0.0]]),
+            street(&[[0.0, -50.0], [0.0, 50.0]]),
+        ],
+        decks: vec![bridge(&[[-60.0, 0.0], [60.0, 0.0]], 1)],
+        walkways: vec![vec![[-60.0, 7.0], [60.0, 7.0]]],
+        areas: vec![vec![area.to_vec()]],
+        ..Ways::default()
+    }
+}
+
+#[test]
+fn a_whole_bridge_has_the_edges_and_not_the_street_on_it() {
+    let outline = [[-60.0, -5.0], [60.0, -5.0], [60.0, 9.0], [-60.0, 9.0]];
+    let drawn = shapes(&bridge_with_a_footpath(outline));
+    assert!(drawn.bridge.len() == 1 && drawn.bridge[0].edge.is_empty());
+    let [span] = &drawn.span[..] else {
+        panic!("one whole bridge");
+    };
+    assert!((total(&span.shape) - 120.0 * 14.0).abs() < 5.0);
+    // One edge down each side, beyond the footpath, that fades out where the bridge comes down.
+    assert_eq!(span.edge.len(), 2);
+    for Edge { line, fades } in &span.edge {
+        assert!(
+            line.iter()
+                .all(|p| (p[1] + 5.0).abs() < 0.2 || (p[1] - 9.0).abs() < 0.2)
+        );
+        assert!(line.iter().all(|p| p[0].abs() < 58.0) && fades.iter().all(|fade| *fade > 10.0));
+    }
+}
+
+#[test]
+fn a_square_under_a_bridge_is_no_bridge() {
+    let square = [[-20.0, -30.0], [20.0, -30.0], [20.0, 30.0], [-20.0, 30.0]];
+    let drawn = shapes(&bridge_with_a_footpath(square));
+    assert!(drawn.span.is_empty() && !drawn.bridge[0].edge.is_empty());
+}
+
 #[test]
 fn bridges_that_share_a_point_are_one() {
     let ways = Ways {

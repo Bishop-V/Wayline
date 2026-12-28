@@ -120,6 +120,8 @@ export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecificat
     const only = { filter: ['==', ['get', 'level'], level], layout: { 'line-join': 'round', 'line-cap': 'butt' } };
     return [
       line(`street_bridge_shadow_${level}`, 'deck_edge', { ...shadow, 'line-width': wide, 'line-opacity': faded }, only),
+      // A whole bridge, where its outline is mapped, lies under all the streets on it.
+      ...(level === '0' ? [area('street_span', 'span', palette.pedestrian)] : []),
       { ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification,
       line(`street_bridge_edge_${level}`, 'deck_edge', {
         'line-color': palette.streetCloseBridgeCasing, 'line-width': bridgeEdgeWidth, 'line-opacity': faded,

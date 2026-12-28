@@ -31,7 +31,7 @@ mod source_tests;
 mod tests;
 pub mod tile;
 
-pub use deck::{Bridge, Edge};
+pub use deck::{Bridge, Edge, Span};
 pub use plane::{Line, Point, Shape};
 pub use source::StreetTiles;
 
@@ -100,6 +100,10 @@ pub struct Ways {
     pub lanes: Vec<Street>,
     /// Streets and lanes on bridges.
     pub decks: Vec<Deck>,
+    /// Footpaths and bike paths on bridges.
+    pub walkways: Vec<Line>,
+    /// Paved areas, each with its holes. The map doesn't tell a bridge's outline from a square.
+    pub areas: Vec<Shape>,
     /// Streets in tunnels.
     pub tunnels: Vec<Street>,
     /// Sidewalks.
@@ -144,7 +148,9 @@ pub struct Shapes {
     pub path: Vec<Path>,
     /// Crosswalks, from curb to curb.
     pub crossing: Vec<Crossing>,
-    /// Bridges, the lowest first.
+    /// Whole bridges, where the map has their outlines.
+    pub span: Vec<Span>,
+    /// The streets on bridges, the lowest first.
     pub bridge: Vec<Bridge>,
 }
 
@@ -236,11 +242,13 @@ pub fn shapes(ways: &Ways) -> Shapes {
         of,
         style: Some("wing".to_owned()),
     }));
+    let (span, bridge) = deck::bridges(ways, &road);
     Shapes {
+        span,
+        bridge,
         edge: edges(&paved, &solid),
         path: footpaths(ways, &curbs, &walks, &bed),
         crossing: crossing::crossings(ways, &Cutter::new(&road)),
-        bridge: deck::bridges(ways, &road),
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,
