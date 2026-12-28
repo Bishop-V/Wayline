@@ -10,7 +10,8 @@ import {
   routeCorridorBounds, routeOffsets, routeSearchChips, routeSearchChipsForMode, sliceRouteFrom,
 } from './route-search-core';
 import type { RoutePlaceMatch, RoutePoint } from './route-search-core';
-import { element, icon, iconAction } from './ui';
+import { withScrollArrows } from './scroll-arrows';
+import { action, element, icon, iconAction } from './ui';
 import { valhallaRoutes, valhallaServes } from './valhalla';
 import type { StreetMode } from './valhalla';
 
@@ -188,26 +189,25 @@ export function createRouteSearchPanel(container: HTMLElement, options: RouteSea
 
   const header = element('div', 'route-along-header');
   header.append(element('h2', '', options.title ?? 'Search along route'));
-  const clearButton = element('button', 'text-button route-along-clear', 'Clear');
-  clearButton.type = 'button';
-  clearButton.hidden = true;
-  header.append(clearButton);
   if (options.onClose) {
     header.append(iconAction('x', 'Close search along route', options.onClose, 'icon-button route-along-close'));
   }
 
   const form = element('form', 'route-along-form');
   form.setAttribute('role', 'search');
+  form.setAttribute('aria-label', 'Along route');
   const input = element('input', 'route-along-input');
   input.type = 'search';
   input.placeholder = 'Search along route';
   input.setAttribute('aria-label', 'Search places along route');
   input.autocomplete = 'off';
+  const clearButton = iconAction('x', 'Clear search along route', () => { clear(); focusInput(); }, 'icon-button route-along-clear');
+  clearButton.hidden = true;
   const submit = element('button', 'icon-button route-along-submit');
   submit.type = 'submit';
   submit.setAttribute('aria-label', 'Search along route');
   submit.append(icon('search'));
-  form.append(input, submit);
+  form.append(input, clearButton, submit);
 
   const chips = element('div', 'route-along-chips chip-list');
   chips.setAttribute('role', 'group');
@@ -239,7 +239,11 @@ export function createRouteSearchPanel(container: HTMLElement, options: RouteSea
   list.setAttribute('aria-label', 'Places along route');
   list.hidden = true;
 
-  container.replaceChildren(header, form, chips, status, list);
+  const bar = element('div', 'route-along-bar');
+  bar.append(form, withScrollArrows(chips, 'quick stops'));
+  // Only shown when the results stand in for the route choices.
+  const back = action('Back to routes', 'arrow-left', () => { clear(); focusInput(); }, 'text-button route-along-back');
+  container.replaceChildren(header, bar, back, status, list);
 
   function syncChips() {
     const activeMode = options.mode?.() ?? options.route()?.detourContext?.mode;
@@ -248,7 +252,7 @@ export function createRouteSearchPanel(container: HTMLElement, options: RouteSea
       button.hidden = !allowed.has(id);
       button.setAttribute('aria-pressed', String(id === activeChipId));
     }
-    clearButton.hidden = !activeQuery && !currentMatches.length && !status.textContent;
+    clearButton.hidden = !activeQuery && !input.value;
   }
   syncChips();
 
@@ -340,7 +344,6 @@ export function createRouteSearchPanel(container: HTMLElement, options: RouteSea
     syncChips();
   }
 
-  clearButton.addEventListener('click', () => clear());
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const query = input.value.trim();
@@ -351,7 +354,12 @@ export function createRouteSearchPanel(container: HTMLElement, options: RouteSea
   });
   input.addEventListener('input', () => {
     if (!input.value.trim() && activeQuery) clear();
+    else clearButton.hidden = !input.value;
   });
+
+  function focusInput() {
+    input.focus({ preventScroll: true });
+  }
 
   return {
     clear,
@@ -359,8 +367,11 @@ export function createRouteSearchPanel(container: HTMLElement, options: RouteSea
       syncChips();
       if (activeQuery) void run(activeQuery);
     },
-    focusInput() {
-      input.focus({ preventScroll: true });
+    focusInput,
+    /** Puts the search field and its chips after another element, such as over the map, or back above the results. */
+    moveBar(after?: Element) {
+      (after ?? header).after(bar);
+      container.toggleAttribute('data-bar-apart', Boolean(after));
     },
     hasResults: () => currentMatches.length > 0,
   };

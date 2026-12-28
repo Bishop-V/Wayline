@@ -543,8 +543,8 @@
   font-weight: 650;
   color: var(--ink);
 }
-.route-along-clear { margin-inline-start: auto; font-size: 0.8125rem; }
 .route-along-close {
+  margin-inline-start: auto;
   min-width: 30px;
   min-height: 30px;
   background: transparent;
@@ -569,7 +569,8 @@
   font-size: 0.875rem;
 }
 .route-along-input:focus { outline: none; }
-.route-along-submit {
+.route-along-input::-webkit-search-cancel-button { display: none; }
+:is(.route-along-clear, .route-along-submit) {
   flex: none;
   min-width: 30px;
   min-height: 30px;
@@ -619,6 +620,7 @@
 }
 .route-along-add {
   flex: none;
+  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
@@ -636,4 +638,38 @@
   border-color: var(--detail-icon);
   color: var(--detail-icon);
 }
+/* With room beside the panel, the search is a bar over the map, where the search bar's categories would be, and what it
+   finds takes the place of the route choices. */
+.route-along-back { display: none; }
+#route-along[data-bar-apart] {
+  padding: 0;
+  border: 0;
+
+  & .route-along-header { display: none; }
+  & .route-along-status { margin: 0; padding: 0.7rem 1rem; }
+  & .route-along-status:empty { display: none; }
+  & .route-along-results { max-height: none; margin: 0; padding-inline: 0.5rem; }
+  &:has(.route-along-status:not(:empty), .route-along-results:not([hidden])) {
+    border-top: 1px solid var(--border);
+    & .route-along-back { display: inline-flex; margin: 0.5rem 0.6rem; }
+  }
+}
+#view-route:has(#route-along[data-bar-apart]:not([hidden]) :is(.route-along-status:not(:empty), .route-along-results:not([hidden]))) #route-results { display: none; }
+#app > .route-along-bar {
+  position: absolute;
+  z-index: 2;
+  top: var(--edge);
+  left: calc(var(--map-content-left) + var(--edge));
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: calc(100% - var(--map-content-left) - 2 * var(--edge));
+
+  & .route-along-form { flex: none; width: clamp(13rem, 22vw, 18rem); min-height: var(--search-height); border-color: transparent; background: var(--panel); box-shadow: var(--shadow); }
+  & .route-along-form:focus-within { border-color: var(--focus); }
+  & .scroll-row { display: flex; align-items: center; min-width: 0; }
+  & .route-along-chips { flex-wrap: nowrap; margin: 0; }
+  & .route-along-chip { flex: none; min-height: var(--chip-height); box-shadow: 0 2px 6px #0002; font-weight: 600; }
+}
+#app:not([data-directions-open]:has(#route-along:not([hidden]))) > .route-along-bar { display: none; }
 

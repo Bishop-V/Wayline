@@ -1640,6 +1640,11 @@ const directions = createDirectionsPanel(byId('view-route'), {
   share: (button) => void shareDirections(button),
 });
 
+/** With room beside the panel, the search along the route is a bar over the map. */
+const placeRouteAlongBar = () => routeAlongPanel.moveBar(sidebarFits.matches ? resultsPanel : undefined);
+placeRouteAlongBar();
+sidebarFits.addEventListener('change', placeRouteAlongBar);
+
 const { close: closeMapMenu, show: showMapMenu } = setupMapMenu(mapMenu, {
   opening: (button) => {
     if (photoViewer.contains(button)) photoViewer.close();

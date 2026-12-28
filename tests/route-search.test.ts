@@ -89,9 +89,9 @@ test('multi-leg routes report the leg index for inserting stops in order', () =>
 });
 
 test('route search chips use Wayline words and Lucide icon names', () => {
-  assert.deepEqual(routeSearchChips.map((chip) => chip.label), ['Fuel', 'EV charging', 'Food', 'Coffee', 'Toilets']);
-  assert.deepEqual(routeSearchChips.map((chip) => chip.icon), ['fuel', 'plug-zap', 'utensils', 'coffee', 'toilet']);
-  assert.deepEqual(routeSearchChipsForMode('CAR').map((chip) => chip.label), ['Fuel', 'EV charging', 'Food', 'Coffee', 'Toilets']);
+  assert.deepEqual(routeSearchChips.map((chip) => chip.label), ['Fuel', 'EV charging', 'Hotels', 'Food', 'Coffee', 'Toilets']);
+  assert.deepEqual(routeSearchChips.map((chip) => chip.icon), ['fuel', 'plug-zap', 'bed-double', 'utensils', 'coffee', 'toilet']);
+  assert.deepEqual(routeSearchChipsForMode('CAR').map((chip) => chip.label), ['Fuel', 'EV charging', 'Hotels', 'Food', 'Coffee', 'Toilets']);
   assert.deepEqual(routeSearchChipsForMode('WALK').map((chip) => chip.label), ['Food', 'Coffee', 'Toilets']);
   assert.deepEqual(routeSearchChipsForMode('BIKE').map((chip) => chip.label), ['Food', 'Coffee', 'Toilets']);
 });

@@ -21,7 +21,7 @@ function offsetPoint([lon, lat]: Point, eastMetres: number, northMetres: number)
 before(async () => {
   win = new Window({ url: 'http://127.0.0.1:5173/' });
   const globals = globalThis as Record<string, unknown>;
-  for (const key of ['window', 'document', 'location', 'localStorage', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'Element', 'Node', 'Event']) {
+  for (const key of ['window', 'document', 'location', 'localStorage', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'Element', 'Node', 'Event', 'MutationObserver', 'ResizeObserver']) {
     if ((win as unknown as Record<string, unknown>)[key] !== undefined) {
       Object.defineProperty(globals, key, { value: (win as unknown as Record<string, unknown>)[key], configurable: true, writable: true });
     }
@@ -129,7 +129,7 @@ test('createRouteSearchPanel renders chips, searches along route, and adds a pic
   });
 
   const chips = [...host.querySelectorAll<HTMLButtonElement>('.route-along-chip')];
-  assert.deepEqual(chips.map((button) => button.textContent), ['Fuel', 'EV charging', 'Food', 'Coffee', 'Toilets']);
+  assert.deepEqual(chips.map((button) => button.textContent), ['Fuel', 'EV charging', 'Hotels', 'Food', 'Coffee', 'Toilets']);
 
   chips[0].click();
   let rows: HTMLButtonElement[] = [];
