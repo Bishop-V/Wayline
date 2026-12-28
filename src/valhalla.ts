@@ -9,6 +9,7 @@ import type { Place, Point } from './places';
 import { ServerProblem, ServerUnreachable, serverMeta, serverNavigationRoutes, thisSite } from './server-api';
 import type { RouteRequestBody } from './server-api';
 import { lookupTimeLimit, routeTimeLimit, timeLimit } from './time-limit';
+import { turnPoint } from './turn-reports';
 
 // Street routes come from this site's Wayline server (/api/wayline/v1/routes/navigation) when its
 // routing module is on, with a fallback to the older api/valhalla/ proxy (see config/Caddyfile
@@ -167,6 +168,7 @@ function toStep(step: OsrmStep): Step {
     streetName: step.name || step.ref || undefined,
     distance: step.distance,
     instruction: step.maneuver.instruction?.replace(/\.$/, ''),
+    turnAt: turnPoint(step),
   };
 }
 

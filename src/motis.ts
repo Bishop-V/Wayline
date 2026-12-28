@@ -22,6 +22,8 @@ export type Step = {
   relativeDirection: string; streetName?: string; distance: number; elevationUp?: number; elevationDown?: number;
   /** Written instruction from the street router, when it provides one. */
   instruction?: string;
+  /** Where the turn is, for steps from the street router whose directions can be reported. */
+  turnAt?: Point;
 };
 export type Stop = {
   name: string; lat: number; lon: number; stopCode?: string; arrival?: string; departure?: string;

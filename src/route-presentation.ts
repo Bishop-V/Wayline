@@ -2,6 +2,7 @@ import { formatDistanceValue } from './distance-units';
 import { decodePolyline } from './navigation-core';
 import { hasRouteElevation, routeDistance, walkingDuration } from './motis';
 import type { Journey, Mode, Step } from './motis';
+import { notesEnabled } from './osm-api';
 import type { RenderTime, TimeZones } from './trip-clock';
 import { action, element, externalLink, icon, iconAction, websiteUrl } from './ui';
 
@@ -105,6 +106,13 @@ function mergeRouteSteps(steps: Step[]) {
   return merged;
 }
 
+/** The flag beside a step whose directions can be reported as wrong. */
+function reportButton(point: [number, number], instruction: string, mode: Mode) {
+  return iconAction('flag', 'Report this turn: ' + instruction, () => {
+    void import('./report-turn').then(({ reportTurn }) => reportTurn({ point, instruction, mode }));
+  }, 'step-report', 'Report this turn');
+}
+
 /** Says which exit to leave the last station by, once the map details around it have loaded. */
 async function addStationExit(item: HTMLElement, { legs }: Journey) {
   const [{ exitWords, walksFromStation }, { mapDetailsAround }] = await Promise.all([
@@ -184,7 +192,9 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
         for (const step of mergeRouteSteps(leg.steps)) {
           let direction = step.instruction ?? step.relativeDirection.toLowerCase().replaceAll('_', ' ');
           if (step.streetName && !step.instruction) direction += (direction === 'continue' ? ' on ' : ' onto ') + step.streetName;
-          steps.append(element('li', '', direction + (step.distance ? ' · ' + formatDistance(step.distance) : '')));
+          const item = element('li', '', direction + (step.distance ? ' · ' + formatDistance(step.distance) : ''));
+          if (step.turnAt && step.instruction && notesEnabled) item.append(reportButton(step.turnAt, step.instruction, currentMode));
+          steps.append(item);
         }
         details.append(steps);
       }

@@ -709,6 +709,34 @@ test('driving guidance shows the lanes before a turn, the speed limit and your s
   await expect(guidance.getByRole('button', { name: 'Sound: Alerts only' })).toBeVisible();
 });
 
+test('a wrong turn is reported from its step, as a note the person reads first', async ({ page }, testInfo) => {
+  const notes: string[] = [];
+  await openTown(page);
+  // Stands in for OpenStreetMap, so no test note can reach the real one.
+  await page.route('https://*.openstreetmap.org/**', (route) => {
+    if (!route.request().url().endsWith('/api/0.6/notes.json')) return route.abort();
+    notes.push(new URLSearchParams(route.request().postData() ?? '').get('text') ?? '');
+    return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { properties: { id: 77 } } });
+  });
+  const stops = ['0.020000,0.020898||Main Street', '0.014610,0.037966||Harbour Road'];
+  await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'car']]).toString());
+  await page.getByRole('button', { name: 'Details' }).first().click();
+  const flag = page.locator('.step-report').first();
+  await flag.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('turn-flags.png') });
+  await flag.click();
+  const dialog = page.getByRole('dialog', { name: 'Report this turn' });
+  await dialog.getByLabel('What’s wrong with it?').fill('No left turn here.');
+  const send = dialog.getByRole('button', { name: 'Send note' });
+  await onScreen(page, send);
+  await page.screenshot({ path: testInfo.outputPath('report-turn.png') });
+  const shown = await dialog.locator('.note-preview').textContent();
+  expect(notes).toEqual([]);
+  await send.click();
+  await expect(dialog).toContainText('Thanks.');
+  expect(notes).toEqual([shown]);
+});
+
 test('live vehicles show on the map with their agency credited', async ({ page, isMobile }, testInfo) => {
   await openTown(page);
   // A pointer opens the quick row first; a touch opens the whole panel.

@@ -13,6 +13,15 @@ Place pages let people fix what Wayline shows. Every change goes to OpenStreetMa
 
   Dismissing or answering hides questions for that place in that browser for good.
 
+## Reporting a wrong turn
+
+The flag beside a step in a route's details, **Report this turn**, opens a form for when the directions are wrong there, such as a left turn that isn't allowed. The person says what's wrong, sees the exact note under it as they type, and sends it. It becomes a public OpenStreetMap Note at the turn, for mappers to review. Once one of them fixes the map, routes change with the server's next map update.
+
+- **What the note holds:** the place of the turn, the instruction Wayline gave, the travel mode and the person's own words. It never holds the route, its start, its destination or the time of the trip.
+- **What can be reported:** turns of routes from the street router. The first and last steps have no flag, because a note there would give away the start or the destination.
+
+The form is in [report-turn.ts](../src/report-turn.ts) and the note's text in [turn-reports.ts](../src/turn-reports.ts). Without Notes (`notes: false`) there are no flags.
+
 ## Adding a missing place
 
 "Add a missing place" is in the menu and on a dropped pin's card. It is built for people who have never edited OpenStreetMap:
