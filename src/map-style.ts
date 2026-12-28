@@ -845,7 +845,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const isBuilding = ({ id }: LayerSpecification) => id === 'buildings' || id === 'building_parts';
   const buildings = styled.filter(isBuilding);
   const uncovered = styled.filter((layer) => !isBuilding(layer));
-  uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0, ...buildings, ...(lazyDetails ? streetPassageLayers(palette) : []));
+  uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0, ...buildings, ...streetPassageLayers(palette, lazyDetails));
   styled.splice(0, styled.length, ...uncovered);
   styled.push(...arrowClearLayers());
   // Routes run over the water and under every bridge, pier, road and name.

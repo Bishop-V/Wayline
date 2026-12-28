@@ -68,6 +68,38 @@ fn mouths(group: &[&Street], ways: &Ways) -> Vec<(Point, Point)> {
         .collect()
 }
 
+/// Whether no two points of a group are far apart, and most of it is inside a building.
+fn short_and_inside(group: &[&Street], inside: &Cutter) -> bool {
+    let points: Vec<Point> = group.iter().flat_map(|s| s.line.iter().copied()).collect();
+    let long = points
+        .iter()
+        .flat_map(|a| points.iter().map(|b| length(sub(*a, *b))))
+        .fold(0.0, f64::max);
+    let total: f64 = group.iter().map(|s| line_length(&s.line)).sum();
+    let within: f64 = group
+        .iter()
+        .map(|s| share(&s.line, inside) * line_length(&s.line))
+        .sum();
+    long <= LONGEST && within >= total * INSIDE
+}
+
+/// Whether there is a way in at one place and out at another.
+fn through(mouths: &[(Point, Point)]) -> bool {
+    mouths
+        .iter()
+        .any(|(a, _)| mouths.iter().any(|(b, _)| length(sub(*a, *b)) > MOUTHS))
+}
+
+/// What a passage covers of the ground: its lines, and a little on past each mouth.
+fn floor(group: &[&Street], mouths: &[(Point, Point)]) -> Vec<Shape> {
+    let lines = group.iter().flat_map(|s| stroke(&s.line, s.width));
+    let past = mouths.iter().filter_map(|(end, before)| {
+        let way = unit(sub(*end, *before))?;
+        Some(stroke(&vec![*end, along(*end, way, ON)], group[0].width))
+    });
+    lines.chain(past.flatten()).collect()
+}
+
 pub(crate) fn passages(ways: &Ways) -> Passages {
     let tunnels: Vec<&Street> = ways
         .tunnels
@@ -78,43 +110,14 @@ pub(crate) fn passages(ways: &Ways) -> Passages {
     if tunnels.is_empty() || ways.buildings.is_empty() {
         return Passages::default();
     }
-    let walls = union(
-        &ways
-            .buildings
-            .iter()
-            .map(|ring| vec![ring.clone()])
-            .collect(),
-    );
+    let rings = ways.buildings.iter().map(|ring| vec![ring.clone()]);
+    let walls = union(&rings.collect());
     let inside = Cutter::new(&walls);
     let mut drawn = Vec::new();
     for group in joined(tunnels) {
-        let points: Vec<Point> = group.iter().flat_map(|s| s.line.iter().copied()).collect();
-        let long = points
-            .iter()
-            .flat_map(|a| points.iter().map(|b| length(sub(*a, *b))))
-            .fold(0.0, f64::max);
-        let total: f64 = group.iter().map(|s| line_length(&s.line)).sum();
-        let within: f64 = group
-            .iter()
-            .map(|s| share(&s.line, &inside) * line_length(&s.line))
-            .sum();
-        if long > LONGEST || within < total * INSIDE {
-            continue;
-        }
         let mouths = mouths(&group, ways);
-        let apart =
-            |(a, _): &(Point, Point)| mouths.iter().any(|(b, _)| length(sub(*a, *b)) > MOUTHS);
-        if !mouths.iter().any(apart) {
-            continue;
-        }
-        for street in &group {
-            drawn.extend(stroke(&street.line, street.width));
-        }
-        for (end, before) in mouths {
-            if let Some(way) = unit(sub(end, before)) {
-                let width = group[0].width;
-                drawn.extend(stroke(&vec![end, along(end, way, ON)], width));
-            }
+        if short_and_inside(&group, &inside) && through(&mouths) {
+            drawn.extend(floor(&group, &mouths));
         }
     }
     let ground = union(&drawn);

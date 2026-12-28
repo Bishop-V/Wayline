@@ -141,7 +141,8 @@ export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] 
 }
 
 /** A way through a building, faint over it: the ground under it is drawn with the streets. */
-export function streetPassageLayers(palette: Palette): LayerSpecification[] {
+export function streetPassageLayers(palette: Palette, closeTiles: boolean): LayerSpecification[] {
+  if (!closeTiles) return [];
   const through = area('street_passage', 'passage', palette.streetClose);
   return [{ ...through, paint: { 'fill-color': palette.streetClose, 'fill-opacity': 0.45 } } as LayerSpecification];
 }
