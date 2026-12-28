@@ -206,24 +206,26 @@ test('loweredKerbs builds trapezoidal flared driveway aprons, skips building-cov
   // Without explicit kerb nodes, no pedestrian curb ramps are synthesized.
   const autoOnly = sw.loweredKerbs(lines, [], [building]);
   assert.equal(autoOnly.filter((k) => k.pedestrian).length, 0);
-  // Alley at x=0 gets a trapezoidal driveway apron with 1 street-edge curb lip and 2 diagonal flare lines;
+  // Alley at x=0 gets a center sunken apron with 2 shaded flared slope wings and 2 outer flare lines;
   // blocked driveway entering building at x=-20 is skipped.
   const drive = autoOnly.find((k) => Math.abs(k.center[0]) < 1.0);
-  assert.ok(drive && drive.apron.length >= 6 && drive.slopes.length === 1 && drive.wings.length === 2, 'expected flared driveway kerb');
+  assert.ok(drive && drive.apron.length >= 6 && drive.slopes.length === 2 && drive.wings.length === 2, 'expected flared driveway kerb with 2 slope wings');
   assert.ok(!autoOnly.some((k) => Math.abs(k.center[0] + 20) < 2.0), 'expected building-covered driveway to be skipped');
 
   // With an explicit OSM kerb point, a compact curb-edge pedestrian ramp with tactile strip is created.
   const kerbs = sw.loweredKerbs(lines, [{ point: [30, 6.2], kerb: 'lowered', tactile: true }], [building]);
   const ped = kerbs.find((k) => k.pedestrian);
-  assert.ok(ped && Math.abs(ped.center[0] - 30) < 1.5 && ped.tactile && ped.slopes.length === 1 && ped.wings.length === 2, 'expected explicit pedestrian kerb');
+  assert.ok(ped && Math.abs(ped.center[0] - 30) < 1.5 && ped.tactile && ped.slopes.length === 2 && ped.wings.length === 2, 'expected explicit pedestrian kerb with 2 slope wings');
 
   const joints = sw.slabJoints(lines, kerbs);
   assert.ok(joints.length > 10);
   for (const [a, b] of joints) {
     // Joints run perpendicular to the east-west sidewalk (constant x, spanning y).
     assert.ok(Math.abs(a[0] - b[0]) < 0.05, `skewed joint ${a}..${b}`);
-    // No slab joint should land inside the explicit pedestrian kerb ramp around x = 30.
-    assert.ok(Math.abs((a[0] + b[0]) / 2 - 30) > 1.0, `joint inside pedestrian kerb at ${a[0]}`);
+    const midX = (a[0] + b[0]) / 2;
+    // No slab joint should land inside the driveway ramp or pedestrian kerb wings.
+    assert.ok(Math.abs(midX - 30) > 1.2, `joint inside pedestrian kerb at ${midX}`);
+    assert.ok(Math.abs(midX - drive!.center[0]) > drive!.wingSpan + 0.5, `joint inside driveway kerb at ${midX}`);
   }
   // Non-concrete surfaces skip concrete slab joints.
   assert.equal(sw.slabJoints([{ line: lines[0].line, surface: 'asphalt' }], []).length, 0);

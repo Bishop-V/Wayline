@@ -268,3 +268,150 @@ export function streetCorners(streets: Street[]): Corner[] {
 export function streetJunctions(streets: Street[]): Position[] {
   return streetCornersAndJunctions(streets).junctions;
 }
+
+const unitDir = (v: Position): Position | undefined => {
+  const s = length(v);
+  return s > 1e-9 ? [v[0] / s, v[1] / s] : undefined;
+};
+
+function polyLength(line: Position[]): number {
+  let total = 0;
+  for (let i = 1; i < line.length; i++) total += length(sub(line[i], line[i - 1]));
+  return total;
+}
+
+/** Builds a closed polygon of constant `width` around a polyline, extending slightly past both ends to seal seams. */
+function strokePolygon(line: Position[], width: number): Position[] {
+  const half = width / 2;
+  const pts = line.filter((p, i) => !i || length(sub(p, line[i - 1])) > 0.05);
+  if (pts.length < 2) return [];
+  const dStart = unitDir(sub(pts[1], pts[0]));
+  const dEnd = unitDir(sub(pts[pts.length - 1], pts[pts.length - 2]));
+  if (!dStart || !dEnd) return [];
+  const ext = [along(pts[0], dStart, -0.35), ...pts.slice(1, -1), along(pts[pts.length - 1], dEnd, 0.35)];
+  const left: Position[] = [];
+  const right: Position[] = [];
+  for (let i = 0; i < ext.length; i++) {
+    const prev = i > 0 ? unitDir(sub(ext[i], ext[i - 1])) : undefined;
+    const next = i < ext.length - 1 ? unitDir(sub(ext[i + 1], ext[i])) : undefined;
+    const dir = prev && next ? (unitDir([prev[0] + next[0], prev[1] + next[1]]) ?? next) : (next ?? prev);
+    if (!dir) continue;
+    const normal: Position = [-dir[1], dir[0]];
+    const cosHalf = prev && next ? Math.max(0.5, dot(prev, dir)) : 1;
+    const offset = Math.min(half / cosHalf, half * 1.6);
+    left.push(along(ext[i], normal, offset));
+    right.push(along(ext[i], normal, -offset));
+  }
+  if (left.length < 2) return [];
+  return [...left, ...right.reverse(), left[0]];
+}
+
+/** Walks `taperLen` metres along `line` from either the start (`atEnd=false`) or end (`atEnd=true`). */
+function sampleFromEnd(line: Position[], atEnd: boolean, dist: number): { point: Position; dir: Position } | undefined {
+  const pts = atEnd ? [...line].reverse() : line;
+  let walked = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const seg = sub(pts[i], pts[i - 1]);
+    const len = length(seg);
+    if (len < 1e-6) continue;
+    const dir: Position = [seg[0] / len, seg[1] / len];
+    if (walked + len >= dist || i === pts.length - 1) {
+      const rem = Math.min(len, Math.max(0, dist - walked));
+      return { point: along(pts[i - 1], dir, rem), dir };
+    }
+    walked += len;
+  }
+  return undefined;
+}
+
+/** Builds a smooth tapered quadrilateral from `wideWidth` down to `narrowWidth` along `narrow`. */
+function taperPolygon(line: Position[], atEnd: boolean, wideWidth: number, narrowWidth: number, taperLen: number): Position[] {
+  const start = sampleFromEnd(line, atEnd, 0);
+  const end = sampleFromEnd(line, atEnd, taperLen);
+  if (!start || !end) return [];
+  const p0 = along(start.point, start.dir, -0.35);
+  const n0: Position = [-start.dir[1], start.dir[0]];
+  const n1: Position = [-end.dir[1], end.dir[0]];
+  const hw = wideWidth / 2;
+  const hn = narrowWidth / 2;
+  const ring: Position[] = [
+    along(p0, n0, hw),
+    along(end.point, n1, hn),
+    along(end.point, n1, -hn),
+    along(p0, n0, -hw),
+  ];
+  ring.push(ring[0]);
+  return ring;
+}
+
+/**
+ * Normalizes short collinear OSM class-change stubs (e.g. a short `unclassified` segment sitting between two `tertiary`
+ * segments across an intersection) and emits smooth taper polygons where a wider street meets a narrower street
+ * collinearly, eliminating sudden step notches and white corner beaks.
+ */
+export function normalizeStreetWidths(input: Street[]): { streets: Street[]; widthPatches: Position[][] } {
+  const streets = input.map((s) => ({ ...s }));
+  const widthPatches: Position[][] = [];
+  const nonServiceIdx = streets.flatMap((s, i) => (!s.service && s.line.length >= 2 ? [i] : []));
+  if (nonServiceIdx.length < 2) return { streets, widthPatches };
+
+  const segs = segmentsOf(streets);
+  const near = segmentGrid(segs, 4);
+
+  const infoAtEnd = (idx: number, atEnd: boolean) => {
+    const line = streets[idx].line;
+    const pt = atEnd ? line[line.length - 1] : line[0];
+    const inward = atEnd ? unitDir(sub(line[line.length - 2], line[line.length - 1])) : unitDir(sub(line[1], line[0]));
+    if (!pt || !inward) return { touchesOther: false, widerCollinear: 0 };
+    let touchesOther = false;
+    let widerCollinear = 0;
+    for (const seg of near(pt)) {
+      if (seg.street === idx || streets[seg.street].service) continue;
+      const other = streets[seg.street];
+      if (nearest(pt, seg).distance > 0.5) continue;
+      touchesOther = true;
+      if (other.width <= streets[idx].width + 0.5) continue;
+      const otherPts = other.line;
+      const dStart = length(sub(pt, otherPts[0]));
+      const dEnd = length(sub(pt, otherPts[otherPts.length - 1]));
+      let outDir: Position | undefined;
+      if (dStart <= 0.5) outDir = unitDir(sub(otherPts[1], otherPts[0]));
+      else if (dEnd <= 0.5) outDir = unitDir(sub(otherPts[otherPts.length - 2], otherPts[otherPts.length - 1]));
+      else outDir = unitDir(sub(seg.b, seg.a));
+      if (!outDir) continue;
+      const alignment = dStart <= 0.5 || dEnd <= 0.5 ? dot(outDir, inward) : -Math.abs(dot(outDir, inward));
+      if (alignment < -0.9 && other.width > widerCollinear) widerCollinear = other.width;
+    }
+    return { touchesOther, widerCollinear };
+  };
+
+  // Pass 1: promote short collinear narrow stubs.
+  for (const idx of nonServiceIdx) {
+    const len = polyLength(streets[idx].line);
+    if (len > 30 || len < 0.5) continue;
+    const a = infoAtEnd(idx, false);
+    const b = infoAtEnd(idx, true);
+    const bothWider = a.widerCollinear > 0 && b.widerCollinear > 0;
+    const oneWiderAtJunction = len <= 25 && ((a.widerCollinear > 0 && b.touchesOther) || (b.widerCollinear > 0 && a.touchesOther));
+    if (!bothWider && !oneWiderAtJunction) continue;
+    const newWidth = Math.max(a.widerCollinear, b.widerCollinear);
+    if (newWidth <= streets[idx].width + 0.5) continue;
+    streets[idx] = { ...streets[idx], width: newWidth };
+    const patch = strokePolygon(streets[idx].line, newWidth);
+    if (patch.length >= 4) widthPatches.push(patch);
+  }
+
+  // Pass 2: smooth collinear width transitions where a wider street meets a narrower street.
+  for (const idx of nonServiceIdx) {
+    const len = polyLength(streets[idx].line);
+    if (len < 4) continue;
+    for (const atEnd of [false, true]) {
+      const info = infoAtEnd(idx, atEnd);
+      if (info.widerCollinear <= streets[idx].width + 1.0) continue;
+      const patch = taperPolygon(streets[idx].line, atEnd, info.widerCollinear, streets[idx].width, Math.min(6, len * 0.6));
+      if (patch.length >= 4) widthPatches.push(patch);
+    }
+  }
+
+  return { streets, widthPatches };
+}

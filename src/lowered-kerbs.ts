@@ -6,7 +6,7 @@ import type { Corner } from './street-corners';
 export type ExplicitKerb = { point: Position; kerb: 'lowered' | 'flush'; tactile?: boolean };
 /** A ground-level building footprint used to skip phantom driveways that run into buildings. */
 export type BuildingPoly = { minX: number; minY: number; maxX: number; maxY: number; ring: Position[] };
-/** A top-down flared concrete curb cut: trapezoidal apron, narrow street-edge curb lip, and 2 flare lines. */
+/** A top-down flared concrete curb cut: center sunken apron, 2 shaded flared slope wings, and 2 outer flare lines. */
 export type LoweredKerb = {
   apron: Position[];
   slopes: Position[][];
@@ -83,25 +83,26 @@ function serviceExtendsLandward(svcLine: Position[], hit: Position, landDir: Pos
 }
 
 /**
- * Builds a top-down trapezoidal polygon following a sidewalk centerline:
- * narrower at `backOffset` (`backHalf`) and flaring smoothly to `frontHalf` at `frontOffset`.
+ * Builds a quad/polygon band following a sidewalk centerline between `frontOffset` (curb side) and `backOffset`
+ * (landward side), with independent start/end along-sidewalk spans on each side so flared slope wings match cleanly.
  */
-function buildTrapezoid(
+function buildQuad(
   meta: PolyMeta,
-  sCenter: number,
-  frontHalf: number,
-  backHalf: number,
+  f0Raw: number,
+  f1Raw: number,
+  b0Raw: number,
+  b1Raw: number,
   frontOffset: number,
   backOffset: number,
   roadNormalAt: (pt: Position, tangent: Position) => Position,
-): { ring: Position[]; leftFlare: [Position, Position]; rightFlare: [Position, Position] } | undefined {
-  const f0 = Math.max(0, sCenter - frontHalf);
-  const f1 = Math.min(meta.total, sCenter + frontHalf);
-  const b0 = Math.max(0, sCenter - backHalf);
-  const b1 = Math.min(meta.total, sCenter + backHalf);
-  if (f1 - f0 < 0.25 || b1 - b0 < 0.25) return;
+): { ring: Position[]; leftEdge: [Position, Position]; rightEdge: [Position, Position] } | undefined {
+  const f0 = Math.max(0, Math.min(meta.total, f0Raw));
+  const f1 = Math.max(0, Math.min(meta.total, f1Raw));
+  const b0 = Math.max(0, Math.min(meta.total, b0Raw));
+  const b1 = Math.max(0, Math.min(meta.total, b1Raw));
+  if (Math.abs(f1 - f0) < 0.08 && Math.abs(b1 - b0) < 0.08) return;
 
-  const steps = Math.max(2, Math.min(6, Math.ceil((f1 - f0) / 0.9)));
+  const steps = Math.max(2, Math.min(6, Math.ceil(Math.max(Math.abs(f1 - f0), Math.abs(b1 - b0)) / 0.9)));
   const front: Position[] = [];
   const back: Position[] = [];
   for (let k = 0; k <= steps; k++) {
@@ -114,15 +115,15 @@ function buildTrapezoid(
   }
   return {
     ring: [...front, ...back.slice().reverse(), front[0]],
-    leftFlare: [back[0], front[0]],
-    rightFlare: [back[back.length - 1], front[front.length - 1]],
+    leftEdge: [back[0], front[0]],
+    rightEdge: [back[back.length - 1], front[front.length - 1]],
   };
 }
 
 /**
  * Computes realistic top-down lowered kerbs:
- * 1. Vehicular driveway/alley curb cuts — trapezoidal concrete aprons matching the driveway width at the back
- *    and flaring gently to the street curb, with a narrow street-edge curb lip and 2 diagonal flare score lines.
+ * 1. Vehicular driveway/alley curb cuts — center darker sunken concrete apron matching the driveway width, flanked by
+ *    2 shaded flared slope wings widening toward the street curb and 2 subtle outer flare score lines.
  * 2. Pedestrian curb ramps — ONLY where OpenStreetMap explicitly maps `kerb=lowered|flush`.
  */
 export function computeLoweredKerbs(
@@ -207,12 +208,12 @@ export function computeLoweredKerbs(
 
   const polyMeta = curbLines.map(({ line }) => buildPolyMeta(line));
 
-  // 1. Vehicular lowered kerbs (flared concrete driveway/alley crossings).
+  // 1. Vehicular lowered kerbs: center sunken concrete deck + 2 shaded flared slope wings + 2 outer flare lines.
   if (serviceStreets.length) {
     const maxSvcHalf = Math.max(0, ...serviceStreets.map((s) => s.width / 2));
     const nearService = segmentGrid(segmentsOf(serviceStreets), maxSvcHalf + half + 2);
-    const flare = 0.5;
-    const lipDepth = 0.4;
+    const backFlare = 0.15;
+    const frontFlare = 0.75;
 
     for (const meta of polyMeta) {
       if (meta.total < 3.0) continue;
@@ -256,22 +257,33 @@ export function computeLoweredKerbs(
             if (!serviceExtendsLandward(svc.line, hit, landDir, half + 2.5)) continue;
             if (pointInBuilding(along(hit, landDir, half + 2.2))) continue;
 
-            const halfSpan = Math.min(svc.width / (2 * sinA), 4.8);
-            const wingSpan = halfSpan + flare;
+            const halfSpan = Math.min(svc.width / (2 * sinA) + 0.15, 4.8);
+            const wingSpan = halfSpan + frontFlare;
             if (out.some((k) => length(sub(k.center, hit)) < k.wingSpan + wingSpan + 0.5)) continue;
 
             const frontEdge = half;
             const backEdge = -half;
-            const apron = buildTrapezoid(meta, sCenter, wingSpan, halfSpan, frontEdge, backEdge, roadNormalAt);
-            const lipBack = frontEdge - lipDepth;
-            const lipFrac = (frontEdge - lipBack) / (frontEdge - backEdge);
-            const lipBackHalf = wingSpan + (halfSpan - wingSpan) * lipFrac;
-            const lip = buildTrapezoid(meta, sCenter, wingSpan, lipBackHalf, frontEdge, lipBack, roadNormalAt);
+            const apron = buildQuad(
+              meta, sCenter - halfSpan, sCenter + halfSpan, sCenter - halfSpan, sCenter + halfSpan,
+              frontEdge, backEdge, roadNormalAt,
+            );
+            const leftSlope = buildQuad(
+              meta, sCenter - wingSpan, sCenter - halfSpan, sCenter - halfSpan - backFlare, sCenter - halfSpan,
+              frontEdge, backEdge, roadNormalAt,
+            );
+            const rightSlope = buildQuad(
+              meta, sCenter + halfSpan, sCenter + wingSpan, sCenter + halfSpan, sCenter + halfSpan + backFlare,
+              frontEdge, backEdge, roadNormalAt,
+            );
             if (!apron) continue;
+            const slopes: Position[][] = [];
+            const wings: [Position, Position][] = [];
+            if (leftSlope) { slopes.push(leftSlope.ring); wings.push(leftSlope.leftEdge); }
+            if (rightSlope) { slopes.push(rightSlope.ring); wings.push(rightSlope.rightEdge); }
             out.push({
               apron: apron.ring,
-              slopes: lip ? [lip.ring] : [],
-              wings: [apron.leftFlare, apron.rightFlare],
+              slopes,
+              wings,
               center: hit,
               dir: sample.tangent,
               halfSpan,
@@ -288,8 +300,7 @@ export function computeLoweredKerbs(
     const swSegs = segmentsOf(curbLines.map((c) => ({ line: c.line, width: 0 })));
     const nearSw = segmentGrid(swSegs, half + 2.2);
     const backHalf = 0.55;
-    const frontHalf = 0.75;
-    const lipDepth = 0.28;
+    const frontHalf = 0.85;
 
     for (const ek of explicitKerbs) {
       let best: { seg: Segment; t: number; pt: Position; dist: number } | undefined;
@@ -308,20 +319,34 @@ export function computeLoweredKerbs(
       if (!sample || sample.smoothness < 0.72) continue;
 
       const frontEdge = half;
-      const backEdge = frontEdge - Math.min(1.05, width * 0.45);
-      const apron = buildTrapezoid(meta, sCenter, frontHalf, backHalf, frontEdge, backEdge, roadNormalAt);
-      const lipBack = frontEdge - Math.min(lipDepth, (frontEdge - backEdge) * 0.4);
-      const lipFrac = (frontEdge - lipBack) / (frontEdge - backEdge);
-      const lipBackHalf = frontHalf + (backHalf - frontHalf) * lipFrac;
-      const lip = buildTrapezoid(meta, sCenter, frontHalf, lipBackHalf, frontEdge, lipBack, roadNormalAt);
+      const backEdge = frontEdge - Math.min(1.1, width * 0.45);
+      const apron = buildQuad(
+        meta, sCenter - backHalf, sCenter + backHalf, sCenter - backHalf, sCenter + backHalf,
+        frontEdge, backEdge, roadNormalAt,
+      );
+      const leftSlope = buildQuad(
+        meta, sCenter - frontHalf, sCenter - backHalf, sCenter - backHalf, sCenter - backHalf,
+        frontEdge, backEdge, roadNormalAt,
+      );
+      const rightSlope = buildQuad(
+        meta, sCenter + backHalf, sCenter + frontHalf, sCenter + backHalf, sCenter + backHalf,
+        frontEdge, backEdge, roadNormalAt,
+      );
       if (!apron) continue;
+      const slopes: Position[][] = [];
+      const wings: [Position, Position][] = [];
+      if (leftSlope) { slopes.push(leftSlope.ring); wings.push(leftSlope.leftEdge); }
+      if (rightSlope) { slopes.push(rightSlope.ring); wings.push(rightSlope.rightEdge); }
       const tactile = ek.tactile
-        ? buildTrapezoid(meta, sCenter, backHalf, backHalf, frontEdge - 0.12, frontEdge - 0.37, roadNormalAt)?.ring
+        ? buildQuad(
+          meta, sCenter - backHalf, sCenter + backHalf, sCenter - backHalf, sCenter + backHalf,
+          frontEdge - 0.12, frontEdge - 0.37, roadNormalAt,
+        )?.ring
         : undefined;
       out.push({
         apron: apron.ring,
-        slopes: lip ? [lip.ring] : [],
-        wings: [apron.leftFlare, apron.rightFlare],
+        slopes,
+        wings,
         ...(tactile ? { tactile } : {}),
         center: best.pt,
         dir: sample.tangent,
