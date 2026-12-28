@@ -10,7 +10,7 @@ import { withShortStreetNames } from './street-names';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, crossingDepth, streetMarkingColors, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
-import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
+import { curbSlabJointsLayer, footpathLayers, loweredKerbBaseLayers, loweredKerbWingsLayer, sidewalkLayers, surfaceLayers } from './path-style';
 import { curbCrossingsSource, curbSidewalksSource, streetClearSource, streetShapeStyle, streetShapesZoom } from './street-shapes';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
@@ -260,13 +260,16 @@ const roadWidths: [RegExp, ExpressionSpecification][] = [
 ];
 /** Road layers that turn one flat blue-grey close in, casings included, so they have no outline there. */
 const closeStreets = /^roads_(?:bridges_)?(?:minor|minor_service|major|highway|link|other)(?:_casing(?:_early|_late)?)?$/;
+/** Tunnel layers styled close in as subtle recessed underground passages in the same slate family. */
+const closeTunnels = /^roads_tunnels_(?:minor|major|highway|link)(?:_casing)?$/;
 function toCloseColor(color: unknown, palette: ReturnType<typeof mapPalette>): ExpressionSpecification {
-  const [from, to] = closeColorZooms;
   // Paths keep their own colour: only the roads in the layer for other ways change.
   const close = Array.isArray(color) && color[0] === 'match' ? ['match', ['get', 'kind'], 'path', palette.footpath, palette.streetClose]
     : palette.streetClose;
-  const curve = Array.isArray(color) && color[0] === 'interpolate' ? color : ['interpolate', ['linear'], ['zoom'], from, color];
-  return [...curve, to, close] as ExpressionSpecification;
+  if (Array.isArray(color) && (color[0] === 'step' || color[0] === 'interpolate')) {
+    return [...color, closeColorZooms[1], close] as ExpressionSpecification;
+  }
+  return ['step', ['zoom'], color, closeColorZooms[1], close] as ExpressionSpecification;
 }
 /** White names with a slate glow on the close-in streets. Paths' names keep their colours. */
 function closeLabel(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>): LayerSpecification {
@@ -281,10 +284,10 @@ const footpathWidth: WidthStops = [[14, 0.5], [17, 1.35], [20, 3]];
 // Footpaths read as a thin green line, a little wider than the crossings that join them.
 const pathWidth: WidthStops = [[14, 0.8], [17, 2], [20, 3.5]];
 // Sidewalks are bands on the ground, doubling with each zoom, wide enough to reach the edge of the street beside them.
-const localCasing = /^roads_(?:(?:tunnels|bridges)_)?minor_casing$/;
+const localCasing = /^roads_(?:bridges_)?minor_casing$/;
 const localFill = /^roads_(?:bridges_)?minor(?:_access)?$/;
 const mainFill = /^roads_(?:(?:tunnels|bridges)_)?major$/;
-const mainCasing = /^roads_(?:(?:tunnels|bridges)_)?major_casing(?:_early|_late)?$/;
+const mainCasing = /^roads_(?:bridges_)?major_casing(?:_early|_late)?$/;
 /** Cross ticks on railway track: their length, thickness and spacing in CSS pixels. */
 const railTicks = { length: 8, thickness: 1.5, every: 27, zoom: 13.5 };
 const isMainlineRail: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'rail'];
@@ -347,10 +350,24 @@ function startRoadsPastWorldView(styled: LayerSpecification[]) {
   }
 }
 
-/** Turns a street's layer the close-in colour. */
+/** Turns a street's layer the close-in colour, and styles tunnels as subtle recessed underground passages. */
 function closeColor(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>): void {
-  if (layer.type === 'line' && closeStreets.test(layer.id)) {
+  if (layer.type !== 'line') return;
+  if (closeStreets.test(layer.id)) {
     layer.paint = { ...layer.paint, 'line-color': toCloseColor(layer.paint?.['line-color'], palette) };
+  } else if (closeTunnels.test(layer.id)) {
+    const isCasing = layer.id.endsWith('_casing');
+    const color = layer.paint?.['line-color'];
+    const target = isCasing ? palette.streetCloseTunnelCasing : palette.streetCloseTunnel;
+    const lineColor = Array.isArray(color) && (color[0] === 'step' || color[0] === 'interpolate')
+      ? [...color, closeColorZooms[1], target]
+      : ['step', ['zoom'], color, closeColorZooms[1], target];
+    layer.layout = { ...layer.layout, 'line-cap': 'butt' };
+    layer.paint = {
+      ...layer.paint,
+      'line-color': lineColor as ExpressionSpecification,
+      ...(isCasing ? { 'line-dasharray': [2.5, 2], 'line-opacity': 1 } : {}),
+    };
   }
 }
 
@@ -391,19 +408,17 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     }
     if (localCasing.test(layer.id) && layer.type === 'line') {
       layer.paint = { ...layer.paint,
-        'line-opacity': ['interpolate', ['linear'], ['zoom'], localEdgeFade[0], 0, localEdgeFade[1], 1] };
+        'line-opacity': ['step', ['zoom'], 0, closeColorZooms[0], 1] };
     }
     if (mainCasing.test(layer.id) && layer.type === 'line') {
       // Through town only numbered routes keep an edge; zoomed out, the fine edges stay as they are.
       const edged: ExpressionSpecification = ['case', isNumberedRoute, 1, 0];
-      layer.paint = { ...layer.paint, 'line-opacity': ['interpolate', ['linear'], ['zoom'],
-        overviewHighwayZoom, 1, overviewHighwayZoom + 0.5, edged, mainEdgeFade[0], edged, mainEdgeFade[1], 1] };
+      layer.paint = { ...layer.paint, 'line-opacity': ['step', ['zoom'],
+        1, overviewHighwayZoom, edged, closeColorZooms[0], 1] };
     }
     if (localFill.test(layer.id) && layer.type === 'line') {
-      layer.paint = { ...layer.paint, 'line-color': ['interpolate', ['linear'], ['zoom'],
-        localEdgeFade[0], palette.minor_far,
-        // The basemap's own colour here already changes with zoom, and both its ends are the same.
-        localEdgeFade[1], palette.minor_b] };
+      layer.paint = { ...layer.paint, 'line-color': ['step', ['zoom'],
+        palette.minor_far, closeColorZooms[0], palette.minor_b] };
     }
     // Each track is its own pale hairline, so a rail yard reads as texture, not as a dark block.
     if (layer.id === 'roads_rail' && layer.type === 'line') {
@@ -436,16 +451,16 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       const route = palette[trunkColor];
       const casing = trunkColor.includes('casing');
       const flat: ExpressionSpecification = ['case', isNumberedRoute, route, casing ? base : palette.arterial];
-      layer.paint = { ...layer.paint, 'line-color': ['interpolate', ['linear'], ['zoom'],
-        overviewHighwayZoom, ['case', isTrunkOrPrimary, route, isPrimaryStreet, palette.arterial, base], overviewHighwayZoom + 0.5, flat,
-        mainEdgeFade[0], flat, mainEdgeFade[1], ['case', isNumberedRoute, route, base]] };
+      layer.paint = { ...layer.paint, 'line-color': ['step', ['zoom'],
+        ['case', isTrunkOrPrimary, route, isPrimaryStreet, palette.arterial, base], overviewHighwayZoom, flat,
+        closeColorZooms[0], ['case', isNumberedRoute, route, base]] };
     }
     if (layer.id === 'landuse_school' && layer.type === 'fill') {
       layer.paint = {
         'fill-color': ['match', ['get', 'kind'], campusKinds, palette.campus, palette.school],
         'fill-outline-color': ['match', ['get', 'kind'], campusKinds, palette.campusEdge, palette.school],
         // Close in, school and campus grounds are plain land, as on Google Maps.
-        'fill-opacity': ['interpolate', ['linear'], ['zoom'], closeColorZooms[0], 1, closeColorZooms[1], 0],
+        'fill-opacity': ['step', ['zoom'], 1, closeColorZooms[1], 0],
       };
     }
     if (layer.id === 'buildings' && layer.type === 'fill') {
@@ -453,10 +468,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       layer.paint = {
         'fill-color': palette.buildings,
         'fill-outline-color': palette.buildingEdge,
-        // Buildings appear where Google Maps first shows them, fading in over half a zoom like parking lots.
-        'fill-opacity': ['interpolate', ['linear'], ['zoom'], mapDetail.building, 0, closeColorZooms[0], 0.85,
-          // Solid close in, so a lane that runs into or under a building doesn't show through its roof.
-          closeColorZooms[1], 1],
+        // Solid immediately where Google Maps first shows buildings, with no faded ghost transition.
+        'fill-opacity': 1,
       };
     }
     if (layer.id === 'roads_other' && layer.type === 'line') {
@@ -575,7 +588,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const surfaceMarkings = [
     ...corners.layers,
     bikeLanes,
-    surfaceCrossing(theme, crossing, lazyDetails),
+    ...(lazyDetails ? [] : [surfaceCrossing(theme, crossing, false)]),
     ...streetMarkingLayers(theme, crossing, { crossingSource: lazyDetails ? curbCrossingsSource : streetMarkingsSource }),
   ];
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
@@ -595,24 +608,20 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const ground = (id: string, source: string, minzoom: number, ...filter: ExpressionSpecification[]): LineLayerSpecification =>
     ({ id, type: 'line', source, minzoom, filter: ['all', ...filter] });
   const isPath = (path: string): ExpressionSpecification => ['==', ['get', 'path'], path];
-  const capClose = (layersToCap: LayerSpecification[]) => {
-    if (lazyDetails) for (const layer of layersToCap) layer.maxzoom = streetShapesZoom;
-    return layersToCap;
-  };
-  const basemapFootpaths = capClose(footpathLayers({ ...mapped, filter: mappedFootpaths }, palette, 'footpath', {
+  const basemapFootpaths = lazyDetails ? [] : footpathLayers({ ...mapped, filter: mappedFootpaths }, palette, 'footpath', {
     flatFilter: ['all', mappedFootpaths, ['!=', 'kind_detail', 'steps']] as unknown as ExpressionSpecification,
     stepsFilter: ['all', mappedFootpaths, ['==', 'kind_detail', 'steps']] as unknown as ExpressionSpecification,
-  }));
-  const mappedSidewalks = capClose(sidewalkLayers({ ...mapped,
-    filter: ['all', mapped.filter as LegacyFilterSpecification, ['==', 'kind_detail', 'sidewalk']] }, palette));
-  const taggedSidewalks = capClose(sidewalkLayers(tagged, palette, tagged.id));
+  });
+  const mappedSidewalks = lazyDetails ? [] : sidewalkLayers({ ...mapped,
+    filter: ['all', mapped.filter as LegacyFilterSpecification, ['==', 'kind_detail', 'sidewalk']] }, palette);
+  const taggedSidewalks = lazyDetails ? [] : sidewalkLayers(tagged, palette, tagged.id);
   const curbFootpaths = lazyDetails
     ? footpathLayers(ground('curb_footpath', curbSidewalksSource, streetShapesZoom, isPath('footpath')), palette, 'curb_footpath', {
       flatFilter: ['all', isPath('footpath'), ['!=', ['get', 'steps'], 'yes']],
       stepsFilter: ['all', isPath('footpath'), ['==', ['get', 'steps'], 'yes']],
     }) : [];
   const curbSidewalkLines = lazyDetails
-    ? sidewalkLayers(ground('curb_sidewalks', curbSidewalksSource, streetShapesZoom, isPath('sidewalk'), ['!', ['has', 'surface']]), palette, 'curb_sidewalks') : [];
+    ? sidewalkLayers(ground('curb_sidewalks', curbSidewalksSource, streetShapesZoom, isPath('sidewalk'), ['!', ['has', 'surface']]), palette, 'curb_sidewalks', { omitJoints: true, cap: 'butt' }) : [];
   const isEdge = (layer: LayerSpecification) => layer.id.endsWith('_edge');
   const pedestrianEdges = [...basemapFootpaths, ...curbFootpaths, ...mappedSidewalks, ...taggedSidewalks, ...curbSidewalkLines].filter(isEdge);
   const footpathFills = [...basemapFootpaths, ...curbFootpaths].filter((layer) => !isEdge(layer));
@@ -627,10 +636,23 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...sidewalkFills,
     ...(!lazyDetails ? surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetShapesZoom }, palette) : []),
   );
-  // At the curb, sidewalks lie over the streets, so a street drawn wider than it is never cuts one off, and one runs on
-  // over the mouth of a lane. Their edges stay under the streets, and bike lanes and crosswalks go on top.
-  if (lazyDetails) styled.splice(styled.findIndex((layer) => layer.id === bikeLanes.id), 0, ...curbSidewalkFills,
-    ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette));
+  // Keep service roads below all real streets by moving roads_link right before roads_minor.
+  const linkIndex = styled.findIndex((layer) => layer.id === 'roads_link');
+  const minorIndex = styled.findIndex((layer) => layer.id === 'roads_minor');
+  if (linkIndex >= 0 && minorIndex > linkIndex) {
+    const [linkLayer] = styled.splice(linkIndex, 1);
+    styled.splice(styled.findIndex((layer) => layer.id === 'roads_minor'), 0, linkLayer);
+  }
+  // At the curb, sidewalks sit above service alleys/driveways (with lowered kerbs) and below real streets and rounded
+  // corners, so the GPU cleanly clips every street edge and corner arc. Their outer border stays under roads_other.
+  if (lazyDetails) {
+    const insertAt = styled.findIndex((layer) => layer.id === 'roads_link' || layer.id === 'roads_minor');
+    styled.splice(insertAt, 0, ...curbSidewalkFills,
+      ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette, 'sidewalk', { omitConcreteJoints: true, cap: 'butt' }),
+      ...loweredKerbBaseLayers(curbSidewalksSource, palette, streetShapesZoom),
+      curbSlabJointsLayer(curbSidewalksSource, palette, streetShapesZoom),
+      loweredKerbWingsLayer(curbSidewalksSource, palette, streetShapesZoom));
+  }
   // Buildings cover the streets and paths on the ground, so a road or a footpath that runs into or under one stops at
   // its wall. Bridges still cross above them.
   const isBuilding = ({ id }: LayerSpecification) => id === 'buildings' || id === 'building_parts';

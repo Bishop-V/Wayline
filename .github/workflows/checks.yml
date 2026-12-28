@@ -196,10 +196,21 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
         if: needs.changes.outputs.nix == 'true'
         with:
           extra_nix_config: system-features = nixos-test benchmark big-parallel kvm
+      - uses: cachix/cachix-action@v18
+        if: needs.changes.outputs.nix == 'true'
+        with:
+          name: wayline
+          skipPush: true
+      - uses: nix-community/cache-nix-action@v7
+        if: needs.changes.outputs.nix == 'true'
+        with:
+          primary-key: nix-checks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'server/Cargo.lock', 'package-lock.json') }}
+          restore-prefixes-first-match: nix-checks-${{ runner.os }}-${{ runner.arch }}-
+          gc-max-store-size: 4G
       - name: Build the package
         if: needs.changes.outputs.nix == 'true'
         run: nix build .#wayline -L

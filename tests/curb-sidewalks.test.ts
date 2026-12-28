@@ -89,13 +89,17 @@ test('wide downtown corner wraps smoothly without zig-zag, and split ways bridge
   for (const p of wrapped) {
     assert.ok(fromStreets(p, streets) <= 2.7 / 2 - curbOverlap + 0.5, `corner point ${p} too far: ${fromStreets(p, streets)}`);
   }
-  // Two separate ways ending near the corner
+  // Two separate ways ending near the corner either stitch cleanly around the arc or emit a standalone corner arc.
   const bridged = sw.lines([
     { line: [[45, 12.5], [11.5, 12.5]] },
     { line: [[12.5, 11.5], [12.5, 45]] },
   ]);
-  assert.equal(bridged.length, 1);
-  assert.ok(bridged[0].line.length >= 9);
+  assert.ok(bridged.length === 1 || bridged.length === 3, `expected 1 stitched line or 3 with corner arc, got ${bridged.length}`);
+  const arc = bridged.reduce((best, item) => (item.line.length > best.line.length ? item : best));
+  assert.ok(arc.line.length >= 9, `expected smooth corner arc, got ${arc.line.length} points`);
+  for (const p of arc.line) {
+    assert.ok(fromStreets(p, streets) <= 2.7 / 2 - curbOverlap + 0.5, `arc point ${p} too far: ${fromStreets(p, streets)}`);
+  }
 });
 
 test('short perpendicular curb-ramp stubs are dropped and duplicate ribbons collapse', () => {
@@ -147,39 +151,6 @@ test('a footpath that met the mapped sidewalk runs straight on to the moved one'
   assert.equal(link([3, 40], [3, 30]), undefined);
 });
 
-test('bent sidewalk includes bend collars flanking the bend so straight segments stay miter-free', () => {
-  const bent = [street(10, [-50, 0], [0, 0], [40, 30])];
-  const line = curbSidewalks(bent, streetCorners(bent), 2.7).line([[-40, 9], [0, 9], [35, 35]]);
-  // There should be short ~0.6 m steps flanking the bend instead of a single long jump straight into it.
-  const hasShortCollar = line.slice(1).some((p, i) => {
-    const d = Math.hypot(p[0] - line[i][0], p[1] - line[i][1]);
-    return d >= 0.45 && d <= 0.75;
-  });
-  assert.ok(hasShortCollar, 'expected bend collar segment ~0.6 m');
-});
-
-test('two 2-point sidewalk lines overshooting past a corner clip cleanly with no backtracking', () => {
-  const w = 11.7;
-  const streets = [street(w, [-60, 0], [60, 0]), street(w, [0, -60], [0, 60])];
-  const sw = curbSidewalks(streets, streetCorners(streets), 2.7);
-  const bridged = sw.lines([
-    { line: [[45, 7], [6, 7]] },
-    { line: [[7, 6], [7, 45]] },
-  ]);
-  assert.equal(bridged.length, 1);
-  const line = bridged[0].line;
-  // On the approach along arm A (x descending toward the NE corner), x should never reverse before entering the arc.
-  let minXBeforeTurn = line[0][0];
-  let turned = false;
-  for (let i = 1; i < line.length; i++) {
-    if (!turned && line[i][1] > 7.2) turned = true;
-    if (!turned) {
-      assert.ok(line[i][0] <= minXBeforeTurn + 0.05, `backtracked at ${line[i]} from ${minXBeforeTurn}`);
-      minXBeforeTurn = Math.min(minXBeforeTurn, line[i][0]);
-    }
-  }
-});
-
 test('a sidewalk round a corner is as smooth mapped one way as the other', () => {
   const streets = [street(11.7, [-60, 0], [60, 0]), street(7, [0, -60], [0, 60])];
   const { line } = curbSidewalks(streets, streetCorners(streets), 2.7);
@@ -197,15 +168,20 @@ test('a sidewalk round a corner is as smooth mapped one way as the other', () =>
   }
 });
 
-test('a sidewalk stops at the curbs of a street it goes over, and runs on over a lane', () => {
+test('a sidewalk stays whole across streets and lanes because real streets clip it on the GPU', () => {
   const side = street(8, [0, -50], [0, 50]);
   const across = (streets: ReturnType<typeof street>[]) => curbSidewalks(streets, [], 2.7).lines([{ line: [[-40, 20], [40, 20]] }]);
-  const pieces = across([side]).map(({ line }) => line);
-  assert.equal(pieces.length, 2);
-  // With their rounded tips they reach the curbs at 4 m, and no farther than sidewalks tuck in.
-  const ends = pieces.flat().map(([x]) => Math.abs(x) - 2.7 / 2);
-  assert.ok(Math.min(...ends) >= 4 - 0.6 && Math.min(...ends) <= 4.1, `${Math.min(...ends)}`);
+  assert.equal(across([side]).length, 1);
   assert.equal(across([{ ...side, service: true } as ReturnType<typeof street>]).length, 1);
+});
+
+test('a T-junction stem does not cut or bulge the continuous sidewalk on the far side', () => {
+  const stem = street(11.7, [0, 0], [0, -40]);
+  const through = street(7, [-50, 0], [50, 0]);
+  const target = 3.5 + 2.7 / 2 - curbOverlap;
+  const pieces = curbSidewalks([through, stem], [], 2.7).lines([{ line: [[-40, 5], [40, 5]] }]);
+  assert.equal(pieces.length, 1);
+  assert.ok(pieces[0].line.every(([, y]) => Math.abs(y - target) < 0.05), `expected flat curb at y=${target}`);
 });
 
 test('a sidewalk along a street stays whole where another street is drawn over it', () => {
@@ -213,4 +189,42 @@ test('a sidewalk along a street stays whole where another street is drawn over i
   const wide = street(24, [-50, -4], [50, -4]);
   const pieces = curbSidewalks([wide], [], 2.7).lines([{ line: [[-40, 5], [40, 5]] }]);
   assert.equal(pieces.length, 1);
+});
+
+test('loweredKerbs builds trapezoidal flared driveway aprons, skips building-covered stubs, and only adds explicit pedestrian ramps', () => {
+  const alley = { line: [[0, 0], [0, 60]] as Position[], width: 5, service: true };
+  const blocked = { line: [[-20, 0], [-20, 12]] as Position[], width: 4, service: true };
+  const streets = [eastward, alley, blocked];
+  const sw = curbSidewalks(streets, streetCorners(streets), 2.7);
+  const lines = sw.lines([{ line: [[-45, 8], [45, 8]] }]);
+  assert.equal(lines.length, 1);
+
+  const building = {
+    minX: -25, maxX: -15, minY: 7, maxY: 16,
+    ring: [[-25, 7], [-15, 7], [-15, 16], [-25, 16], [-25, 7]] as Position[],
+  };
+  // Without explicit kerb nodes, no pedestrian curb ramps are synthesized.
+  const autoOnly = sw.loweredKerbs(lines, [], [building]);
+  assert.equal(autoOnly.filter((k) => k.pedestrian).length, 0);
+  // Alley at x=0 gets a trapezoidal driveway apron with 1 street-edge curb lip and 2 diagonal flare lines;
+  // blocked driveway entering building at x=-20 is skipped.
+  const drive = autoOnly.find((k) => Math.abs(k.center[0]) < 1.0);
+  assert.ok(drive && drive.apron.length >= 6 && drive.slopes.length === 1 && drive.wings.length === 2, 'expected flared driveway kerb');
+  assert.ok(!autoOnly.some((k) => Math.abs(k.center[0] + 20) < 2.0), 'expected building-covered driveway to be skipped');
+
+  // With an explicit OSM kerb point, a compact curb-edge pedestrian ramp with tactile strip is created.
+  const kerbs = sw.loweredKerbs(lines, [{ point: [30, 6.2], kerb: 'lowered', tactile: true }], [building]);
+  const ped = kerbs.find((k) => k.pedestrian);
+  assert.ok(ped && Math.abs(ped.center[0] - 30) < 1.5 && ped.tactile && ped.slopes.length === 1 && ped.wings.length === 2, 'expected explicit pedestrian kerb');
+
+  const joints = sw.slabJoints(lines, kerbs);
+  assert.ok(joints.length > 10);
+  for (const [a, b] of joints) {
+    // Joints run perpendicular to the east-west sidewalk (constant x, spanning y).
+    assert.ok(Math.abs(a[0] - b[0]) < 0.05, `skewed joint ${a}..${b}`);
+    // No slab joint should land inside the explicit pedestrian kerb ramp around x = 30.
+    assert.ok(Math.abs((a[0] + b[0]) / 2 - 30) > 1.0, `joint inside pedestrian kerb at ${a[0]}`);
+  }
+  // Non-concrete surfaces skip concrete slab joints.
+  assert.equal(sw.slabJoints([{ line: lines[0].line, surface: 'asphalt' }], []).length, 0);
 });

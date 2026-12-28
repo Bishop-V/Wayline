@@ -194,11 +194,43 @@ function junctionFillets(arms: Arm[], point: Position) {
   });
 }
 
-/** The rounded corners of every junction, for streets given in metres. */
-export function streetCorners(streets: Street[]): Corner[] {
+/** Small disc filling the butt-cap notch where two or more road segments meet at an angle. */
+function jointDisc(point: Position, radius: number): Position[] {
+  const steps = 12;
+  const ring = Array.from({ length: steps }, (_, i): Position => {
+    const a = (i / steps) * Math.PI * 2;
+    return [point[0] + radius * Math.cos(a), point[1] + radius * Math.sin(a)];
+  });
+  ring.push(ring[0]);
+  return ring;
+}
+
+/** True when a 2-arm vertex is a split-way seam (an arm starts/ends there) with a visible bend. */
+function needsJointCap(point: Position, arms: Arm[], nearSegments: Segment[]): number | undefined {
+  if (arms.length < 2) return;
+  const nonService = arms.filter((a) => !a.service);
+  if (nonService.length < 2) return;
+  if (arms.length >= 3) return Math.min(...nonService.map((a) => a.half));
+  // For 2 arms, only cap when a way actually terminates at `point` (butt-cap seam) and bends noticeably.
+  const turn = Math.abs((nonService[1].angle - nonService[0].angle + Math.PI * 2) % (Math.PI * 2) - Math.PI);
+  if (turn < 8 * Math.PI / 180) return;
+  const hasEndpoint = nearSegments.some((seg) =>
+    length(sub(seg.a, point)) <= touch || length(sub(seg.b, point)) <= touch);
+  return hasEndpoint ? Math.min(nonService[0].half, nonService[1].half) : undefined;
+}
+
+/** Single-pass computation of rounded corners, 3+ arm junctions, and butt-cap joint fills. */
+export function streetCornersAndJunctions(streets: Street[]): {
+  corners: Corner[];
+  junctions: Position[];
+  jointCaps: Position[][];
+} {
   const segments = segmentsOf(streets);
   const near = segmentGrid(segments);
   const done = pointSet();
+  const corners: Corner[] = [];
+  const junctions: Position[] = [];
+  const jointCaps: Position[][] = [];
   const insideRoadbed = (corner: Corner) => {
     const midAngle = corner.from + corner.sweep / 2;
     const arcMid: Position = [
@@ -207,26 +239,32 @@ export function streetCorners(streets: Street[]): Corner[] {
     ];
     return near(arcMid).some((seg) => nearest(arcMid, seg).distance < streets[seg.street].width / 2 - 0.4);
   };
-  return candidates(streets, segments).flatMap((point) => {
-    if (done.has(point)) return [];
-    const corners = junctionFillets(armsAt(point, near(point), streets), point);
-    if (corners.length) done.add(point);
-    return corners.filter((corner) => !insideRoadbed(corner));
-  });
+  const tipOffCurb = (pt: Position) =>
+    !near(pt).some((seg) => Math.abs(nearest(pt, seg).distance - streets[seg.street].width / 2) <= 1.2);
+  for (const point of candidates(streets, segments)) {
+    if (done.has(point)) continue;
+    const nearSegs = near(point);
+    const arms = armsAt(point, nearSegs, streets);
+    if (arms.length < 2) continue;
+    const capRadius = needsJointCap(point, arms, nearSegs);
+    if (arms.length >= 3 || capRadius !== undefined) done.add(point);
+    if (arms.length >= 3) junctions.push(point);
+    if (capRadius !== undefined && capRadius >= 1.5) jointCaps.push(jointDisc(point, capRadius));
+    if (arms.length >= 3) {
+      for (const corner of junctionFillets(arms, point)) {
+        if (!insideRoadbed(corner) && !tipOffCurb(corner.start) && !tipOffCurb(corner.end)) corners.push(corner);
+      }
+    }
+  }
+  return { corners, junctions, jointCaps };
+}
+
+/** The rounded corners of every junction, for streets given in metres. */
+export function streetCorners(streets: Street[]): Corner[] {
+  return streetCornersAndJunctions(streets).corners;
 }
 
 /** Every junction where three or more street arms meet, deduplicated, in metres. */
 export function streetJunctions(streets: Street[]): Position[] {
-  const segments = segmentsOf(streets);
-  const near = segmentGrid(segments);
-  const done = pointSet();
-  const out: Position[] = [];
-  for (const point of candidates(streets, segments)) {
-    if (done.has(point)) continue;
-    if (armsAt(point, near(point), streets).length >= 3) {
-      done.add(point);
-      out.push(point);
-    }
-  }
-  return out;
+  return streetCornersAndJunctions(streets).junctions;
 }

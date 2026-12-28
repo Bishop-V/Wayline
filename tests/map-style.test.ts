@@ -199,7 +199,7 @@ test('local streets are flat until close in, and main roads turn white with a da
   const layers = mapStyle('light').layers as { id: string; paint?: Record<string, unknown> }[];
   const opacity = (id: string) => layers.find((layer) => layer.id === id)!.paint?.['line-opacity'];
   for (const id of ['roads_minor_casing', 'roads_bridges_minor_casing']) {
-    assert.deepEqual(opacity(id), ['interpolate', ['linear'], ['zoom'], 15.5, 0, 16.5, 1], id);
+    assert.deepEqual(opacity(id), ['step', ['zoom'], 0, 16, 1], id);
   }
   // Parks and water stay clearly apart from the land.
   assert.ok(contrast(palette.park_b, palette.background) >= 1.2);
@@ -220,9 +220,9 @@ test('buildings first show at the zoom Google Maps shows them, and main roads st
   const style = mapStyle('light');
   const buildings = style.layers.find(({ id }) => id === 'buildings');
   // MapLibre zoom 16 is Google Maps zoom 17, the first level where Google draws building outlines.
-  assert.equal(buildings?.minzoom, 15.5);
+  assert.equal(buildings?.minzoom, 16);
   const opacity = buildings?.type === 'fill' ? buildings.paint?.['fill-opacity'] : undefined;
-  assert.deepEqual((opacity as unknown[]).slice(3, 7), [15.5, 0, 16, 0.85]);
+  assert.equal(opacity, 1);
   const widthAt = (id: string, zoom: number) => {
     const layer = style.layers.find((l) => l.id === id);
     const curve = (layer?.type === 'line' ? layer.paint?.['line-width'] : undefined) as unknown[];
@@ -307,11 +307,11 @@ test('zoomed out, a highway keeps one look where its class changes, and primary 
 
 test('sidewalks are slabs and footpaths dotted bands, under the buildings, and under the roads until close in', () => {
   for (const theme of ['light', 'dark'] as const) {
-    const style = mapStyle(theme);
-    const at = (id: string) => style.layers.findIndex((layer) => layer.id === id);
+    const native = mapStyle(theme, { lazyDetails: false });
+    const nAt = (id: string) => native.layers.findIndex((layer) => layer.id === id);
     for (const id of ['sidewalk_edge', 'roads_other_sidewalk', 'sidewalk_joints']) {
-      assert.ok(at(id) >= 0 && at(id) < at('buildings') && at(id) < at('roads_minor_casing'), id);
-      const layer = style.layers[at(id)];
+      assert.ok(nAt(id) >= 0 && nAt(id) < nAt('buildings') && nAt(id) < nAt('roads_minor_casing'), id);
+      const layer = native.layers[nAt(id)];
       assert.ok(layer.type === 'line');
       // Only sidewalks: crossings are drawn on the road itself.
       const matches = (kind_detail: string) => featureFilter(layer.filter as never, 'layers.' + id + '.filter').filter({ zoom: 18 },
@@ -320,21 +320,43 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
       assert.equal(matches('crossing'), false);
       assert.equal(matches('footway'), false);
     }
-    assert.ok(at('sidewalk_edge') < at('roads_other_sidewalk') && at('roads_other_sidewalk') < at('sidewalk_joints'));
-    // From 17 the web map draws the sidewalks at the curb instead, and what their surface says over the slabs.
-    assert.equal(style.layers[at('roads_other_sidewalk')].maxzoom, style.layers[at('curb_sidewalks')].minzoom);
-    assert.ok(at('curb_sidewalks_joints') < at('curb_sidewalks_surface') && at('curb_sidewalks_surface') < at('buildings'));
-    // Those go over the streets, so a wide one never cuts them off, with their edges, bike lanes and crosswalks apart.
-    for (const road of ['roads_other', 'roads_minor', 'roads_major', 'roads_highway', 'street_corners']) assert.ok(at(road) < at('curb_sidewalks'), road);
+    assert.ok(nAt('sidewalk_edge') < nAt('roads_other_sidewalk') && nAt('roads_other_sidewalk') < nAt('sidewalk_joints'));
+    const style = mapStyle(theme);
+    const at = (id: string) => style.layers.findIndex((layer) => layer.id === id);
+    // Web style starts curb sidewalks crisply at z17 with no pre-z17 fade-in layer.
+    assert.equal(at('roads_other_sidewalk'), -1);
+    assert.equal(style.layers[at('curb_sidewalks')].minzoom, 17);
+    assert.equal((style.layers[at('curb_sidewalks')] as { layout?: { 'line-cap'?: string } }).layout?.['line-cap'], 'butt');
+    assert.equal((style.layers[at('curb_sidewalks_surface')] as { layout?: { 'line-cap'?: string } }).layout?.['line-cap'], 'butt');
+    assert.ok(at('curb_sidewalks') < at('curb_sidewalks_surface')
+      && at('curb_sidewalks_surface') < at('curb_kerb_aprons')
+      && at('curb_kerb_aprons') < at('curb_kerb_slopes')
+      && at('curb_kerb_slopes') < at('curb_sidewalks_joints')
+      && at('curb_sidewalks_joints') < at('curb_kerb_wings')
+      && at('curb_kerb_wings') < at('buildings'));
+    // No zoom opacity fade-ins on close-in sidewalks, kerbs, slab joints, or crosswalks.
+    for (const id of ['curb_sidewalks_joints', 'curb_kerb_aprons', 'curb_kerb_slopes', 'curb_kerb_wings', 'street_crossings']) {
+      const paint = style.layers[at(id)].paint as Record<string, unknown>;
+      const op = paint['line-opacity'] ?? paint['fill-opacity'];
+      assert.equal(typeof op, 'number', `${id} should have constant opacity`);
+    }
+    // Curb sidewalks sit above service roads/driveways and below real streets and rounded corners so the GPU clips cleanly.
+    for (const road of ['roads_other', 'roads_minor_service', 'parking_aisles']) assert.ok(at(road) < at('curb_sidewalks'), road);
+    for (const road of ['roads_link', 'roads_minor', 'roads_major', 'roads_highway', 'street_corners']) assert.ok(at('curb_kerb_wings') < at(road), road);
     assert.ok(at('curb_sidewalks_edge') < at('roads_other'));
-    for (const over of ['roads_other_cycleway', 'roads_crossings']) assert.ok(at(over) > at('curb_sidewalks_surface'), over);
-    const footpath = style.layers[at('footpath')];
-    assert.ok(footpath?.type === 'line' && at('footpath') < at('footpath_dots_1') && at('footpath_dots_1') < at('path_surface'));
+    assert.ok(at('roads_other_cycleway') > at('street_corners'));
+    // Tunnels use subtle recessed slate fill with dashed casing close in.
+    const tunnelFill = style.layers[at('roads_tunnels_minor')];
+    const tunnelCasing = style.layers[at('roads_tunnels_minor_casing')];
+    assert.ok(tunnelFill.type === 'line' && tunnelFill.layout?.['line-cap'] === 'butt');
+    assert.ok(tunnelCasing.type === 'line' && Array.isArray(tunnelCasing.paint?.['line-dasharray']));
+    const footpath = native.layers[nAt('footpath')];
+    assert.ok(footpath?.type === 'line' && nAt('footpath') < nAt('footpath_dots_1') && nAt('footpath_dots_1') < nAt('path_surface'));
     const isFootpath = (properties: Record<string, unknown>) => featureFilter(footpath.filter as never, 'layers.footpath.filter')
       .filter({ zoom: 18 }, { type: 2, properties: { kind: 'path', ...properties } });
     for (const kind_detail of ['footway', 'pedestrian']) assert.equal(isFootpath({ kind_detail }), true, kind_detail);
     assert.equal(isFootpath({ kind_detail: 'steps' }), false);
-    const steps = style.layers[at('footpath_steps')];
+    const steps = native.layers[nAt('footpath_steps')];
     assert.ok(steps?.type === 'line' && steps.layout?.['line-cap'] === 'butt');
     assert.equal(featureFilter(steps.filter as never, 'layers.footpath_steps.filter')
       .filter({ zoom: 18 }, { type: 2, properties: { kind: 'path', kind_detail: 'steps' } }), true);
@@ -371,12 +393,15 @@ test('lane lines, turn arrows and crosswalks draw on the road surface, under bri
   for (const road of ['local', 'major', 'highway'] as const) assert.equal(roadPixels18[road], widthAt(roadWidth[road], 18));
   const style = mapStyle('light');
   const at = (id: string) => style.layers.findIndex((layer) => layer.id === id);
-  for (const id of ['roads_crossings', 'street_lanes_1', 'street_arrows', 'street_crossings']) {
+  for (const id of ['street_lanes_1', 'street_arrows', 'street_crossings']) {
     assert.ok(at(id) > at('roads_highway') && at(id) > at('roads_major') && at(id) > at('roads_minor'), id + ' above roads');
     assert.ok(at(id) < at('roads_bridges_other_casing') && at(id) < at('roads_bridges_highway'), id + ' below bridges');
   }
-  // Sidewalks stay under the road fills, so only the crosswalks cross them.
-  assert.ok(at('roads_other_sidewalk') < at('roads_major'));
+  // Native style keeps basemap crossings above roads and sidewalks below road fills.
+  const native = mapStyle('light', { lazyDetails: false });
+  const nAt = (id: string) => native.layers.findIndex((layer) => layer.id === id);
+  assert.ok(nAt('roads_crossings') > nAt('roads_highway') && nAt('roads_crossings') < nAt('roads_bridges_highway'));
+  assert.ok(nAt('roads_other_sidewalk') < nAt('roads_major'));
   // The lines between lanes share out the road's drawn width: on a four-lane main road, the middle line is on the
   // centre of the road and the others a quarter of its width either side.
   const offset = (line: number) => {
@@ -400,7 +425,7 @@ test('very close in, streets are one flat colour with no outline, and crossings 
     for (const id of ['roads_minor', 'roads_major', 'roads_highway', 'roads_minor_casing', 'roads_major_casing_late', 'roads_highway_casing_late', 'roads_minor_service']) {
       assert.equal((paint(id)['line-color'] as unknown[]).at(-1), palette.streetClose, id);
     }
-    assert.ok(paint('roads_crossings')['line-dasharray'], 'zebra bars');
+    assert.ok(paint('street_crossings')['line-dasharray'], 'zebra bars');
     assert.ok(contrast(palette.streetCloseLabel, palette.streetCloseLabelHalo) >= 4.5);
   }
 });
@@ -587,15 +612,15 @@ test('close in, buildings are solid, bike lanes are subtle dashed stripes, and c
   assert.equal(bikeLayer.layout?.['line-cap'], 'butt');
   assert.ok(Array.isArray(bikeLayer.paint?.['line-dasharray']));
   assert.ok(ids.indexOf('roads_other_cycleway') > ids.indexOf('roads_highway'));
-  assert.ok(ids.indexOf('roads_other_cycleway') < ids.indexOf('roads_crossings'));
+  assert.ok(ids.indexOf('roads_other_cycleway') < ids.indexOf('street_crossings'));
   assert.ok(ids.indexOf('roads_other_cycleway') < ids.indexOf('buildings'));
   const beside = { kind: 'path', kind_detail: 'cycleway', name: 'Smithe Street' };
   const bikeFilter = featureFilter(bikeLayer.filter as never, 'layers.cycleway.filter');
   assert.equal(bikeFilter.filter({ zoom: 18 }, { type: 2, properties: beside }), true);
   assert.equal(at('roads_other_path', 'line-opacity', 18, { ...beside, name: 'Bow River Pathway' }), 1);
-  // A named footpath is a band from the zoom that shows sidewalks, so its line goes.
+  // A named footpath is a band from the zoom that shows sidewalks (17), so its line goes.
   const named = { kind: 'path', kind_detail: 'footway', name: 'Elbow Promenade' };
-  assert.deepEqual([15, 16, 18].map((zoom) => at('roads_other_path', 'line-opacity', zoom, named)), [1, 0, 0]);
+  assert.deepEqual([15, 16, 17, 18].map((zoom) => at('roads_other_path', 'line-opacity', zoom, named)), [1, 1, 0, 0]);
   // Street corners wait until zoom 17 when every road (including highways) has finished turning streetClose.
   assert.equal(layers.find((item) => item.id === 'street_corners')?.minzoom, 17);
   // Web style relies on curb_sidewalks_surface instead of duplicating street_sidewalks_surface.

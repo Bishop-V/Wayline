@@ -112,3 +112,12 @@ test('dual-carriageway # intersection emits no interior fillets inside the overl
   }
 });
 
+test('streetCornersAndJunctions returns corners, junctions, and joint caps in a single pass', () => {
+  const streets = [street(10, [-50, 0], [50, 0]), street(10, [0, -50], [0, 50])];
+  const { corners: c, junctions, jointCaps } = corners.streetCornersAndJunctions(streets);
+  assert.equal(c.length, 4);
+  assert.equal(junctions.length, 1);
+  assert.equal(jointCaps.length, 1);
+  assert.deepEqual(jointCaps[0][0], jointCaps[0].at(-1));
+});
+

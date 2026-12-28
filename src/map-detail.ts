@@ -11,8 +11,8 @@ export const mapDetail = {
   indoor: 17,
   indoorNames: 17.75,
   placeCategory: 17,
-  // Buildings fade in from here and are fully drawn at zoom 16, where Google Maps (its zoom 17) first shows them.
-  building: 15.5,
+  // Buildings appear crisp and solid at zoom 16, where Google Maps (its zoom 17) first shows them.
+  building: 16,
   buildingPart: 17,
   address: 18,
 };
@@ -21,7 +21,7 @@ export const roadBands = {
   local: { zoom: 12, labelZoom: 13.5, arrowZoom: 17 },
   trail: { zoom: 13.5, labelZoom: 15, arrowZoom: 19 },
   walkway: { zoom: 15, labelZoom: Infinity, arrowZoom: Infinity },
-  sidewalk: { zoom: 16, labelZoom: Infinity, arrowZoom: Infinity },
+  sidewalk: { zoom: 17, labelZoom: Infinity, arrowZoom: Infinity },
   access: { zoom: 15.75, labelZoom: 16.5, arrowZoom: 19 },
 };
 
@@ -56,9 +56,9 @@ export const roadWidth = {
 } satisfies Record<string, WidthStops>;
 
 /** Sidewalk bands, about 2.7 m wide on the ground from zoom 17 (tucked slightly under the curb). */
-export const sidewalkWidth: WidthStops = [[16, 2.5], [17, 7], [18, 14], [20, 56]];
+export const sidewalkWidth: WidthStops = [[17, 7], [18, 14], [20, 56]];
 /** Footpath bands, slightly slimmer than sidewalks for crisp hierarchy. */
-export const footpathWidthBand: WidthStops = [[16, 2], [17, 5.8], [18, 11.5], [20, 46]];
+export const footpathWidthBand: WidthStops = [[17, 5.8], [18, 11.5], [20, 46]];
 /** Dedicated bike lanes shown cleanly on the default map. */
 export const bikeLaneWidth: WidthStops = [[13.5, 1], [15, 1.3], [16, 1.8], [17, 2.2], [18, 3], [20, 6]];
 

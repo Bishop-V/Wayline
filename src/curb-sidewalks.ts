@@ -1,11 +1,21 @@
-import { along, length, nearest, segmentGrid, segmentsOf, sub, touch } from './ground-geometry';
+import { along, length, nearest, push, segmentGrid, segmentsOf, sub, touch } from './ground-geometry';
 import type { Position, Segment, Street } from './ground-geometry';
-import { addBendCollars, dedupeAndStitch } from './line-stitch';
+import { dedupeAndStitch } from './line-stitch';
+import { computeLoweredKerbs } from './lowered-kerbs';
+import type { BuildingPoly, ExplicitKerb, LoweredKerb } from './lowered-kerbs';
+import { computeSlabJoints } from './slab-joints';
+import type { SlabJoint } from './slab-joints';
 import type { Corner } from './street-corners';
+
+export type { BuildingPoly, ExplicitKerb, LoweredKerb, SlabJoint };
 
 /**
  * Puts sidewalks against the curb. OpenStreetMap maps a sidewalk as a line where people walk, often a few metres from
  * the street as the map draws it, which would leave a strip of bare land between the two.
+ *
+ * Because the map draws curb sidewalks below non-service streets and rounded corners, the GPU cleanly clips the
+ * street-facing edge of every sidewalk and corner arc. Only straight snapping, kink cleanup, deduplication, and
+ * standalone concentric corner arcs are needed here.
  */
 
 /** Sidewalks tuck slightly under the street and corner fillets so bends never reveal a hairline gap. */
@@ -20,17 +30,13 @@ const step = 2.5;
 const stray = 0.08;
 /** Maximum length of a perpendicular curb-ramp stub to discard. */
 const maxStubLength = 9;
-/** A sidewalk that meets a street more steeply than this (50°) is on its way over it, not beside it. */
-const overStreet = Math.cos(50 * Math.PI / 180);
-/** Sidewalks are checked for a street in their way in steps of this many metres. */
-const crossingStep = 0.5;
-/** A piece of sidewalk shorter than this between two streets is left out. */
+/** A piece of sidewalk shorter than this is left out. */
 const minPiece = 1.5;
-/** Max distance from a corner's sidewalk tangent point to bridge two separate sidewalk ways. */
+/** Max distance from a corner's sidewalk tangent point to emit a concentric corner arc bridging both arms. */
 const bridgeReach = 10;
 
 /** How far a sidewalk is from its place at the curb, and that place. */
-type Curb = { gap: number; beside: Position };
+type Curb = { gap: number; beside: Position; corner?: boolean };
 export type CurbSidewalk = { line: Position[]; surface?: string };
 
 const dot = (a: Position, b: Position) => a[0] * b[0] + a[1] * b[1];
@@ -39,27 +45,102 @@ const unit = (v: Position): Position | undefined => {
   return size > 1e-9 ? [v[0] / size, v[1] / size] : undefined;
 };
 
-/** The points along a line, no more than a step apart. */
-function steps(line: Position[]): Position[] {
-  return line.flatMap((from, i) => {
-    const to = line[i + 1];
-    if (!to) return [from];
-    const span = sub(to, from);
-    const count = Math.max(1, Math.ceil(length(span) / step));
-    return Array.from({ length: count }, (_, k) => along(from, span, k / count));
-  });
-}
-
 function lineLength(line: Position[]): number {
   let total = 0;
   for (let i = 1; i < line.length; i++) total += length(sub(line[i], line[i - 1]));
   return total;
 }
 
+/** The points along a line, no more than `step` metres apart. */
+function stepsAlong(line: Position[]): Position[] {
+  const out: Position[] = [];
+  for (let i = 0; i < line.length; i++) {
+    const from = line[i];
+    const to = line[i + 1];
+    if (!to) { out.push(from); continue; }
+    const span = sub(to, from);
+    const count = Math.max(1, Math.ceil(length(span) / step));
+    for (let k = 0; k < count; k++) out.push(along(from, span, k / count));
+  }
+  return out;
+}
+
+/** Removes sharp self-reversals and tiny sawtooth detours produced at complex offset junctions. */
+function cleanKinks(input: Position[]): Position[] {
+  let line = input.filter((p, i) => !i || length(sub(p, input[i - 1])) > 0.05);
+  for (let pass = 0; pass < 3 && line.length >= 3; pass++) {
+    const next: Position[] = [line[0]];
+    let changed = false;
+    for (let i = 1; i < line.length - 1; i++) {
+      const prev = next[next.length - 1];
+      const curr = line[i];
+      const after = line[i + 1];
+      const vIn = sub(curr, prev);
+      const vOut = sub(after, curr);
+      const lenIn = length(vIn);
+      const lenOut = length(vOut);
+      if (lenIn < 0.05 || lenOut < 0.05) { changed = true; continue; }
+      const uIn: Position = [vIn[0] / lenIn, vIn[1] / lenIn];
+      const uOut: Position = [vOut[0] / lenOut, vOut[1] / lenOut];
+      const reversal = dot(uIn, uOut) < -0.15;
+      const sawtooth = lenIn < 3.5 && lenOut < 3.5 && length(sub(after, prev)) < 0.72 * (lenIn + lenOut);
+      if (reversal || sawtooth) { changed = true; continue; }
+      next.push(curr);
+    }
+    next.push(line[line.length - 1]);
+    line = next;
+    if (!changed) break;
+  }
+  return line;
+}
+
+/** Light Douglas-Peucker simplification so curved outer edges stay smooth instead of lumpy. */
+function simplify(line: Position[], tolerance: number): Position[] {
+  if (line.length <= 2) return line;
+  const seg: Segment = { a: line[0], b: line[line.length - 1], street: 0, at: 0 };
+  let maxDist = -1;
+  let split = 0;
+  for (let i = 1; i < line.length - 1; i++) {
+    const d = nearest(line[i], seg).distance;
+    if (d > maxDist) { maxDist = d; split = i; }
+  }
+  if (maxDist <= tolerance) return [line[0], line[line.length - 1]];
+  const left = simplify(line.slice(0, split + 1), tolerance);
+  const right = simplify(line.slice(split), tolerance);
+  return [...left.slice(0, -1), ...right];
+}
+
+/** Spatial grid for rounded corners so `curb()` runs in O(1) instead of O(C). */
+function cornerGrid(corners: Corner[], margin: number) {
+  const cell = 50;
+  const grid = new Map<string, Corner[]>();
+  for (const corner of corners) {
+    const reach = corner.radius + margin;
+    for (let x = Math.floor((corner.centre[0] - reach) / cell); x <= Math.floor((corner.centre[0] + reach) / cell); x++) {
+      for (let y = Math.floor((corner.centre[1] - reach) / cell); y <= Math.floor((corner.centre[1] + reach) / cell); y++) {
+        push(grid, `${x},${y}`, corner);
+      }
+    }
+  }
+  return (point: Position) => grid.get(`${Math.floor(point[0] / cell)},${Math.floor(point[1] / cell)}`) ?? [];
+}
+
 /** Where a sidewalk of this half width sits against a street's straight curb (tucked under by `curbOverlap`). */
-function besideStreet(point: Position, half: number, segment: Segment, street: Street): Curb | undefined {
+function besideStreet(
+  point: Position,
+  half: number,
+  segment: Segment,
+  street: Street,
+  terminal: { start: boolean; end: boolean },
+): Curb | undefined {
   const { t, distance } = nearest(point, segment);
   if (distance < touch) return;
+  const dir = unit(sub(segment.b, segment.a));
+  if (dir) {
+    // At a T-junction stem end that terminates on another street, don't let its butt-capped end bulge the far-side curb.
+    if (t <= 1e-4 && segment.at === 0 && terminal.start && dot(sub(point, segment.a), [-dir[0], -dir[1]]) > 0.15) return;
+    if (t >= 1 - 1e-4 && segment.at === street.line.length - 2 && terminal.end && dot(sub(point, segment.b), dir) > 0.15) return;
+  }
   const reach = Math.max(0.1, street.width / 2 + half - curbOverlap);
   const centre = along(segment.a, sub(segment.b, segment.a), t);
   return { gap: distance - (street.width / 2 + half), beside: along(centre, sub(point, centre), reach / distance) };
@@ -72,16 +153,27 @@ function besideCorner(point: Position, half: number, { centre, radius, from, swe
   if (reach <= 0 || distance < 0.01) return;
   const full = Math.PI * 2;
   const turn = ((Math.atan2(out[1], out[0]) - from) * Math.sign(sweep) % full + full) % full;
-  // Past either straight curb it is in the street, which places it itself.
   if (turn > Math.abs(sweep) || distance * Math.max(Math.cos(turn), Math.cos(Math.abs(sweep) - turn)) > radius) return;
-  return { gap: reach - distance, beside: along(centre, out, reach / distance) };
+  return { gap: reach - distance, beside: along(centre, out, reach / distance), corner: true };
 }
 
 /** Of the places a sidewalk could take, the one at the curb nearest to it. A point well inside a street has none. */
 function nearestCurb(curbs: (Curb | undefined)[], half: number): Curb | undefined {
-  let best: Curb | undefined;
-  for (const curb of curbs) if (curb && (!best || curb.gap < best.gap)) best = curb;
-  return best && best.gap <= widest && best.gap >= -half * 2 ? best : undefined;
+  let bestCorner: Curb | undefined;
+  let bestStreet: Curb | undefined;
+  for (const curb of curbs) {
+    if (!curb || curb.gap > widest || curb.gap < -half * 2) continue;
+    if (curb.corner) {
+      if (!bestCorner || curb.gap < bestCorner.gap) bestCorner = curb;
+    } else if (!bestStreet || curb.gap < bestStreet.gap) {
+      bestStreet = curb;
+    }
+  }
+  if (bestCorner && bestCorner.gap >= -half && (!bestStreet || bestCorner.gap <= bestStreet.gap + 0.5)) return bestCorner;
+  if (bestCorner && !bestStreet) return bestCorner;
+  if (bestStreet && !bestCorner) return bestStreet;
+  if (bestCorner && bestStreet) return bestCorner.gap < bestStreet.gap ? bestCorner : bestStreet;
+  return undefined;
 }
 
 /** Leaves out each run of curbs that is never close enough to begin with. */
@@ -94,30 +186,22 @@ function withoutLawns(curbs: (Curb | undefined)[]) {
   });
 }
 
-/** The sidewalk centreline radius and tangent points concentric with a rounded corner, with short straight collars. */
+/** The sidewalk centreline radius and tangent points concentric with a rounded corner. */
 function cornerSidewalk(corner: Corner, half: number) {
   const swRadius = corner.radius - half + curbOverlap;
   if (swRadius <= 0.1) return;
   const start = along(corner.centre, sub(corner.start, corner.centre), swRadius / corner.radius);
   const end = along(corner.centre, sub(corner.end, corner.centre), swRadius / corner.radius);
-  const collarStart = along(start, corner.armA, 0.5);
-  const collarEnd = along(end, corner.armB, 0.5);
-  const arc = (reverse = false): Position[] => {
-    const curve = Array.from({ length: 9 }, (_, i): Position => {
-      const t = reverse ? 1 - i / 8 : i / 8;
-      const angle = corner.from + corner.sweep * t;
-      return [corner.centre[0] + swRadius * Math.cos(angle), corner.centre[1] + swRadius * Math.sin(angle)];
-    });
-    return reverse ? [collarEnd, ...curve, collarStart] : [collarStart, ...curve, collarEnd];
-  };
-  return { start, end, radius: swRadius, arc };
+  const segments = 12;
+  const curve = Array.from({ length: segments + 1 }, (_, i): Position => {
+    const angle = corner.from + corner.sweep * (i / segments);
+    return [corner.centre[0] + swRadius * Math.cos(angle), corner.centre[1] + swRadius * Math.sin(angle)];
+  });
+  return { start, end, curve };
 }
 
-/**
- * True if a point lies on the curb side of arm `arm` near `tangent` (within `maxAlong` going away from the junction
- * and `maxAcross` perpendicular to the arm).
- */
-function alongArm(point: Position, tangent: Position, arm: Position, maxAlong = 10, maxAcross = 6): number | undefined {
+/** Distance along arm `arm` if `point` lies on its curb side near `tangent`, otherwise `undefined`. */
+function alongArm(point: Position, tangent: Position, arm: Position, maxAlong: number, maxAcross: number): number | undefined {
   const delta = sub(point, tangent);
   const s = dot(delta, arm);
   const across = Math.abs(delta[0] * -arm[1] + delta[1] * arm[0]);
@@ -125,9 +209,43 @@ function alongArm(point: Position, tangent: Position, arm: Position, maxAlong = 
   return undefined;
 }
 
+/** Subtract segments of `line` that lie within `tolerance` of an already-kept parallel surfaced sidewalk. */
+function subtractCovered(line: Position[], nearSurfaced: (p: Position) => Segment[], tolerance: number): Position[][] {
+  const pieces: Position[][] = [];
+  let current: Position[] = [];
+  const flush = () => {
+    if (current.length >= 2 && lineLength(current) >= minPiece) pieces.push(current);
+    current = [];
+  };
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const b = line[i];
+    const span = sub(b, a);
+    const len = length(span);
+    const dir = unit(span);
+    if (!dir || len < 0.05) continue;
+    const count = Math.max(1, Math.ceil(len / 1.0));
+    for (let k = 0; k < count; k++) {
+      const p0 = along(a, span, k / count);
+      const p1 = along(a, span, (k + 1) / count);
+      const mid = along(a, span, (k + 0.5) / count);
+      const covered = nearSurfaced(mid).some((seg) => {
+        const sDir = unit(sub(seg.b, seg.a));
+        return sDir && Math.abs(dot(dir, sDir)) > 0.85 && nearest(mid, seg).distance <= tolerance;
+      });
+      if (covered) flush();
+      else {
+        if (!current.length) current.push(p0);
+        current.push(p1);
+      }
+    }
+  }
+  flush();
+  return pieces;
+}
+
 /** Moves sidewalks to the curbs of the streets and rounded corners beside them, for lines and widths in metres. */
 export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width: number) {
-  // Sidewalks follow streets, not service alleys or driveways.
   const streets = allStreets.filter((street) => !street.service);
   const corners = allCorners.filter((corner) => !corner.service);
   const half = width / 2;
@@ -135,18 +253,16 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
   const streetSegments = segmentsOf(streets);
   const near = segmentGrid(streetSegments, widest + half + maxStreetHalf);
   const stubGrid = segmentGrid(streetSegments, maxStreetHalf + half + 2);
-  const swCorners = corners.flatMap((corner) => {
-    const sw = cornerSidewalk(corner, half);
-    return sw ? [{ corner, sw }] : [];
-  });
-
-  const insideRoad = (point: Position, margin: number): boolean =>
-    stubGrid(point).some((seg) => nearest(point, seg).distance < streets[seg.street].width / 2 + margin);
+  const meetsOtherStreet = (pt: Position, streetIdx: number) =>
+    stubGrid(pt).some((seg) => seg.street !== streetIdx && nearest(pt, seg).distance <= streets[seg.street].width / 2 + 0.5);
+  const terminalJunctions = streets.map((st, idx) => ({
+    start: st.line.length >= 2 && meetsOtherStreet(st.line[0], idx),
+    end: st.line.length >= 2 && meetsOtherStreet(st.line[st.line.length - 1], idx),
+  }));
+  const nearCorners = cornerGrid(corners, widest + 2);
 
   const isCurbStub = (line: Position[]): boolean => {
-    if (line.length < 2) return true;
-    const total = lineLength(line);
-    if (total > maxStubLength) return false;
+    if (line.length < 2 || lineLength(line) > maxStubLength) return line.length < 2;
     const dir = unit(sub(line[line.length - 1], line[0]));
     if (!dir) return true;
     for (const end of [line[0], line[line.length - 1]]) {
@@ -162,12 +278,15 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     return false;
   };
 
-  const curb = (point: Position) => nearestCurb([
-    ...near(point).map((segment) => besideStreet(point, half, segment, streets[segment.street])),
-    ...corners.filter(({ centre, radius }) => length(sub(point, centre)) < radius + widest).map((corner) => besideCorner(point, half, corner)),
-  ], half);
+  const curb = (point: Position) => {
+    const localCorners = nearCorners(point);
+    return nearestCurb([
+      ...near(point).map((segment) => besideStreet(point, half, segment, streets[segment.street], terminalJunctions[segment.street])),
+      ...localCorners.map((corner) => besideCorner(point, half, corner)),
+    ], half);
+  };
 
-  /** The points between two at the curb that keep the line against it, so no land shows between it and the street. */
+  /** Subdivides between two snapped curb points to keep the line tight against curved curbs without folding back. */
   const between = (from: Position, to: Position, depth = 6): Position[] => {
     const span = sub(to, from);
     if (!depth || length(span) < 0.4) return [];
@@ -175,189 +294,69 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     const place = curb(middle)?.beside;
     if (!place || length(sub(place, middle)) < stray) return [];
     if (length(sub(place, middle)) > length(span)) return [];
+    if (dot(sub(place, from), span) < 0 || dot(sub(to, place), span) < 0) return [];
     return [...between(from, place, depth - 1), place, ...between(place, to, depth - 1)];
-  };
-
-  /**
-   * Replaces corner-crossing transitions within a snapped line with smooth concentric corner arcs.
-   * Each corner is checked at most once, replacing the whole slice spanning armA..armB only when
-   * the existing points deviate from the arc (e.g. a wide downtown corner or sharp jump).
-   */
-  const wrapWithinLine = (moved: Position[]): Position[] => {
-    if (moved.length < 2 || !swCorners.length) return moved;
-    let current = moved;
-    for (const { corner, sw } of swCorners) {
-      if (current.length < 2) break;
-      // Locate the first and last points near each arm's tangent.
-      const onA: number[] = [];
-      const onB: number[] = [];
-      for (let i = 0; i < current.length; i++) {
-        const p = current[i];
-        if (length(sub(p, corner.centre)) > corner.radius + widest) continue;
-        if (alongArm(p, sw.start, corner.armA, bridgeReach, 5) !== undefined) onA.push(i);
-        if (alongArm(p, sw.end, corner.armB, bridgeReach, 5) !== undefined) onB.push(i);
-      }
-      if (!onA.length || !onB.length) continue;
-
-      // Pick the pair that flanks the corner transition cleanly (from outside tangent toward the corner).
-      // Points at the corner itself can be near both arms, so the arms' middles say which comes first.
-      const aBeforeB = onA[0] + onA[onA.length - 1] < onB[0] + onB[onB.length - 1];
-      const reverse = !aBeforeB;
-      const startCandidates = reverse ? onB : onA;
-      const endCandidates = reverse ? onA : onB;
-      const startTan = reverse ? sw.end : sw.start;
-      const startArm = reverse ? corner.armB : corner.armA;
-      const endTan = reverse ? sw.start : sw.end;
-      const endArm = reverse ? corner.armA : corner.armB;
-
-      // Entry index: last point on entry arm still outside its 0.5 m straight collar.
-      let entryIdx = -1;
-      for (const idx of startCandidates) {
-        const s = dot(sub(current[idx], startTan), startArm);
-        if (s >= 0.5) entryIdx = idx;
-      }
-      // Exit index: first point after entry on exit arm outside its 0.5 m straight collar.
-      let exitIdx = -1;
-      if (entryIdx >= 0) {
-        for (const idx of endCandidates) {
-          if (idx <= entryIdx) continue;
-          const s = dot(sub(current[idx], endTan), endArm);
-          if (s >= 0.5) { exitIdx = idx; break; }
-        }
-      }
-      if (entryIdx < 0 || exitIdx < 0 || exitIdx <= entryIdx) continue;
-
-      const arcPts = sw.arc(reverse);
-      const before = current.slice(0, entryIdx + 1);
-      const after = current.slice(exitIdx);
-      if (length(sub(before[before.length - 1], arcPts[0])) < 0.35) before.pop();
-      if (length(sub(after[0], arcPts[arcPts.length - 1])) < 0.35) after.shift();
-      current = [...before, ...arcPts, ...after];
-    }
-    return current.filter((point, i) => !i || length(sub(point, current[i - 1])) > 0.05);
   };
 
   const snapOne = (sidewalk: Position[]): Position[] => {
     if (isCurbStub(sidewalk)) return [];
-    const points = steps(sidewalk);
-    const curbs = withoutLawns(points.map(curb));
-    const moved = points.flatMap((point, i) => {
+    const stepped = stepsAlong(sidewalk);
+    const curbs = withoutLawns(stepped.map((point) => curb(point)));
+    const moved = stepped.flatMap((point, i) => {
       const here = curbs[i]?.beside, before = curbs[i - 1]?.beside;
       return [...(here && before ? between(before, here) : []), here ?? point];
     });
-    // Drop interior points trapped deep inside a roadbed when crossing a wide corner.
-    const trimmed = moved.filter((point, i) => i === 0 || i === moved.length - 1 || !insideRoad(point, -0.5));
-    const deduped = trimmed.filter((point, i) => !i || length(sub(point, trimmed[i - 1])) > 0.05);
-    if (deduped.length < 2) return [];
-    return addBendCollars(wrapWithinLine(deduped), 0.6);
-  };
-
-  /** Trims endpoint overshoot past a corner's 0.5 m straight collar along its arm, clipping 2-point blocks too. */
-  const trimEndAtTangent = (line: Position[], atEnd: boolean, tangent: Position, arm: Position): Position[] => {
-    const copy = atEnd ? [...line] : [...line].reverse();
-    while (copy.length > 2) {
-      const last = copy[copy.length - 1];
-      if (dot(sub(last, tangent), arm) < 0.5) copy.pop();
-      else break;
-    }
-    if (copy.length >= 2) {
-      const prev = copy[copy.length - 2];
-      const last = copy[copy.length - 1];
-      const sPrev = dot(sub(prev, tangent), arm);
-      const sLast = dot(sub(last, tangent), arm);
-      if (sLast < 0.5 && sPrev > 0.5) {
-        copy[copy.length - 1] = along(prev, sub(last, prev), (sPrev - 0.5) / (sPrev - sLast));
-      }
-    }
-    return atEnd ? copy : copy.reverse();
-  };
-
-  /** Bridges separate sidewalk polylines ending near the same rounded corner. */
-  const bridgeCorners = (items: CurbSidewalk[]): CurbSidewalk[] => {
-    if (!swCorners.length || items.length < 2) return items;
-    const active = items.map((item) => ({ line: [...item.line], surface: item.surface }));
-    const headingAway = (line: Position[], atEnd: boolean): Position | undefined =>
-      atEnd ? unit(sub(line[line.length - 1], line[line.length - 2])) : unit(sub(line[0], line[1]));
-
-    for (const { corner, sw } of swCorners) {
-      const findEnd = (tangent: Position, arm: Position, exclude?: number) => {
-        let best: { idx: number; atEnd: boolean; dist: number; alongDist: number } | undefined;
-        for (let i = 0; i < active.length; i++) {
-          if (i === exclude || active[i].line.length < 2) continue;
-          for (const atEnd of [false, true]) {
-            const pt = atEnd ? active[i].line[active[i].line.length - 1] : active[i].line[0];
-            const s = alongArm(pt, tangent, arm, bridgeReach, 4.5);
-            if (s === undefined) continue;
-            // Line should approach the corner (its outward endpoint direction points toward the junction).
-            const dir = headingAway(active[i].line, atEnd);
-            if (!dir || dot(dir, arm) > -0.5) continue;
-            const dist = length(sub(pt, tangent));
-            if (!best || dist < best.dist) best = { idx: i, atEnd, dist, alongDist: s };
-          }
-        }
-        return best;
-      };
-
-      const onA = findEnd(sw.start, corner.armA);
-      if (!onA) continue;
-      const onB = findEnd(sw.end, corner.armB, onA.idx);
-      if (!onB) continue;
-
-      const sA = active[onA.idx].surface;
-      const sB = active[onB.idx].surface;
-      // Only merge if surfaces match, or one is default (undefined).
-      if (sA && sB && sA !== sB) continue;
-
-      const first = trimEndAtTangent(active[onA.idx].line, onA.atEnd, sw.start, corner.armA);
-      const second = trimEndAtTangent(active[onB.idx].line, onB.atEnd, sw.end, corner.armB);
-      const orientedFirst = onA.atEnd ? first : [...first].reverse();
-      const orientedSecond = onB.atEnd ? [...second].reverse() : second;
-      const mergedLine = [...orientedFirst, ...sw.arc(false), ...orientedSecond]
-        .filter((p, i, arr) => !i || length(sub(p, arr[i - 1])) > 0.05);
-
-      active[onA.idx] = { line: mergedLine, surface: sA ?? sB };
-      active[onB.idx] = { line: [], surface: undefined };
-    }
-    return active.filter((item) => item.line.length >= 2);
+    const cleaned = simplify(cleanKinks(moved), 0.05);
+    return cleaned.length >= 2 ? cleaned : [];
   };
 
   /**
-   * Leaves out the stretches that go over a street, as sidewalks draw above the roads: a crosswalk is painted there.
-   * One that runs beside a street stays whole, also where the street is drawn wider than it is, and so does one that
-   * goes over a lane or a driveway. Each end stops with its rounded tip at the curb.
+   * Emits standalone concentric corner arcs wherever snapped sidewalks approach both arms of a rounded corner.
+   * Drawing corner arcs as separate features avoids brittle polyline splicing; overlapping edges merge cleanly
+   * because `curb_sidewalks_edge` draws below the fills and `street_corners` clips the roadbed above.
    */
-  const clearOfStreets = (line: Position[]): Position[][] => {
-    const inTheWay = (point: Position, heading: Position) => streetSegments.length > 0 && stubGrid(point).some((segment) => {
-      const reach = streets[segment.street].width / 2 + half - curbOverlap - 0.2;
-      const street = unit(sub(segment.b, segment.a));
-      return street !== undefined && Math.abs(dot(heading, street)) < overStreet && nearest(point, segment).distance < reach;
-    });
-    const pieces: Position[][] = [];
-    let piece: Position[] = [];
-    const finish = () => {
-      if (piece.length > 1 && lineLength(piece) >= minPiece) pieces.push(piece);
-      piece = [];
-    };
-    for (let i = 1; i < line.length; i++) {
-      const span = sub(line[i], line[i - 1]), heading = unit(span);
-      if (!heading) continue;
-      const count = Math.max(1, Math.ceil(length(span) / crossingStep));
-      let last: Position | undefined;
-      for (let k = 0; k <= count; k++) {
-        const point = along(line[i - 1], span, k / count);
-        if (inTheWay(point, heading)) {
-          if (last) piece.push(last);
-          last = undefined;
-          finish();
-        } else {
-          if (!piece.length) piece.push(point);
-          last = point;
+  const cornerArcs = (items: CurbSidewalk[]): CurbSidewalk[] => {
+    if (!corners.length || !items.length) return [];
+    const cell = 30;
+    type Sample = { pt: Position; surface?: string };
+    const grid = new Map<string, Sample[]>();
+    for (const { line, surface } of items) {
+      for (const pt of line) {
+        push(grid, `${Math.floor(pt[0] / cell)},${Math.floor(pt[1] / cell)}`, { pt, surface });
+      }
+    }
+    const nearby = (pt: Position): Sample[] => {
+      const cx = Math.floor(pt[0] / cell);
+      const cy = Math.floor(pt[1] / cell);
+      const out: Sample[] = [];
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const list = grid.get(`${cx + dx},${cy + dy}`);
+          if (list) for (const s of list) out.push(s);
         }
       }
-      if (last) piece.push(last);
+      return out;
+    };
+
+    const arcs: CurbSidewalk[] = [];
+    for (const corner of corners) {
+      const sw = cornerSidewalk(corner, half);
+      if (!sw) continue;
+      let bestA: { s: number; surface?: string } | undefined;
+      let bestB: { s: number; surface?: string } | undefined;
+      for (const sample of nearby(corner.centre)) {
+        const sA = alongArm(sample.pt, sw.start, corner.armA, bridgeReach, 4.5);
+        if (sA !== undefined && sA >= 0 && (!bestA || sA < bestA.s)) bestA = { s: sA, surface: sample.surface };
+        const sB = alongArm(sample.pt, sw.end, corner.armB, bridgeReach, 4.5);
+        if (sB !== undefined && sB >= 0 && (!bestB || sB < bestB.s)) bestB = { s: sB, surface: sample.surface };
+      }
+      if (!bestA || !bestB) continue;
+      const startExt = along(sw.start, corner.armA, Math.max(0.5, Math.min(bridgeReach, bestA.s + 0.5)));
+      const endExt = along(sw.end, corner.armB, Math.max(0.5, Math.min(bridgeReach, bestB.s + 0.5)));
+      const surface = bestA.surface && bestA.surface === bestB.surface ? bestA.surface : undefined;
+      arcs.push({ line: [startExt, ...sw.curve, endExt], ...(surface ? { surface } : {}) });
     }
-    finish();
-    return pieces.map((points) => points.filter((point, i) => !i || length(sub(point, points[i - 1])) > 0.01));
+    return arcs;
   };
 
   /** Computes the link path from `inside`, its next point back, through `end`, to the moved curb sidewalk. */
@@ -375,15 +374,39 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     return [start, end, here.beside];
   };
 
+  const makeFootpathExtender = (rawSidewalks: Position[][]) => {
+    const nearRaw = rawSidewalks.length ? segmentGrid(segmentsOf(rawSidewalks.map((line) => ({ line, width: 0 })))) : undefined;
+    const touchesRaw = (pt: Position) => Boolean(nearRaw && nearRaw(pt).some((seg) => nearest(pt, seg).distance <= touch));
+    const extendEnd = (end: Position, inside: Position): Position[] => {
+      if (!touchesRaw(end)) return [end];
+      const here = curb(end);
+      if (!here || here.gap <= touch) return [end];
+      const back = sub(inside, end), size = length(back);
+      for (let walked = 0.25; size && walked <= here.gap * 2 + curbOverlap; walked += 0.25) {
+        const ahead = along(end, back, -walked / size);
+        const gap = curb(ahead)?.gap;
+        if (gap === undefined) break;
+        if (gap <= -curbOverlap) return [ahead];
+      }
+      return [end, here.beside];
+    };
+    return (footpath: Position[]): Position[] => {
+      if (footpath.length < 2 || !nearRaw) return footpath;
+      const startExt = extendEnd(footpath[0], footpath[1]).reverse();
+      const endExt = extendEnd(footpath[footpath.length - 1], footpath[footpath.length - 2]);
+      const middle = footpath.slice(1, -1);
+      return [...startExt, ...middle, ...endExt].filter((p, i, arr) => !i || length(sub(p, arr[i - 1])) > 0.05);
+    };
+  };
+
   return {
     line: snapOne,
-    /** Snaps, filters curb stubs, bridges separate ways around corners, and deduplicates overlapping ribbons. */
+    /** Snaps, deduplicates overlapping ribbons, subtracts plain overlaps under surfaced ones, and adds corner arcs. */
     lines(sidewalks: CurbSidewalk[]): CurbSidewalk[] {
       const snapped = sidewalks.flatMap((sw) => {
         const line = snapOne(sw.line);
         return line.length >= 2 ? [{ line, surface: sw.surface }] : [];
       });
-      // Deduplicate within surface groups first, keeping surfaced entries ahead of plain ones.
       const bySurface = new Map<string, Position[][]>();
       for (const item of snapped) {
         const key = item.surface ?? '';
@@ -391,50 +414,41 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
         if (list) list.push(item.line);
         else bySurface.set(key, [item.line]);
       }
+      const dedupeTol = Math.max(1.6, width * 0.7);
       const deduped: CurbSidewalk[] = [];
       for (const [key, group] of bySurface) {
-        for (const line of dedupeAndStitch(group, 1.2)) {
+        for (const line of dedupeAndStitch(group, dedupeTol)) {
           deduped.push({ line, ...(key ? { surface: key } : {}) });
         }
       }
-      // If a plain (unsurfaced) sidewalk duplicates a surfaced sidewalk on the same curb, prefer the surfaced one.
       const surfacedSegs = segmentsOf(deduped.filter((d) => d.surface).map((d) => ({ line: d.line, width: 0 })));
-      const surfacedGrid = segmentGrid(surfacedSegs, 1.5);
-      const filtered = deduped.filter((item) => {
-        if (item.surface || !surfacedSegs.length) return true;
-        const pts = steps(item.line);
-        const covered = pts.filter((p) => surfacedGrid(p).some((seg) => nearest(p, seg).distance <= 1.2)).length;
-        return covered < pts.length * 0.8;
-      });
-      return bridgeCorners(filtered).flatMap((item) => clearOfStreets(addBendCollars(item.line, 0.6))
-        .map((line) => ({ ...item, line })));
+      const surfacedTol = Math.max(1.5, width * 0.65);
+      const surfacedGrid = surfacedSegs.length ? segmentGrid(surfacedSegs, surfacedTol + 0.3) : undefined;
+      const filtered: CurbSidewalk[] = [];
+      for (const item of deduped) {
+        if (item.surface || !surfacedGrid) {
+          filtered.push(item);
+        } else {
+          for (const piece of subtractCovered(item.line, surfacedGrid, surfacedTol)) {
+            filtered.push({ line: piece });
+          }
+        }
+      }
+      return [...filtered, ...cornerArcs(filtered)];
     },
     link,
-    /**
-     * Extends either endpoint of a footpath that met a raw mapped sidewalk so it reaches the moved curb sidewalk
-     * directly, with no overlapping stub piece.
-     */
     extendFootpath(footpath: Position[], rawSidewalks: Position[][]): Position[] {
-      if (footpath.length < 2 || !rawSidewalks.length) return footpath;
-      const nearRaw = segmentGrid(segmentsOf(rawSidewalks.map((line) => ({ line, width: 0 }))));
-      const touchesRaw = (pt: Position) => nearRaw(pt).some((seg) => nearest(pt, seg).distance <= touch);
-      const extendEnd = (end: Position, inside: Position): Position[] => {
-        if (!touchesRaw(end)) return [end];
-        const here = curb(end);
-        if (!here || here.gap <= touch) return [end];
-        const back = sub(inside, end), size = length(back);
-        for (let walked = 0.25; size && walked <= here.gap * 2 + curbOverlap; walked += 0.25) {
-          const ahead = along(end, back, -walked / size);
-          const gap = curb(ahead)?.gap;
-          if (gap === undefined) break;
-          if (gap <= -curbOverlap) return [ahead];
-        }
-        return [end, here.beside];
-      };
-      const startExt = extendEnd(footpath[0], footpath[1]).reverse();
-      const endExt = extendEnd(footpath[footpath.length - 1], footpath[footpath.length - 2]);
-      const middle = footpath.slice(1, -1);
-      return [...startExt, ...middle, ...endExt].filter((p, i, arr) => !i || length(sub(p, arr[i - 1])) > 0.05);
+      return makeFootpathExtender(rawSidewalks)(footpath);
+    },
+    extendFootpaths(footpaths: Position[][], rawSidewalks: Position[][]): Position[][] {
+      const extend = makeFootpathExtender(rawSidewalks);
+      return footpaths.map(extend);
+    },
+    loweredKerbs(curbLines: CurbSidewalk[], explicitKerbs: ExplicitKerb[] = [], buildings: BuildingPoly[] = []): LoweredKerb[] {
+      return computeLoweredKerbs(allStreets, allCorners, curbLines, width, explicitKerbs, buildings);
+    },
+    slabJoints(curbLines: CurbSidewalk[], kerbs: LoweredKerb[] = []): SlabJoint[] {
+      return computeSlabJoints(curbLines, kerbs, width);
     },
   };
 }
