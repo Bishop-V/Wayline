@@ -23,7 +23,11 @@ Measured on Vancouver to New Westminster, 624 tiles over some 100 square kilomet
 
 ### Bridges
 
-The basemap says that a street is on a bridge, but not how high. What it keeps is where lines meet: two bridges that cross without a shared point are over each other. The one on top is the one with the higher `layer`, where that is known, and otherwise a ramp, then the higher class of road. Each bridge has an edge down both sides, open where another bridge joins it and fading out where it comes down to the ground.
+The basemap says that a street is on a bridge, but not how high. What it keeps is where lines meet: two bridges that cross without a shared point are over each other. The one on top is the one with the higher `layer`, where that is known, and otherwise a ramp, then the higher class of road. Each bridge has an edge down both sides, open where another bridge joins it and fading out where it comes down to the ground. A footbridge the map has no outline for gets one as wide as its paths.
+
+### Passages
+
+The map marks a way through a building as a tunnel. A tunnel of at most 60 metres that is mostly inside a building, with a way on the ground at both mouths, is drawn on the ground up to the walls and faintly over the building, bending into the way at each mouth, with the square ends of the map's own lines painted over. Other tunnels are left as they are.
 
 ## Where things are
 
@@ -34,6 +38,7 @@ The basemap says that a street is on a bridge, but not how high. What it keeps i
 - `kerb.rs`: kerbs lowered for lanes, and for people where that is mapped
 - `crossing.rs`: crosswalks
 - `deck.rs`: bridges
+- `passage.rs`: lanes and streets through buildings
 - `walkway.rs`: the paths on bridges
 - `plane.rs`: polygons and lines in metres, on `i_overlay`
 - `tile.rs`: reading the basemap's tiles at zoom 15 and writing tiles at zoom 16
