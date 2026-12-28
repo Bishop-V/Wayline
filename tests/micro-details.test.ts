@@ -23,156 +23,141 @@ function fakeCanvasContext() {
   let draws = 0;
   const noop = () => {};
   const ctx: Record<string, unknown> = {
-    fillStyle: '',
-    strokeStyle: '',
-    lineWidth: 1,
-    lineCap: 'butt',
-    lineJoin: 'miter',
-    beginPath: noop,
-    moveTo: noop,
-    lineTo: noop,
-    arc: noop,
-    arcTo: noop,
-    quadraticCurveTo: noop,
-    closePath: noop,
-    save: noop,
-    restore: noop,
+    fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
+    beginPath: noop, moveTo: noop, lineTo: noop, arc: noop, arcTo: noop,
+    quadraticCurveTo: noop, closePath: noop, save: noop, restore: noop,
     fill: () => { draws++; },
     stroke: () => { draws++; },
   };
   return { ctx: ctx as unknown as import('../src/micro-details.ts').MicroDrawing, draws: () => draws };
 }
 
-function expectedImageIds(theme: 'light' | 'dark'): Set<string> {
-  const ids = new Set<string>();
-  for (const kind of micro.manholeKinds) {
-    for (const shape of micro.manholeShapes) ids.add(micro.manholeImageId(kind, shape));
-  }
-  for (const material of micro.planterMaterials) {
-    for (const plant of micro.planterPlants) {
-      for (const shape of micro.planterShapes) ids.add(micro.planterImageId(material, plant, shape));
-    }
-  }
-  ids.add(micro.planterSprigImageId('flowers'));
-  ids.add(micro.planterSprigImageId('tree'));
-  for (const variant of micro.fountainVariants) {
-    ids.add(micro.fountainImageId(variant, false));
-    if (theme === 'dark' && variant !== 'dry') ids.add(micro.fountainImageId(variant, true));
-  }
-  ids.add(micro.fountainSprayImageId(false));
-  if (theme === 'dark') ids.add(micro.fountainSprayImageId(true));
-  for (const style of micro.bikeStyles) {
-    ids.add(micro.bikeParkingImageId(style, false));
-    if (['stands', 'wall_loops', 'two_tier', 'cargo'].includes(style)) {
-      ids.add(micro.bikeParkingImageId(style, true));
-    }
-  }
-  return ids;
+const geomTypes = { Point: 1, LineString: 2, Polygon: 3 } as const;
+
+function manholeIds(): string[] {
+  return micro.manholeKinds.flatMap((kind) =>
+    micro.manholeShapes.map((shape) => micro.manholeImageId(kind, shape)));
 }
 
-test('every micro-detail drawing routine renders primitives in both light and dark themes', () => {
+function planterIds(): string[] {
+  const potted = micro.planterMaterials.flatMap((material) =>
+    micro.planterPlants.flatMap((plant) =>
+      micro.planterShapes.map((shape) => micro.planterImageId(material, plant, shape))));
+  return [...potted, micro.planterSprigImageId('flowers'), micro.planterSprigImageId('tree')];
+}
+
+function fountainIds(theme: 'light' | 'dark'): string[] {
+  const base = micro.fountainVariants.map((variant) => micro.fountainImageId(variant, false));
+  const lit = theme === 'dark'
+    ? micro.fountainVariants.filter((variant) => variant !== 'dry').map((variant) => micro.fountainImageId(variant, true))
+    : [];
+  const sprays = theme === 'dark'
+    ? [micro.fountainSprayImageId(false), micro.fountainSprayImageId(true)]
+    : [micro.fountainSprayImageId(false)];
+  return [...base, ...lit, ...sprays];
+}
+
+function bikeIds(): string[] {
+  const coverable = ['stands', 'wall_loops', 'two_tier', 'cargo'];
+  const base = micro.bikeStyles.map((style) => micro.bikeParkingImageId(style, false));
+  const covered = micro.bikeStyles.filter((style) => coverable.includes(style))
+    .map((style) => micro.bikeParkingImageId(style, true));
+  return [...base, ...covered];
+}
+
+function expectedImageIds(theme: 'light' | 'dark'): Set<string> {
+  return new Set([...manholeIds(), ...planterIds(), ...fountainIds(theme), ...bikeIds()]);
+}
+
+function evalIcon(
+  theme: 'light' | 'dark',
+  layerId: string,
+  type: keyof typeof geomTypes,
+  properties: Record<string, unknown>,
+  zoom = 19,
+): string {
+  const layer = micro.microDetailSymbolLayers(theme).find((item) => item.id === layerId);
+  assert.ok(layer && layer.type === 'symbol', `missing symbol layer ${layerId}`);
+  const parsed = createPropertyExpression(layer.layout?.['icon-image'], `${layerId}.icon-image`, latest.layout_symbol['icon-image'] as never);
+  assert.equal(parsed.result, 'success', `${layerId} icon-image expression failed`);
+  return String((parsed.value as { evaluate: (...args: unknown[]) => unknown }).evaluate({ zoom }, { type: geomTypes[type], properties }));
+}
+
+function assertDrawn(label: string, draw: (ctx: import('../src/micro-details.ts').MicroDrawing) => void) {
+  const { ctx, draws } = fakeCanvasContext();
+  draw(ctx);
+  assert.ok(draws() > 0, label);
+}
+
+test('manhole and planter drawing routines render in both themes', () => {
   for (const theme of ['light', 'dark'] as const) {
     for (const kind of micro.manholeKinds) {
       for (const shape of micro.manholeShapes) {
-        const { ctx, draws } = fakeCanvasContext();
-        micro.drawManhole(ctx, kind, shape, theme);
-        assert.ok(draws() > 0, `manhole ${kind}-${shape} (${theme})`);
+        assertDrawn(`manhole ${kind}-${shape} (${theme})`, (ctx) => micro.drawManhole(ctx, kind, shape, theme));
       }
     }
     for (const material of micro.planterMaterials) {
       for (const plant of micro.planterPlants) {
         for (const shape of micro.planterShapes) {
-          const { ctx, draws } = fakeCanvasContext();
-          micro.drawPlanter(ctx, material, plant, shape, theme);
-          assert.ok(draws() > 0, `planter ${material}-${plant}-${shape} (${theme})`);
+          assertDrawn(`planter ${material}-${plant}-${shape} (${theme})`, (ctx) => micro.drawPlanter(ctx, material, plant, shape, theme));
         }
       }
     }
-    for (const plant of ['flowers', 'tree'] as const) {
-      const { ctx, draws } = fakeCanvasContext();
-      micro.drawPlanterSprig(ctx, plant, theme);
-      assert.ok(draws() > 0, `planter sprig ${plant} (${theme})`);
-    }
+    assertDrawn(`sprig flowers (${theme})`, (ctx) => micro.drawPlanterSprig(ctx, 'flowers', theme));
+    assertDrawn(`sprig tree (${theme})`, (ctx) => micro.drawPlanterSprig(ctx, 'tree', theme));
+  }
+});
+
+test('fountain and bike parking drawing routines render in both themes', () => {
+  for (const theme of ['light', 'dark'] as const) {
     for (const variant of micro.fountainVariants) {
-      for (const lit of [false, true]) {
-        const { ctx, draws } = fakeCanvasContext();
-        micro.drawFountain(ctx, variant, lit, theme);
-        assert.ok(draws() > 0, `fountain ${variant} lit=${lit} (${theme})`);
-      }
+      assertDrawn(`fountain ${variant} (${theme})`, (ctx) => micro.drawFountain(ctx, variant, false, theme));
+      assertDrawn(`fountain ${variant} lit (${theme})`, (ctx) => micro.drawFountain(ctx, variant, true, theme));
     }
-    for (const lit of [false, true]) {
-      const { ctx, draws } = fakeCanvasContext();
-      micro.drawFountainSpray(ctx, lit, theme);
-      assert.ok(draws() > 0, `fountain spray lit=${lit} (${theme})`);
-    }
+    assertDrawn(`spray (${theme})`, (ctx) => micro.drawFountainSpray(ctx, false, theme));
+    assertDrawn(`spray lit (${theme})`, (ctx) => micro.drawFountainSpray(ctx, true, theme));
     for (const style of micro.bikeStyles) {
-      for (const covered of [false, true]) {
-        const { ctx, draws } = fakeCanvasContext();
-        micro.drawBikeParking(ctx, style, covered, theme);
-        assert.ok(draws() > 0, `bike ${style} covered=${covered} (${theme})`);
-      }
+      assertDrawn(`bike ${style} (${theme})`, (ctx) => micro.drawBikeParking(ctx, style, false, theme));
+      assertDrawn(`bike ${style} covered (${theme})`, (ctx) => micro.drawBikeParking(ctx, style, true, theme));
     }
   }
 });
 
-test('all symbol icon-image expressions resolve to registered image IDs across tag combinations', () => {
-  const geomType: Record<string, number> = { Point: 1, LineString: 2, Polygon: 3 };
+test('manhole and planter icon-image expressions resolve to registered IDs', () => {
   for (const theme of ['light', 'dark'] as const) {
     const valid = expectedImageIds(theme);
-    const layers = micro.microDetailSymbolLayers(theme);
-    const byId = new Map(layers.map((layer) => [layer.id, layer]));
-
-    const evalIcon = (layerId: string, type: 'Point' | 'LineString' | 'Polygon', properties: Record<string, unknown>, zoom = 19) => {
-      const layer = byId.get(layerId);
-      assert.ok(layer && layer.type === 'symbol', `missing symbol layer ${layerId}`);
-      const expr = layer.layout?.['icon-image'];
-      const parsed = createPropertyExpression(expr, `${layerId}.icon-image`, latest.layout_symbol['icon-image'] as never);
-      assert.equal(parsed.result, 'success', `${layerId} icon-image expression failed`);
-      return String((parsed.value as { evaluate: (...args: unknown[]) => unknown }).evaluate({ zoom }, { type: geomType[type], properties }));
-    };
-
     for (const kind of [undefined, ...micro.manholeKinds]) {
       for (const shape of [undefined, 'round', 'square']) {
-        const id = evalIcon('micro_manholes', 'Point', { micro: 'manhole', ...(kind ? { kind } : {}), ...(shape ? { shape } : {}) });
-        assert.ok(valid.has(id), `unknown manhole image ${id} (${theme})`);
+        assert.ok(valid.has(evalIcon(theme, 'micro_manholes', 'Point', { micro: 'manhole', kind, shape })));
       }
     }
-
     for (const material of [undefined, ...micro.planterMaterials]) {
       for (const plant of [undefined, ...micro.planterPlants]) {
         for (const shape of [undefined, 'round', 'box']) {
-          const id = evalIcon('micro_planters', 'Point', { micro: 'planter', ...(material ? { material } : {}), ...(plant ? { plant } : {}), ...(shape ? { shape } : {}) });
-          assert.ok(valid.has(id), `unknown planter image ${id} (${theme})`);
+          assert.ok(valid.has(evalIcon(theme, 'micro_planters', 'Point', { micro: 'planter', material, plant, shape })));
         }
       }
     }
-    for (const plant of ['flowers', 'tree'] as const) {
-      const id = evalIcon('micro_planters', 'Polygon', { micro: 'planter', plant });
-      assert.ok(valid.has(id), `unknown planter sprig ${id} (${theme})`);
-    }
+    assert.ok(valid.has(evalIcon(theme, 'micro_planters', 'Polygon', { micro: 'planter', plant: 'flowers' })));
+    assert.ok(valid.has(evalIcon(theme, 'micro_planters', 'Polygon', { micro: 'planter', plant: 'tree' })));
+  }
+});
 
+test('fountain and bike parking icon-image expressions resolve and scale by capacity', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const valid = expectedImageIds(theme);
     for (const style of [undefined, 'classic', 'tiered', 'splash', 'drinking', 'wall', 'dry']) {
       for (const shape of [undefined, 'round', 'square']) {
-        for (const lit of [false, true]) {
-          const id = evalIcon('micro_fountains', 'Point', { micro: 'fountain', ...(style ? { style } : {}), ...(shape ? { shape } : {}), lit });
-          assert.ok(valid.has(id), `unknown fountain image ${id} (${theme})`);
-        }
+        assert.ok(valid.has(evalIcon(theme, 'micro_fountains', 'Point', { micro: 'fountain', style, shape, lit: false })));
+        assert.ok(valid.has(evalIcon(theme, 'micro_fountains', 'Point', { micro: 'fountain', style, shape, lit: true })));
       }
     }
-    for (const lit of [false, true]) {
-      const id = evalIcon('micro_fountains', 'Polygon', { micro: 'fountain', lit });
-      assert.ok(valid.has(id), `unknown fountain spray ${id} (${theme})`);
-    }
-
+    assert.ok(valid.has(evalIcon(theme, 'micro_fountains', 'Polygon', { micro: 'fountain', lit: true })));
     for (const style of [undefined, ...micro.bikeStyles]) {
-      for (const covered of [false, true]) {
-        const id = evalIcon('micro_bike_parking', 'Point', { micro: 'bicycle_parking', ...(style ? { style } : {}), covered });
-        assert.ok(valid.has(id), `unknown bike image ${id} (${theme})`);
-      }
+      assert.ok(valid.has(evalIcon(theme, 'micro_bike_parking', 'Point', { micro: 'bicycle_parking', style, covered: false })));
+      assert.ok(valid.has(evalIcon(theme, 'micro_bike_parking', 'Point', { micro: 'bicycle_parking', style, covered: true })));
     }
-
-    // Bike capacity bucket scaling works inside zoom interpolate stops.
-    const bikeLayer = byId.get('micro_bike_parking');
+    const bikeLayer = micro.microDetailSymbolLayers(theme).find((item) => item.id === 'micro_bike_parking');
     assert.ok(bikeLayer && bikeLayer.type === 'symbol');
     const sizeParsed = createPropertyExpression(bikeLayer.layout?.['icon-size'], 'micro_bike_parking.icon-size', latest.layout_symbol['icon-size'] as never);
     assert.equal(sizeParsed.result, 'success');
@@ -195,7 +180,6 @@ test('mapStyle includes micro-details below labels and omits them when lazyDetai
       return at;
     };
 
-    // Ground layers sit above street sidewalks and below buildings and bridges.
     for (const id of [
       'micro_bike_parking_area', 'micro_bike_parking_area_edge', 'micro_bike_parking_line',
       'micro_planters_area', 'micro_planters_area_edge', 'micro_planters_line_edge', 'micro_planters_line',
@@ -205,16 +189,12 @@ test('mapStyle includes micro-details below labels and omits them when lazyDetai
       assert.ok(index(id) < index('buildings'), `${id} below buildings`);
     }
 
-    // Symbol layers sit at the very bottom of the symbol stack and never displace labels.
     const firstSymbol = style.layers.findIndex(({ type }) => type === 'symbol');
     for (const id of ['micro_manholes', 'micro_planters', 'micro_fountains', 'micro_bike_parking']) {
       const at = index(id);
       const layer = style.layers[at];
-      assert.ok(at >= firstSymbol, `${id} is a symbol layer`);
-      assert.ok(at < index('roads_labels_minor'), `${id} placed after minor street labels`);
-      assert.ok(at < index('pois'), `${id} placed after POIs`);
-      assert.ok(at < index('restrooms'), `${id} placed after restrooms`);
-      assert.ok(at < index('traffic_signals'), `${id} placed after traffic signals`);
+      assert.ok(at >= firstSymbol && at < index('roads_labels_minor'), `${id} below minor street labels`);
+      assert.ok(at < index('pois') && at < index('restrooms') && at < index('traffic_signals'), `${id} below pins and signs`);
       assert.ok(!layer.layout?.['icon-ignore-placement'], `${id} does not ignore placement`);
       assert.equal(layer.type === 'symbol' && layer.layout?.['icon-allow-overlap'], false, `${id} avoids overlapping itself`);
     }

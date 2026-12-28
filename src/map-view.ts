@@ -34,7 +34,7 @@ import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
 import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
-import { microDetailImages, microDetailsAround, microDetailsFetchZoom, microDetailsSource } from './micro-details';
+import { attachMicroDetails } from './micro-details';
 import { streetMarkingsAround, streetMarkingsFetchZoom, streetMarkingsSource } from './street-markings';
 import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages } from './poi-symbols';
@@ -422,21 +422,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     });
   }
   map.on('moveend', showStreetMarkings);
-  // Manhole covers, planters, fountains and bike parking load the same way in small 0.05° cells.
-  let microDetailsKey: string | undefined;
-  let microDetailsRequest = 0;
-  function showMicroDetails() {
-    if (map.getZoom() < microDetailsFetchZoom) return;
-    const style = map.style;
-    const request = ++microDetailsRequest;
-    const bounds = map.getBounds();
-    void microDetailsAround([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]).then(({ key, features }) => {
-      if (request !== microDetailsRequest || map.style !== style || key === microDetailsKey) return;
-      microDetailsKey = key;
-      (map.getSource(microDetailsSource) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
-    });
-  }
-  map.on('moveend', showMicroDetails);
+  const loadMicroDetails = attachMicroDetails(map);
   // Made at the end of createMap, so its style.load handler runs after this one and its layers go in above Wayline's.
   let overlays: ReturnType<typeof createMapOverlays>;
   map.on('style.load', () => {
@@ -448,14 +434,11 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     const pixelRatio = map.getPixelRatio();
     const details = mapDetailImages(theme, pixelRatio);
     for (const { id, image } of details.images) map.addImage(id, image, { pixelRatio });
-    const micros = microDetailImages(theme, pixelRatio);
-    for (const { id, image } of micros.images) map.addImage(id, image, { pixelRatio });
     mapDetailsKey = undefined;
     showMapDetails();
     streetMarkingsKey = undefined;
     showStreetMarkings();
-    microDetailsKey = undefined;
-    showMicroDetails();
+    loadMicroDetails(theme, pixelRatio);
     poiImages ??= tilePoiImages(pixelRatio);
     void poiImages.then((images) => {
       if (map.style !== style) return;

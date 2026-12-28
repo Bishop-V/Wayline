@@ -93,21 +93,27 @@ fn manhole_kind(tags: &BTreeMap<&str, &str>) -> Option<&'static str> {
     for key in ["manhole", "utility", "substance"] {
         let raw = norm(tags, key);
         for token in raw.split(';').map(str::trim) {
-            match token {
-                "sewer" | "sewage" | "wastewater" => return Some("sewer"),
-                "drain" | "rainwater" | "stormwater" | "surface_water" => return Some("drain"),
-                "water" | "drinking_water" => return Some("water"),
-                "gas" => return Some("gas"),
-                "power" | "electricity" | "electric" => return Some("power"),
-                "telecom" | "telecommunications" | "telephone" | "fibre" | "fiber" | "cable" => {
-                    return Some("telecom");
-                }
-                "heating" | "district_heating" | "heat" | "steam" => return Some("heating"),
-                _ => {}
+            if let Some(kind) = match_manhole_token(token) {
+                return Some(kind);
             }
         }
     }
     None
+}
+
+fn match_manhole_token(token: &str) -> Option<&'static str> {
+    match token {
+        "sewer" | "sewage" | "wastewater" => Some("sewer"),
+        "drain" | "rainwater" | "stormwater" | "surface_water" => Some("drain"),
+        "water" | "drinking_water" => Some("water"),
+        "gas" => Some("gas"),
+        "power" | "electricity" | "electric" => Some("power"),
+        "telecom" | "telecommunications" | "telephone" | "fibre" | "fiber" | "cable" => {
+            Some("telecom")
+        }
+        "heating" | "district_heating" | "heat" | "steam" => Some("heating"),
+        _ => None,
+    }
 }
 
 fn manhole_shape(tags: &BTreeMap<&str, &str>) -> Option<&'static str> {
@@ -124,72 +130,76 @@ fn planter_material(tags: &BTreeMap<&str, &str>) -> Option<&'static str> {
     for key in ["material", "surface"] {
         let raw = norm(tags, key);
         for token in raw.split(';').map(str::trim) {
-            match token {
-                "wood" | "timber" => return Some("wood"),
-                "brick" | "terracotta" | "clay" | "ceramic" => return Some("terracotta"),
-                "metal" | "steel" | "iron" | "aluminium" | "aluminum" | "corten" | "bronze"
-                | "copper" => return Some("metal"),
-                _ => {}
+            if let Some(material) = match_planter_material(token) {
+                return Some(material);
             }
         }
     }
     None
 }
 
-fn planter_plant(tags: &BTreeMap<&str, &str>) -> Option<&'static str> {
-    let landuse = norm(tags, "landuse");
+fn match_planter_material(token: &str) -> Option<&'static str> {
+    match token {
+        "wood" | "timber" => Some("wood"),
+        "brick" | "terracotta" | "clay" | "ceramic" => Some("terracotta"),
+        "metal" | "steel" | "iron" | "aluminium" | "aluminum" | "corten" | "bronze" | "copper" => {
+            Some("metal")
+        }
+        _ => None,
+    }
+}
+
+fn is_flower_planter(tags: &BTreeMap<&str, &str>) -> bool {
     let flower = norm(tags, "flower");
-    let plant = norm(tags, "plant");
-    let planter = norm(tags, "planter");
-    if landuse == "flowerbed"
-        || (!flower.is_empty() && flower != "no")
-        || matches!(first_token(&plant), "flowers" | "flower")
-        || first_token(&planter) == "flower"
-    {
+    let has_flower = !flower.is_empty() && flower != "no";
+    norm(tags, "landuse") == "flowerbed"
+        || has_flower
+        || matches!(first_token(&norm(tags, "plant")), "flowers" | "flower")
+        || first_token(&norm(tags, "planter")) == "flower"
+}
+
+fn is_tree_planter(tags: &BTreeMap<&str, &str>) -> bool {
+    norm(tags, "natural") == "tree"
+        || norm(tags, "trees") == "yes"
+        || first_token(&norm(tags, "plant")) == "tree"
+        || !norm(tags, "leaf_type").is_empty()
+}
+
+fn planter_plant(tags: &BTreeMap<&str, &str>) -> Option<&'static str> {
+    if is_flower_planter(tags) {
         return Some("flowers");
     }
-    let natural = norm(tags, "natural");
-    let trees = norm(tags, "trees");
-    let leaf_type = norm(tags, "leaf_type");
-    if natural == "tree" || trees == "yes" || first_token(&plant) == "tree" || !leaf_type.is_empty()
-    {
-        return Some("tree");
-    }
-    None
+    is_tree_planter(tags).then_some("tree")
 }
 
 fn planter_shape(tags: &BTreeMap<&str, &str>) -> Option<&'static str> {
     let shape = norm(tags, "shape");
-    if matches!(
+    let boxy = matches!(
         first_token(&shape),
         "square" | "rectangle" | "rectangular" | "box"
-    ) || norm(tags, "barrier") == "planter"
-    {
-        return Some("box");
-    }
-    None
+    );
+    (boxy || norm(tags, "barrier") == "planter").then_some("box")
+}
+
+fn is_dry_fountain(tags: &BTreeMap<&str, &str>) -> bool {
+    norm(tags, "disused") == "yes"
+        || first_token(&norm(tags, "fountain")) == "dry"
+        || norm(tags, "operational_status") == "closed"
 }
 
 fn fountain_style(tags: &BTreeMap<&str, &str>) -> Option<&'static str> {
-    let disused = norm(tags, "disused");
-    let fountain = norm(tags, "fountain");
-    let status = norm(tags, "operational_status");
-    if disused == "yes" || first_token(&fountain) == "dry" || status == "closed" {
+    if is_dry_fountain(tags) {
         return Some("dry");
     }
-    match first_token(&fountain) {
-        "splash_pad" | "floor" | "interactive" | "jet" | "ground" | "nozzle" => {
-            return Some("splash");
-        }
-        "tiered" | "decorative" | "monumental" | "sculptural" => return Some("tiered"),
-        "wall" => return Some("wall"),
-        "drinking" | "bubbler" | "nasone" | "wallace" => return Some("drinking"),
-        _ => {}
-    }
-    if norm(tags, "drinking_water") == "yes" {
-        return Some("drinking");
-    }
-    None
+    let fountain = norm(tags, "fountain");
+    let mapped = match first_token(&fountain) {
+        "splash_pad" | "floor" | "interactive" | "jet" | "ground" | "nozzle" => Some("splash"),
+        "tiered" | "decorative" | "monumental" | "sculptural" => Some("tiered"),
+        "wall" => Some("wall"),
+        "drinking" | "bubbler" | "nasone" | "wallace" => Some("drinking"),
+        _ => None,
+    };
+    mapped.or_else(|| (norm(tags, "drinking_water") == "yes").then_some("drinking"))
 }
 
 fn fountain_shape(
@@ -200,13 +210,11 @@ fn fountain_shape(
         return None;
     }
     let shape = norm(tags, "shape");
-    if matches!(
+    matches!(
         first_token(&shape),
         "square" | "rectangle" | "rectangular" | "octagon" | "octagonal"
-    ) {
-        return Some("square");
-    }
-    None
+    )
+    .then_some("square")
 }
 
 fn bike_style(tags: &BTreeMap<&str, &str>) -> Option<&'static str> {
@@ -261,46 +269,74 @@ enum Kind {
     },
 }
 
+fn manhole_from_tags(tags: &BTreeMap<&str, &str>) -> Option<Kind> {
+    let manhole_tag = norm(tags, "manhole");
+    let tagged =
+        norm(tags, "man_made") == "manhole" || (!manhole_tag.is_empty() && manhole_tag != "no");
+    tagged.then(|| Kind::Manhole {
+        kind: manhole_kind(tags),
+        shape: manhole_shape(tags),
+    })
+}
+
+fn planter_from_tags(tags: &BTreeMap<&str, &str>, is_point: bool) -> Option<Kind> {
+    let tagged = norm(tags, "man_made") == "planter" || norm(tags, "barrier") == "planter";
+    tagged.then(|| Kind::Planter {
+        material: planter_material(tags),
+        plant: planter_plant(tags),
+        shape: is_point.then(|| planter_shape(tags)).flatten(),
+    })
+}
+
+fn fountain_from_tags(tags: &BTreeMap<&str, &str>, is_point: bool) -> Option<Kind> {
+    if norm(tags, "amenity") != "fountain" {
+        return None;
+    }
+    let style = fountain_style(tags);
+    let lit = norm(tags, "lit") == "yes" && style != Some("dry");
+    Some(Kind::Fountain {
+        style,
+        shape: is_point.then(|| fountain_shape(tags, style)).flatten(),
+        lit,
+    })
+}
+
+fn bike_from_tags(tags: &BTreeMap<&str, &str>) -> Option<Kind> {
+    if norm(tags, "amenity") != "bicycle_parking" {
+        return None;
+    }
+    let access = norm(tags, "access");
+    if SKIPPED_BIKE_ACCESS.contains(&first_token(&access)) {
+        return None;
+    }
+    let style = bike_style(tags);
+    let enclosed = matches!(style, Some("shed" | "lockers" | "building"));
+    let covered = norm(tags, "covered") == "yes" && !enclosed;
+    Some(Kind::BikeParking {
+        style,
+        covered,
+        size: bike_size(tags),
+    })
+}
+
+fn append_opt(out: &mut String, key: &str, value: Option<&str>) {
+    if let Some(val) = value {
+        out.push_str(&format!(r#","{key}":"{val}""#));
+    }
+}
+
+fn append_flag(out: &mut String, key: &str, value: bool) {
+    if value {
+        out.push_str(&format!(r#","{key}":true"#));
+    }
+}
+
 impl Kind {
     fn from_tags(tags: &BTreeMap<&str, &str>, is_point: bool) -> Option<Self> {
-        let manhole_tag = norm(tags, "manhole");
-        if norm(tags, "man_made") == "manhole" || (!manhole_tag.is_empty() && manhole_tag != "no") {
-            return Some(Self::Manhole {
-                kind: manhole_kind(tags),
-                shape: manhole_shape(tags),
-            });
-        }
-        if norm(tags, "man_made") == "planter" || norm(tags, "barrier") == "planter" {
-            return Some(Self::Planter {
-                material: planter_material(tags),
-                plant: planter_plant(tags),
-                shape: is_point.then(|| planter_shape(tags)).flatten(),
-            });
-        }
-        if norm(tags, "amenity") == "fountain" {
-            let style = fountain_style(tags);
-            let lit = norm(tags, "lit") == "yes" && style != Some("dry");
-            return Some(Self::Fountain {
-                style,
-                shape: is_point.then(|| fountain_shape(tags, style)).flatten(),
-                lit,
-            });
-        }
-        if norm(tags, "amenity") == "bicycle_parking" {
-            let access = norm(tags, "access");
-            if SKIPPED_BIKE_ACCESS.contains(&first_token(&access)) {
-                return None;
-            }
-            let style = bike_style(tags);
-            let enclosed = matches!(style, Some("shed" | "lockers" | "building"));
-            let covered = norm(tags, "covered") == "yes" && !enclosed;
-            return Some(Self::BikeParking {
-                style,
-                covered,
-                size: bike_size(tags),
-            });
-        }
-        None
+        manhole_from_tags(tags)
+            .or_else(|| planter_from_tags(tags, is_point))
+            .or_else(|| fountain_from_tags(tags, is_point))
+            .or_else(|| bike_from_tags(tags))
     }
 
     fn properties_json(&self) -> String {
@@ -308,12 +344,8 @@ impl Kind {
         match self {
             Self::Manhole { kind, shape } => {
                 out.push_str(r#""micro":"manhole""#);
-                if let Some(k) = kind {
-                    out.push_str(&format!(r#","kind":"{k}""#));
-                }
-                if let Some(s) = shape {
-                    out.push_str(&format!(r#","shape":"{s}""#));
-                }
+                append_opt(&mut out, "kind", *kind);
+                append_opt(&mut out, "shape", *shape);
             }
             Self::Planter {
                 material,
@@ -321,27 +353,15 @@ impl Kind {
                 shape,
             } => {
                 out.push_str(r#""micro":"planter""#);
-                if let Some(m) = material {
-                    out.push_str(&format!(r#","material":"{m}""#));
-                }
-                if let Some(p) = plant {
-                    out.push_str(&format!(r#","plant":"{p}""#));
-                }
-                if let Some(s) = shape {
-                    out.push_str(&format!(r#","shape":"{s}""#));
-                }
+                append_opt(&mut out, "material", *material);
+                append_opt(&mut out, "plant", *plant);
+                append_opt(&mut out, "shape", *shape);
             }
             Self::Fountain { style, shape, lit } => {
                 out.push_str(r#""micro":"fountain""#);
-                if let Some(st) = style {
-                    out.push_str(&format!(r#","style":"{st}""#));
-                }
-                if let Some(s) = shape {
-                    out.push_str(&format!(r#","shape":"{s}""#));
-                }
-                if *lit {
-                    out.push_str(r#","lit":true"#);
-                }
+                append_opt(&mut out, "style", *style);
+                append_opt(&mut out, "shape", *shape);
+                append_flag(&mut out, "lit", *lit);
             }
             Self::BikeParking {
                 style,
@@ -349,15 +369,9 @@ impl Kind {
                 size,
             } => {
                 out.push_str(r#""micro":"bicycle_parking""#);
-                if let Some(st) = style {
-                    out.push_str(&format!(r#","style":"{st}""#));
-                }
-                if *covered {
-                    out.push_str(r#","covered":true"#);
-                }
-                if let Some(sz) = size {
-                    out.push_str(&format!(r#","size":"{sz}""#));
-                }
+                append_opt(&mut out, "style", *style);
+                append_flag(&mut out, "covered", *covered);
+                append_opt(&mut out, "size", *size);
             }
         }
         out
@@ -434,14 +448,12 @@ struct Wanted {
     member_ways: HashMap<i64, Vec<i64>>,
 }
 
-fn read_micro_details(extract: &Path) -> anyhow::Result<(BTreeMap<String, Cell>, [usize; 4])> {
-    let open = || {
-        ElementReader::from_path(extract).with_context(|| format!("opening {}", extract.display()))
-    };
-    let mut wanted = Wanted::default();
+fn open_reader(extract: &Path) -> anyhow::Result<ElementReader<std::io::BufReader<fs::File>>> {
+    ElementReader::from_path(extract).with_context(|| format!("opening {}", extract.display()))
+}
 
-    // Pass 1: multipolygon/boundary relations for planters, fountains and bike parking.
-    open()?
+fn read_relations(extract: &Path, wanted: &mut Wanted) -> anyhow::Result<HashSet<i64>> {
+    open_reader(extract)?
         .for_each(|element| {
             let Element::Relation(relation) = element else {
                 return;
@@ -466,13 +478,37 @@ fn read_micro_details(extract: &Path) -> anyhow::Result<(BTreeMap<String, Cell>,
             }
         })
         .context("reading the extract's relations")?;
-    let relation_ways: HashSet<i64> = wanted
+    Ok(wanted
         .relations
         .iter()
         .flat_map(|(_, members)| members.iter().map(|(id, _)| *id))
-        .collect();
+        .collect())
+}
 
-    // Pass 2: point nodes and ways.
+fn way_is_area(tags: &BTreeMap<&str, &str>, refs: &[i64]) -> bool {
+    let closed = refs.len() >= 4 && refs.first() == refs.last();
+    if !closed || norm(tags, "area") == "no" {
+        return false;
+    }
+    norm(tags, "man_made") == "planter"
+        || norm(tags, "amenity") == "fountain"
+        || norm(tags, "amenity") == "bicycle_parking"
+        || norm(tags, "area") == "yes"
+}
+
+fn should_keep_way(kind: &Kind, closed: bool, is_area: bool) -> bool {
+    match kind {
+        Kind::Manhole { .. } => closed,
+        Kind::Fountain { .. } => is_area,
+        _ => true,
+    }
+}
+
+fn read_nodes_and_ways(
+    extract: &Path,
+    relation_ways: &HashSet<i64>,
+    wanted: &mut Wanted,
+) -> anyhow::Result<Vec<(Kind, Fixed)>> {
     let mut point_nodes: Vec<(Kind, Fixed)> = Vec::new();
     let mut collect_node = |at: Fixed, tags: &mut dyn Iterator<Item = (&str, &str)>| {
         let tags: BTreeMap<&str, &str> = tags.collect();
@@ -480,11 +516,9 @@ fn read_micro_details(extract: &Path) -> anyhow::Result<(BTreeMap<String, Cell>,
             point_nodes.push((kind, at));
         }
     };
-    open()?
+    open_reader(extract)?
         .for_each(|element| match element {
-            Element::Node(n) => {
-                collect_node([n.decimicro_lon(), n.decimicro_lat()], &mut n.tags());
-            }
+            Element::Node(n) => collect_node([n.decimicro_lon(), n.decimicro_lat()], &mut n.tags()),
             Element::DenseNode(n) => {
                 collect_node([n.decimicro_lon(), n.decimicro_lat()], &mut n.tags());
             }
@@ -493,40 +527,25 @@ fn read_micro_details(extract: &Path) -> anyhow::Result<(BTreeMap<String, Cell>,
                 let tags: BTreeMap<&str, &str> = way.tags().collect();
                 let refs: Vec<i64> = way.refs().collect();
                 let closed = refs.len() >= 4 && refs.first() == refs.last();
-                let area_no = norm(&tags, "area") == "no";
-                let area_yes = norm(&tags, "area") == "yes";
-                let is_area = closed
-                    && !area_no
-                    && (norm(&tags, "man_made") == "planter"
-                        || norm(&tags, "amenity") == "fountain"
-                        || norm(&tags, "amenity") == "bicycle_parking"
-                        || area_yes);
+                let is_area = way_is_area(&tags, &refs);
                 let kind = Kind::from_tags(&tags, false);
                 if kind.is_some() || relation_ways.contains(&id) {
                     wanted.member_ways.insert(id, refs.clone());
                 }
-                if let Some(kind) = kind {
-                    if matches!(kind, Kind::Manhole { .. }) {
-                        if closed {
-                            wanted.ways.push((kind, true, refs));
-                        }
-                    } else if matches!(kind, Kind::Fountain { .. }) {
-                        if is_area {
-                            wanted.ways.push((kind, true, refs));
-                        }
-                    } else {
-                        wanted.ways.push((kind, is_area, refs));
-                    }
+                if let Some(kind) = kind.filter(|k| should_keep_way(k, closed, is_area)) {
+                    wanted.ways.push((kind, is_area, refs));
                 }
             }
             Element::Relation(_) => {}
         })
         .context("reading the extract's ways and nodes")?;
+    Ok(point_nodes)
+}
 
-    // Pass 3: positions of nodes referenced by kept ways and relations.
+fn read_positions(extract: &Path, wanted: &Wanted) -> anyhow::Result<HashMap<i64, Fixed>> {
     let needed: HashSet<i64> = wanted.member_ways.values().flatten().copied().collect();
     let mut positions: HashMap<i64, Fixed> = HashMap::with_capacity(needed.len());
-    open()?
+    open_reader(extract)?
         .for_each(|element| match element {
             Element::Node(n) if needed.contains(&n.id()) => {
                 positions.insert(n.id(), [n.decimicro_lon(), n.decimicro_lat()]);
@@ -537,66 +556,91 @@ fn read_micro_details(extract: &Path) -> anyhow::Result<(BTreeMap<String, Cell>,
             _ => {}
         })
         .context("reading the extract's node positions")?;
+    Ok(positions)
+}
+
+fn push_way(
+    kind: &Kind,
+    is_area: bool,
+    refs: &[i64],
+    positions: &HashMap<i64, Fixed>,
+    cells: &mut BTreeMap<String, Cell>,
+    counts: &mut [usize; 4],
+) {
+    let Some(line) = line_of(refs, positions) else {
+        return;
+    };
+    if matches!(kind, Kind::Manhole { .. }) {
+        let Some(point) = middle(&line) else {
+            return;
+        };
+        let json = feature_json(kind, "Point", &point_json(round_point(point)));
+        cells.entry(cell_of(point)).or_default().features.push(json);
+        counts[kind.count_kind()] += 1;
+        return;
+    }
+    let target_cells = cells_of_points(line.iter().copied());
+    let json = if is_area {
+        feature_json(kind, "Polygon", &polygon_json(&vec![line]))
+    } else {
+        feature_json(kind, "LineString", &line_json(&line))
+    };
+    for cell in target_cells {
+        cells.entry(cell).or_default().features.push(json.clone());
+    }
+    counts[kind.count_kind()] += 1;
+}
+
+fn push_relation(
+    kind: &Kind,
+    members: &[Member],
+    wanted: &Wanted,
+    positions: &HashMap<i64, Fixed>,
+    cells: &mut BTreeMap<String, Cell>,
+    counts: &mut [usize; 4],
+) {
+    let Some(polygons) = assemble(members, &wanted.member_ways, positions) else {
+        return;
+    };
+    let target_cells = cells_of_points(
+        polygons
+            .iter()
+            .flat_map(|poly| poly.iter())
+            .flat_map(|ring| ring.iter().copied()),
+    );
+    let json = match polygons.as_slice() {
+        [one] => feature_json(kind, "Polygon", &polygon_json(one)),
+        many => {
+            let list: Vec<String> = many.iter().map(polygon_json).collect();
+            feature_json(kind, "MultiPolygon", &format!("[{}]", list.join(",")))
+        }
+    };
+    for cell in target_cells {
+        cells.entry(cell).or_default().features.push(json.clone());
+    }
+    counts[kind.count_kind()] += 1;
+}
+
+fn read_micro_details(extract: &Path) -> anyhow::Result<(BTreeMap<String, Cell>, [usize; 4])> {
+    let mut wanted = Wanted::default();
+    let relation_ways = read_relations(extract, &mut wanted)?;
+    let point_nodes = read_nodes_and_ways(extract, &relation_ways, &mut wanted)?;
+    let positions = read_positions(extract, &wanted)?;
 
     let mut cells: BTreeMap<String, Cell> = BTreeMap::new();
     let mut counts = [0usize; 4];
-
     for (kind, at) in point_nodes {
         let point = degrees(at);
         let json = feature_json(&kind, "Point", &point_json(round_point(point)));
         cells.entry(cell_of(point)).or_default().features.push(json);
         counts[kind.count_kind()] += 1;
     }
-
     for (kind, is_area, refs) in &wanted.ways {
-        let Some(line) = line_of(refs, &positions) else {
-            continue;
-        };
-        if matches!(kind, Kind::Manhole { .. }) {
-            let Some(point) = middle(&line) else {
-                continue;
-            };
-            let json = feature_json(kind, "Point", &point_json(round_point(point)));
-            cells.entry(cell_of(point)).or_default().features.push(json);
-            counts[kind.count_kind()] += 1;
-            continue;
-        }
-        let target_cells = cells_of_points(line.iter().copied());
-        let json = if *is_area {
-            let poly = vec![line];
-            feature_json(kind, "Polygon", &polygon_json(&poly))
-        } else {
-            feature_json(kind, "LineString", &line_json(&line))
-        };
-        for cell in target_cells {
-            cells.entry(cell).or_default().features.push(json.clone());
-        }
-        counts[kind.count_kind()] += 1;
+        push_way(kind, *is_area, refs, &positions, &mut cells, &mut counts);
     }
-
     for (kind, members) in &wanted.relations {
-        let Some(polygons) = assemble(members, &wanted.member_ways, &positions) else {
-            continue;
-        };
-        let target_cells = cells_of_points(
-            polygons
-                .iter()
-                .flat_map(|poly| poly.iter())
-                .flat_map(|ring| ring.iter().copied()),
-        );
-        let json = match polygons.as_slice() {
-            [one] => feature_json(kind, "Polygon", &polygon_json(one)),
-            many => {
-                let list: Vec<String> = many.iter().map(polygon_json).collect();
-                feature_json(kind, "MultiPolygon", &format!("[{}]", list.join(",")))
-            }
-        };
-        for cell in target_cells {
-            cells.entry(cell).or_default().features.push(json.clone());
-        }
-        counts[kind.count_kind()] += 1;
+        push_relation(kind, members, &wanted, &positions, &mut cells, &mut counts);
     }
-
     Ok((cells, counts))
 }
 
