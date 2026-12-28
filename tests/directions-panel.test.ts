@@ -76,7 +76,6 @@ function setup(options: {
         <select id="route-timing"><option value="now" selected>Leave now</option><option value="depart">Depart at</option><option value="arrive">Arrive by</option></select>
         <input id="route-date" type="datetime-local" value="">
         <input type="radio" name="route-preference" value="recommended" checked>
-        <button id="route-submit" type="submit">Go</button>
       </form>
       <p id="route-status"></p>
       <div id="route-along" hidden></div>
@@ -177,7 +176,36 @@ test('run plans the chosen mode, updates mode tab times and draws the first jour
   assert.ok(calls.includes('refreshAlong'));
   assert.ok(plannedModes.includes('CAR'));
   assert.equal(win.document.querySelector('[data-mode-time="CAR"]')!.textContent, '10 min');
-  assert.equal(win.document.getElementById('route-submit')!.hasAttribute('disabled'), false);
+});
+
+test('a planner that can’t be reached offers another try, and a trip with no route doesn’t', async () => {
+  const { PlannerUnavailable } = await server.ssrLoadModule('/src/motis.ts') as typeof import('../src/motis.ts');
+  let failure: Error | undefined = new PlannerUnavailable();
+  const { directions, endpoints, inputs, active } = setup({
+    planRoute: async (_places, travelMode) => {
+      if (failure && travelMode === 'CAR') throw failure;
+      return [journey(600, 'End')];
+    },
+  });
+  endpoints.from = place('Start', 0, 0);
+  endpoints.to = place('End', 0.01, 0.01);
+  inputs.from.value = 'Start';
+  inputs.to.value = 'End';
+  const retry = () => win.document.querySelector('#route-status button') as unknown as HTMLButtonElement | null;
+
+  await directions.run();
+  assert.equal(retry()?.textContent, 'Try again');
+  failure = undefined;
+  retry()!.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(active());
+  assert.equal(retry(), null);
+
+  failure = new Error('No route found between these points.');
+  endpoints.to = place('End', 0.02, 0.02);
+  await directions.run();
+  assert.match(win.document.getElementById('route-status')!.textContent!, /^No route found/);
+  assert.equal(retry(), null);
 });
 
 test('renderJourneys shows empty-state copy for transit and street modes', () => {
@@ -207,7 +235,7 @@ test('choosing a journey with details toggles the detail view and returnToList r
   assert.equal(hidden('route-along'), false);
 });
 
-test('reset aborts an in-flight route request and re-enables submit', async () => {
+test('reset aborts an in-flight route request', async () => {
   let aborted = false;
   let rejectPending!: (error: Error) => void;
   const { directions, endpoints, inputs, text } = setup({
@@ -236,7 +264,6 @@ test('reset aborts an in-flight route request and re-enables submit', async () =
   assert.equal(aborted, true);
   assert.equal(directions.planning, false);
   assert.equal(directions.alternatives.length, 0);
-  assert.equal(win.document.getElementById('route-submit')!.hasAttribute('disabled'), false);
 });
 
 test('planSelectedEndpoints only runs when in route view and every endpoint is chosen', () => {

@@ -137,86 +137,87 @@
             </div>
           </section>
           <section id="view-route" aria-label="Directions" hidden>
-            <div class="route-panel-header">
-              <h1>Directions</h1>
-              <button id="close-route" type="button" class="icon-button" aria-label="Close directions" data-tooltip="Close directions"><i data-lucide="x"></i></button>
-            </div>
+            <h1 class="sr-only">Directions</h1>
             <form id="route-form" class="route-form">
-              <fieldset class="mode-list">
-                <legend class="sr-only">Travel mode</legend>
-                <label title="Walk"><input name="mode" type="radio" value="WALK" checked><span><span class="mode-name"><i data-lucide="footprints"></i> Walk</span><small class="mode-time" data-mode-time="WALK"></small></span></label>
-                <label title="Bike"><input name="mode" type="radio" value="BIKE"><span><span class="mode-name"><i data-lucide="bike"></i> Bike</span><small class="mode-time" data-mode-time="BIKE"></small></span></label>
-                <label title="Transit"><input name="mode" type="radio" value="TRANSIT"><span><span class="mode-name"><i data-lucide="tram-front"></i> Transit</span><small class="mode-time" data-mode-time="TRANSIT"></small></span></label>
-                <label title="Drive"><input name="mode" type="radio" value="CAR"><span><span class="mode-name"><i data-lucide="car-front"></i> Drive</span><small class="mode-time" data-mode-time="CAR"></small></span></label>
-              </fieldset>
-              <div id="route-endpoints" class="route-endpoints">
-                <div class="route-row" data-route-stop>
-                  <button class="icon-button route-reorder" type="button" aria-label="Reorder starting point" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
-                  <span class="route-waypoint route-origin-marker" aria-hidden="true"></span>
-                  <label class="sr-only" for="route-from">From</label>
-                  <div class="route-field"><input id="route-from" maxlength="180" autocomplete="off" placeholder="Choose starting point, or click map" required><button class="icon-button route-search" type="button" aria-label="Search for starting point"><i data-lucide="search"></i></button></div>
-                </div>
-                <div id="route-destinations">
+              <div class="route-panel-header">
+                <fieldset class="mode-list">
+                  <legend class="sr-only">Travel mode</legend>
+                  <label title="Drive"><input name="mode" type="radio" value="CAR" checked><span><i data-lucide="car-front"></i><span class="mode-name">Drive</span><small class="mode-time" data-mode-time="CAR"></small></span></label>
+                  <label title="Transit"><input name="mode" type="radio" value="TRANSIT"><span><i data-lucide="tram-front"></i><span class="mode-name">Transit</span><small class="mode-time" data-mode-time="TRANSIT"></small></span></label>
+                  <label title="Walk"><input name="mode" type="radio" value="WALK"><span><i data-lucide="footprints"></i><span class="mode-name">Walk</span><small class="mode-time" data-mode-time="WALK"></small></span></label>
+                  <label title="Bike"><input name="mode" type="radio" value="BIKE"><span><i data-lucide="bike"></i><span class="mode-name">Bike</span><small class="mode-time" data-mode-time="BIKE"></small></span></label>
+                </fieldset>
+                <button id="close-route" type="button" class="icon-button" aria-label="Close directions" data-tooltip="Close directions"><i data-lucide="x"></i></button>
+              </div>
+              <div class="route-fields">
+                <div id="route-endpoints" class="route-endpoints">
                   <div class="route-row" data-route-stop>
-                    <button class="icon-button route-reorder" type="button" aria-label="Reorder destination" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
-                    <span class="route-waypoint" aria-hidden="true"><i data-lucide="map-pin"></i></span>
-                    <label class="sr-only" for="route-to">To</label>
-                    <div class="route-field"><input id="route-to" maxlength="180" autocomplete="off" placeholder="Choose destination, or click map" required><button class="icon-button route-search" type="button" aria-label="Search for destination"><i data-lucide="search"></i></button></div>
-                    <button class="icon-button route-remove" type="button" hidden><i data-lucide="x"></i></button>
+                    <button class="icon-button route-reorder" type="button" aria-label="Reorder starting point" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
+                    <span class="route-waypoint route-origin-marker" aria-hidden="true"></span>
+                    <label class="sr-only" for="route-from">From</label>
+                    <div class="route-field"><input id="route-from" maxlength="180" autocomplete="off" placeholder="Choose starting point, or click map" required><button class="icon-button route-search" type="button" aria-label="Search for starting point"><i data-lucide="search"></i></button></div>
+                  </div>
+                  <div id="route-destinations">
+                    <div class="route-row" data-route-stop>
+                      <button class="icon-button route-reorder" type="button" aria-label="Reorder destination" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
+                      <span class="route-waypoint" aria-hidden="true"><i data-lucide="map-pin"></i></span>
+                      <label class="sr-only" for="route-to">To</label>
+                      <div class="route-field"><input id="route-to" maxlength="180" autocomplete="off" placeholder="Choose destination, or click map" required><button class="icon-button route-search" type="button" aria-label="Search for destination"><i data-lucide="search"></i></button></div>
+                      <button class="icon-button route-remove" type="button" hidden><i data-lucide="x"></i></button>
+                    </div>
+                  </div>
+                  <button id="swap-route" type="button" class="icon-button" data-tooltip="Reverse starting point and destination" aria-label="Reverse starting point and destination"><i data-lucide="arrow-up-down"></i></button>
+                </div>
+                <button id="route-add-stop" type="button" class="route-add-stop"><i data-lucide="circle-plus"></i> Add destination</button>
+                <div class="route-tools">
+                  <label class="sr-only" for="route-timing">Trip time</label>
+                  <select id="route-timing">
+                    <option value="now">Leave now</option>
+                    <option value="depart">Depart at</option>
+                    <option value="arrive">Arrive by</option>
+                  </select>
+                  <button id="route-options-toggle" type="button" class="text-button route-options-toggle" aria-expanded="false" aria-controls="route-options">Options</button>
+                </div>
+                <p id="route-stop-hint" class="route-stop-hint muted" hidden></p>
+                <span id="route-stop-status" role="status" class="sr-only"></span>
+                <div id="route-date-field" hidden>
+                  <label class="field-label" for="route-date">Date and time</label>
+                  <input id="route-date" type="datetime-local" disabled>
+                </div>
+                <div id="route-options" class="route-options" hidden>
+                  <div class="route-options-header"><h2>Route options</h2><button id="route-options-close" class="text-button" type="button">Close options</button></div>
+                  <div class="route-option-groups">
+                    <fieldset id="route-transit-options">
+                      <legend>Transit services</legend>
+                      <label><input type="checkbox" name="transit-service" value="BUS"> Bus</label>
+                      <label><input type="checkbox" name="transit-service" value="SUBWAY"> Subway</label>
+                      <label><input type="checkbox" name="transit-service" value="HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN"> Train</label>
+                      <label><input type="checkbox" name="transit-service" value="TRAM"> Tram and light rail</label>
+                    </fieldset>
+                    <fieldset id="route-drive-avoid" hidden>
+                      <legend>Avoid</legend>
+                      <label><input type="checkbox" name="drive-avoid" value="tolls"> Tolls</label>
+                      <label><input type="checkbox" name="drive-avoid" value="highways"> Highways</label>
+                      <label><input type="checkbox" name="drive-avoid" value="ferries"> Ferries</label>
+                    </fieldset>
+                    <fieldset id="route-preferences">
+                      <legend>Prefer</legend>
+                      <label><input type="radio" name="route-preference" value="recommended" checked> Recommended</label>
+                      <label data-transit-preference><input type="radio" name="route-preference" value="transfers"> Fewer transfers</label>
+                      <label data-transit-preference><input type="radio" name="route-preference" value="walking"> Less walking</label>
+                      <label data-accessible-preference><input type="radio" name="route-preference" value="accessible"> Wheelchair accessible</label>
+                      <label data-bike-preference><input type="radio" name="route-preference" value="climbing"> Less climbing</label>
+                      <label data-drive-preference><input type="radio" name="route-preference" value="shortest"> Shorter distance</label>
+                    </fieldset>
+                    <fieldset id="route-distance-units">
+                      <legend>Distance units</legend>
+                      <label><input type="radio" name="route-distance-units" value="auto" checked> Automatic</label>
+                      <label><input type="radio" name="route-distance-units" value="kilometers"> km</label>
+                      <label><input type="radio" name="route-distance-units" value="miles"> miles</label>
+                    </fieldset>
                   </div>
                 </div>
-                <button id="swap-route" type="button" class="icon-button" data-tooltip="Reverse starting point and destination" aria-label="Reverse starting point and destination"><i data-lucide="arrow-up-down"></i></button>
               </div>
-              <div class="route-tools">
-                <button id="route-add-stop" type="button" class="text-button route-add-stop"><i data-lucide="plus"></i> Add destination</button>
-                <label class="sr-only" for="route-timing">Trip time</label>
-                <select id="route-timing">
-                  <option value="now">Leave now</option>
-                  <option value="depart">Depart at</option>
-                  <option value="arrive">Arrive by</option>
-                </select>
-                <button id="route-options-toggle" type="button" class="text-button route-options-toggle" aria-expanded="false" aria-controls="route-options">Options</button>
-              </div>
-              <p id="route-stop-hint" class="route-stop-hint muted" hidden></p>
-              <span id="route-stop-status" role="status" class="sr-only"></span>
-              <div id="route-date-field" hidden>
-                <label class="field-label" for="route-date">Date and time</label>
-                <input id="route-date" type="datetime-local" disabled>
-              </div>
-              <div id="route-options" class="route-options" hidden>
-                <div class="route-options-header"><h2>Route options</h2><button id="route-options-close" class="text-button" type="button">Close options</button></div>
-                <div class="route-option-groups">
-                  <fieldset id="route-transit-options">
-                    <legend>Transit services</legend>
-                    <label><input type="checkbox" name="transit-service" value="BUS"> Bus</label>
-                    <label><input type="checkbox" name="transit-service" value="SUBWAY"> Subway</label>
-                    <label><input type="checkbox" name="transit-service" value="HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN"> Train</label>
-                    <label><input type="checkbox" name="transit-service" value="TRAM"> Tram and light rail</label>
-                  </fieldset>
-                  <fieldset id="route-drive-avoid" hidden>
-                    <legend>Avoid</legend>
-                    <label><input type="checkbox" name="drive-avoid" value="tolls"> Tolls</label>
-                    <label><input type="checkbox" name="drive-avoid" value="highways"> Highways</label>
-                    <label><input type="checkbox" name="drive-avoid" value="ferries"> Ferries</label>
-                  </fieldset>
-                  <fieldset id="route-preferences">
-                    <legend>Prefer</legend>
-                    <label><input type="radio" name="route-preference" value="recommended" checked> Recommended</label>
-                    <label data-transit-preference><input type="radio" name="route-preference" value="transfers"> Fewer transfers</label>
-                    <label data-transit-preference><input type="radio" name="route-preference" value="walking"> Less walking</label>
-                    <label data-accessible-preference><input type="radio" name="route-preference" value="accessible"> Wheelchair accessible</label>
-                    <label data-bike-preference><input type="radio" name="route-preference" value="climbing"> Less climbing</label>
-                    <label data-drive-preference><input type="radio" name="route-preference" value="shortest"> Shorter distance</label>
-                  </fieldset>
-                  <fieldset id="route-distance-units">
-                    <legend>Distance units</legend>
-                    <label><input type="radio" name="route-distance-units" value="auto" checked> Automatic</label>
-                    <label><input type="radio" name="route-distance-units" value="kilometers"> km</label>
-                    <label><input type="radio" name="route-distance-units" value="miles"> miles</label>
-                  </fieldset>
-                </div>
-              </div>
-              <div class="route-actions"><button id="route-submit" type="submit" class="primary-button"><i data-lucide="route"></i><span class="loading-circle" aria-hidden="true"></span> Find routes</button></div>
             </form>
             <div id="route-suggestions" class="route-suggestions suggestions" hidden>
               <button id="route-location" type="button" class="result-row"><span class="result-icon"><i data-lucide="locate-fixed"></i></span><span class="result-label"><strong>Your location</strong></span></button>

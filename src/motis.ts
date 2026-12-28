@@ -55,6 +55,10 @@ export type Journey = {
   source?: 'transitous';
 };
 export type NavigableRoute = { route: OsrmRoute; mode: Mode; destinations: Point[]; options?: RouteOptions };
+/** The planner itself couldn't answer, so the same trip may well work on another try. */
+export class PlannerUnavailable extends Error {
+  constructor(text = 'Directions couldn’t be loaded. Check your connection and try again.') { super(text); }
+}
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 const latLon = ([lon, lat]: Point) => [lat.toFixed(6), lon.toFixed(6)].join(',');
 
@@ -63,11 +67,11 @@ async function get<T>(path: string, params: Record<string, string>, signal?: Abo
   url.search = new URLSearchParams(params).toString();
   const response = await fetch(url, { signal, cache: 'no-store', headers: { Accept: 'application/json' } }).catch((error) => {
     if (signal?.aborted) throw error;
-    throw new Error('The local MOTIS service is unavailable.');
+    throw new PlannerUnavailable();
   });
   if (response.status === 400) throw new Error('The journey planner could not use these endpoints.');
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('The local MOTIS service is unavailable.');
+    throw new PlannerUnavailable();
   }
   return await response.json() as T;
 }

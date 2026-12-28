@@ -29,8 +29,8 @@ after(async () => {
 });
 
 test('Directions says nothing matches only once every search has answered', async () => {
-  document.body.innerHTML = `<div id="route-endpoints"><div id="row"><button class="route-search"></button><input id="from"></div></div>
-    <div id="route-suggestions" hidden><button id="route-location"></button><ul id="route-place-list"></ul><p id="route-suggestion-status"></p></div>`;
+  document.body.innerHTML = `<section id="view-route"><div id="route-endpoints"><div id="row"><button class="route-search"></button><input id="from"></div></div>
+    <div id="route-suggestions" hidden><button id="route-location"></button><ul id="route-place-list"></ul><p id="route-suggestion-status"></p></div></section>`;
   const input = document.getElementById('from') as HTMLInputElement;
   let answer!: (places: Place[]) => void;
   const everywhere = new Promise<Place[]>((resolve) => { answer = resolve; });
@@ -40,7 +40,7 @@ test('Directions says nothing matches only once every search has answered', asyn
     biasPoint: () => [-114, 51], geocodeEverywhere: () => ({ local: Promise.resolve([]), all: everywhere }),
     renderSuggestions: () => {}, deviceLocation: async () => undefined, deviceLocationLabel: 'Your location',
     isDeviceEndpoint: () => false, setEndpoint: () => {}, setStatus: () => {}, resetRoute: () => {},
-    planSelectedEndpoints: () => false, mark: () => {},
+    plan: () => {}, mark: () => {},
   } as unknown as Parameters<typeof suggestions.createRouteSuggestions>[0]).bind('from');
   const status = () => document.getElementById('route-suggestion-status')!.textContent;
 
@@ -52,4 +52,42 @@ test('Directions says nothing matches only once every search has answered', asyn
   answer([]);
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(status(), 'No matching places.');
+});
+
+test('Enter goes to the next empty stop, then plans, and moving on to another control puts the list away', () => {
+  document.body.innerHTML = `<section id="view-route"><div id="route-endpoints">
+      <div id="from-row"><button class="route-search"></button><input id="from"></div>
+      <div id="to-row"><button class="route-search"></button><input id="to"></div></div>
+    <div id="route-suggestions" hidden><button id="route-location"></button><ul id="route-place-list"></ul><p id="route-suggestion-status"></p></div>
+    <button id="options"></button></section>`;
+  const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const inputs = { from: byId<HTMLInputElement>('from'), to: byId<HTMLInputElement>('to') };
+  let planned = 0;
+  const list = suggestions.createRouteSuggestions({
+    inputs, endpoints: {}, recent: [], storeRecent: () => {}, recentSearches: () => [], savedPlaces: () => [],
+    routeStops: () => ({ list: { length: 1 }, sides: () => ['from', 'to'], row: (side: string) => byId(side + '-row') }),
+    biasPoint: () => [0, 0], geocodeEverywhere: () => ({ local: Promise.resolve([]), all: Promise.resolve([]) }),
+    renderSuggestions: () => {}, deviceLocation: async () => undefined, deviceLocationLabel: 'Your location',
+    isDeviceEndpoint: () => false, setEndpoint: () => {}, setStatus: () => {}, resetRoute: () => {},
+    plan: () => { planned++; }, mark: () => {},
+  } as unknown as Parameters<typeof suggestions.createRouteSuggestions>[0]);
+  list.bind('from');
+  list.bind('to');
+  const enter = (input: HTMLInputElement) =>
+    input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }) as unknown as Event);
+
+  inputs.from.focus();
+  inputs.from.value = 'Harbour';
+  enter(inputs.from);
+  assert.equal(document.activeElement, inputs.to);
+  assert.equal(list.side(), 'to');
+  assert.equal(planned, 0);
+
+  inputs.to.value = 'Market';
+  enter(inputs.to);
+  assert.equal(planned, 1);
+
+  byId('options').focus();
+  assert.equal(list.side(), undefined);
+  assert.equal(byId('route-suggestions').hidden, true);
 });

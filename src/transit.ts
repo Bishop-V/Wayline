@@ -1,3 +1,4 @@
+import { PlannerUnavailable } from './motis';
 import type { Journey, Leg, RouteOptions, RouteTiming, Stop } from './motis';
 import type { Place, Point } from './places';
 import { ServerProblem, serverDepartures, serverTrips, thisSite } from './server-api';
@@ -13,7 +14,7 @@ const lightRailNetwork = (region as { transit?: { lightRail?: { network?: string
 function transitError(error: unknown, unavailable: string, signal?: AbortSignal) {
   if (signal?.aborted) return error;
   if (error instanceof ServerProblem && ['invalid-request', 'rate-limited'].includes(error.slug)) return new Error(error.message);
-  return new Error(unavailable);
+  return new PlannerUnavailable(unavailable);
 }
 
 function toStop(stop: TripStop): Stop {
