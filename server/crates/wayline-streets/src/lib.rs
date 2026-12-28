@@ -255,32 +255,42 @@ const TWINS: f64 = 2.6;
 /// They are when they stay so near for this long, and otherwise only cross.
 const ALONG: f64 = 9.0;
 
+/// Whether two lines' ends are at one place.
+fn same(a: Point, b: Point) -> bool {
+    length(sub(a, b)) < 0.05
+}
+
+/// The line that goes on from `end`, out of those `left`, when nothing else meets there.
+fn going_on(end: Point, left: &mut Vec<Line>, tips: &[Point]) -> Option<Line> {
+    if tips.iter().filter(|tip| same(**tip, end)).count() != 2 {
+        return None;
+    }
+    let meets = |l: &Line| same(l[0], end) || same(l[l.len() - 1], end);
+    let at = left.iter().position(meets)?;
+    let mut next = left.swap_remove(at);
+    if !same(next[0], end) {
+        next.reverse();
+    }
+    Some(next)
+}
+
+/// `line` carried on from its end as far as the others go, and turned round.
+fn carried_on(mut line: Line, left: &mut Vec<Line>, tips: &[Point]) -> Line {
+    while let Some(next) = going_on(line[line.len() - 1], left, tips) {
+        line.extend(next.into_iter().skip(1));
+    }
+    line.reverse();
+    line
+}
+
 /// Lines whose ends meet, and no third one's there, as one.
 fn run_on(lines: impl Iterator<Item = Line>) -> Vec<Line> {
-    let same = |a: Point, b: Point| length(sub(a, b)) < 0.05;
     let mut left: Vec<Line> = lines.filter(|line| line.len() >= 2).collect();
     let tips: Vec<Point> = left.iter().flat_map(|l| [l[0], l[l.len() - 1]]).collect();
     let mut out: Vec<Line> = Vec::new();
-    while let Some(mut line) = left.pop() {
-        for _ in 0..2 {
-            loop {
-                let end = line[line.len() - 1];
-                if tips.iter().filter(|tip| same(**tip, end)).count() != 2 {
-                    break;
-                }
-                let meets = |l: &Line| same(l[0], end) || same(l[l.len() - 1], end);
-                let Some(at) = left.iter().position(meets) else {
-                    break;
-                };
-                let mut next = left.swap_remove(at);
-                if !same(next[0], end) {
-                    next.reverse();
-                }
-                line.extend(next.into_iter().skip(1));
-            }
-            line.reverse();
-        }
-        out.push(line);
+    while let Some(line) = left.pop() {
+        let line = carried_on(line, &mut left, &tips);
+        out.push(carried_on(line, &mut left, &tips));
     }
     out
 }
