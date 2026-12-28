@@ -170,6 +170,7 @@
 #route-location { font-size: 0.875rem; }
 #route-status { margin: 0.75rem 1rem; }
 #route-status:empty { display: none; }
+.saved-turns-open { margin: 0.35rem 0.4rem; }
 #route-status .loading-circle { width: 0.9rem; height: 0.9rem; margin-inline-end: 0.5rem; vertical-align: -0.1rem; }
 .field-label {
   display: block;

@@ -754,6 +754,54 @@ test('driving guidance warns once of a lower speed limit ahead, unless that is s
   await expect(guidance.locator('.nav-alert')).toBeHidden();
 });
 
+test('one tap while driving saves a turn, to report or delete after the trip', async ({ page }, testInfo) => {
+  const drive = await driver(page);
+  await openTown(page);
+  const guidance = await startDrive(page);
+  await drive([0.0209, 0.02], 13.5);
+  await drive([0.0245, 0.02], 13.5);
+  const report = guidance.getByRole('button', { name: 'Report this turn' });
+  await onScreen(page, report);
+  expect((await report.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await report.click();
+  await expect(guidance.locator('.nav-notice')).toHaveText('Saved to report later: Turn right onto Mill Lane');
+  await page.screenshot({ path: testInfo.outputPath('driving-report.png') });
+  await guidance.getByRole('button', { name: 'Exit' }).click();
+  const saved = page.getByRole('button', { name: '1 saved turn to report' });
+  await onScreen(page, saved);
+  await page.screenshot({ path: testInfo.outputPath('after-trip.png') });
+  await saved.click();
+  const dialog = page.getByRole('dialog', { name: 'Saved turns' });
+  await expect(dialog.getByRole('listitem')).toContainText('Turn right onto Mill Lane');
+  await page.screenshot({ path: testInfo.outputPath('saved-turns.png') });
+  await dialog.getByRole('button', { name: 'Delete: Turn right onto Mill Lane' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(saved).toBeHidden();
+});
+
+test('a wrong turn can still be saved once a new route has replaced it', async ({ page }) => {
+  const drive = await driver(page);
+  await openTown(page);
+  let plans = 0;
+  await page.route('**/api/wayline/v1/routes/navigation', async (route) => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    // The new route has its own first turn, far from here.
+    if (plans++) Object.assign(answer.routes[0].legs[0].steps[1].maneuver, { location: [0.1, 0.1], instruction: 'Turn left onto Far Road.' });
+    await route.fulfill({ response, json: answer });
+  });
+  const guidance = await startDrive(page);
+  await drive([0.0209, 0.02], 13.5);
+  await drive([0.0285, 0.02], 13.5);
+  const planned = plans;
+  // Straight on where the route turns.
+  for (const lon of [0.0305, 0.0307, 0.0309]) await drive([lon, 0.02], 13.5);
+  await expect.poll(() => plans).toBeGreaterThan(planned);
+  await expect(guidance.locator('.nav-notice')).toBeHidden();
+  await guidance.getByRole('button', { name: 'Report this turn' }).click();
+  await expect(guidance.locator('.nav-notice')).toHaveText('Saved to report later: Turn right onto Mill Lane');
+});
+
 test('live vehicles show on the map with their agency credited', async ({ page, isMobile }, testInfo) => {
   await openTown(page);
   // A pointer opens the quick row first; a touch opens the whole panel.

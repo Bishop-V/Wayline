@@ -20,7 +20,13 @@ The flag beside a step in a route's details, **Report this turn**, opens a form 
 - **What the note holds:** the place of the turn, the instruction Wayline gave, the travel mode and the person's own words. It never holds the route, its start, its destination or the time of the trip.
 - **What can be reported:** turns of routes from the street router. The first and last steps have no flag, because a note there would give away the start or the destination.
 
-The form is in [report-turn.ts](../src/report-turn.ts) and the note's text in [turn-reports.ts](../src/turn-reports.ts). Without Notes (`notes: false`) there are no flags.
+### While travelling
+
+Guidance has one large **Report this turn** button. One tap saves the turn for after the trip, with nothing to type: the closest one, ahead or behind, also when a new route has replaced the one it was on. A short message names it. "1 saved turn to report" then shows in the directions panel, and opens the saved turns to report or delete, one at a time.
+
+Saved turns stay in that browser, up to 50 of them. Each holds the place, the instruction and the travel mode, with no time and nothing else about the trip. They don't sync with an account.
+
+The form is in [report-turn.ts](../src/report-turn.ts) and the note's text and saved turns are in [turn-reports.ts](../src/turn-reports.ts). Without Notes (`notes: false`) there are no flags and no button.
 
 ## Adding a missing place
 

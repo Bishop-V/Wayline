@@ -33,6 +33,8 @@ The web app now asks the Wayline server first (`/api/wayline/v1/routes/navigatio
 2. Allow location access. If you start away from the route's starting point, Wayline finds a new route from where you are.
 3. Use the sound button to go from all directions to alerts only (such as a new route) to muted, drag the map to look around, and **Re-centre** to follow your position again.
 
+**Report this turn** saves the closest turn, to report after the trip ([how it works](contributions.md#while-travelling)).
+
 To try it on a desktop, add `?simulate=1` to the address. The app then drives along the route at about city speed instead of reading your location. `?simulate=4` runs four times faster.
 
 ### Limits of the web prototype

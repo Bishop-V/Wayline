@@ -33,6 +33,17 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
     await page.locator('.step-report').first().click();
     await expect(page.getByRole('dialog', { name: 'Report this turn' })).toBeVisible();
   },
+  'saved turns': async (page) => {
+    await page.evaluate(() => localStorage.setItem('wayline-turn-reports', JSON.stringify([
+      { point: [0, 0], instruction: 'Turn left onto Harbour Road', mode: 'CAR' },
+      { point: [0.01, 0], instruction: 'Turn right onto Mill Lane', mode: 'BIKE' },
+    ])));
+    await page.reload();
+    await openTown(page);
+    await openView(page, 'route');
+    await page.getByRole('button', { name: '2 saved turns to report' }).click();
+    await expect(page.getByRole('dialog', { name: 'Saved turns' })).toBeVisible();
+  },
   layers: async (page) => {
     await page.locator('#map-type-toggle').focus();
     await page.locator('#map-layer-quick').getByText('More').dispatchEvent('click');
