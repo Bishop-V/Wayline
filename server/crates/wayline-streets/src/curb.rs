@@ -150,28 +150,34 @@ impl Curbs {
             .map(|ring| ring.walk(&walks.near, &near))
             .collect();
         let mut curbs = Self::of(ways, &rings, &marks, near);
+        let cut = curbs.cut_corners(&rings, &mut marks);
+        let carried = curbs.carry(&rings, &mut marks, landings);
+        if cut || !carried.is_empty() {
+            curbs = Self::of(ways, &rings, &marks, curbs.near);
+        }
+        curbs.carried = carried;
+        curbs
+    }
+    /// Takes the corners that a mapped sidewalk cuts across. Whether there were any.
+    fn cut_corners(&self, rings: &[Ring<'_>], marks: &mut [Marks]) -> bool {
         let mut more = false;
-        for part in &curbs.elsewhere {
+        for part in &self.elsewhere {
             // Both its ends have to be at the same curb.
-            let at = |p: Point| near_at(&curbs.near, p, COVERED);
+            let at = |p: Point| near_at(&self.near, p, COVERED);
             let (first, last) = (at(part[0]), at(part[part.len() - 1]));
             if let (Some(ring), true) = (first, first == last) {
                 more |= rings[ring].cut_corner(part, &mut marks[ring]);
             }
         }
-        let mut carried = Vec::new();
-        for &landing in landings {
-            if let Some(ring) = near_at(&curbs.near, landing, STEP)
-                && rings[ring].carry_to(landing, &mut marks[ring])
-            {
-                carried.push(landing);
-            }
-        }
-        if more || !carried.is_empty() {
-            curbs = Self::of(ways, &rings, &marks, curbs.near);
-        }
-        curbs.carried = carried;
-        curbs
+        more
+    }
+    /// Carries sidewalks on to the landings. Those that got one.
+    fn carry(&self, rings: &[Ring<'_>], marks: &mut [Marks], landings: &[Point]) -> Vec<Point> {
+        let carried = landings.iter().copied().filter(|&landing| {
+            near_at(&self.near, landing, STEP)
+                .is_some_and(|ring| rings[ring].carry_to(landing, &mut marks[ring]))
+        });
+        carried.collect()
     }
     fn of(ways: &Ways, rings: &[Ring<'_>], marks: &[Marks], near: Near) -> Self {
         let each = rings.iter().zip(marks);

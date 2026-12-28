@@ -144,9 +144,10 @@ function narrowed(width: unknown) {
     ...stops.filter(([zoom]) => zoom > streetTilesZoom).flatMap(([zoom, value]) => [zoom, under(value)])] as ExpressionSpecification;
 }
 
-/** Narrows the basemap's road lines where the streets' tiles lie over them. They stay, for a view whose tiles haven't come. */
-export function narrowUnderStreetTiles(layers: LayerSpecification[]) {
-  for (const layer of layers) {
+/** Narrows the basemap's road lines where the streets' tiles lie over them. They stay, for a view whose tiles haven't come.
+ *  A style without `tiles` is left as it is. */
+export function narrowUnderStreetTiles(layers: LayerSpecification[], tiles: boolean) {
+  for (const layer of tiles ? layers : []) {
     if (layer.type !== 'line' || !redrawn.test(layer.id)) continue;
     const key = layer.paint!['line-gap-width'] !== undefined ? 'line-gap-width' : 'line-width';
     layer.paint = { ...layer.paint, [key]: narrowed(layer.paint![key]) };

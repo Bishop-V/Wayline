@@ -894,7 +894,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   if (sideStreetsArchive) styled.splice(styled.findIndex((layer) => 'source-layer' in layer && layer['source-layer'] === 'roads'), 0,
     sideStreetsLayer(palette.minor_far));
   startRoadsPastWorldView(styled);
-  if (lazyDetails) narrowUnderStreetTiles(styled);
+  narrowUnderStreetTiles(styled, lazyDetails);
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
