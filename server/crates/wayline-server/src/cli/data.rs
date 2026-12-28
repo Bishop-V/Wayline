@@ -616,15 +616,20 @@ mod tests {
         data.stages = vec!["search-index".into()];
         let error = runnable_stages(&data)
             .map(|_| ())
-            .expect_err("three are missing");
+            .expect_err("four are missing");
         assert!(
-            error.contains("Add addresses, admin-areas, places to data.stages"),
+            error.contains("Add addresses, admin-areas, places, streets to data.stages"),
             "{error}"
         );
 
         // A file an earlier sync left is enough.
         std::fs::create_dir_all(folder.join("work")).expect("the work folder");
-        for file in ["places.jsonl", "areas.jsonl", "addresses.jsonl"] {
+        for file in [
+            "places.jsonl",
+            "areas.jsonl",
+            "addresses.jsonl",
+            "streets.jsonl",
+        ] {
             std::fs::write(folder.join("work").join(file), "").expect("a work file");
         }
         assert!(runnable_stages(&data).is_ok());

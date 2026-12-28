@@ -444,6 +444,15 @@ A new stage, `road-alerts`, gathers the railway crossings, speed bumps and schoo
 
 Until then guidance works as before, without these alerts.
 
+## Finding streets by name
+
+Search finds a street by its name, above the shops named after it. A new stage, `streets`, gathers the named streets and paths, and the `search-index` stage adds them to the index. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). Both stages run by themselves. If the settings have a `data.stages` list, it needs `"streets"`.
+2. **Check:** the sync's log has a line `streets read` with how many it found. Search for a street near you and check it is listed first.
+
+Until then a search for a street gives only places and addresses with its name in theirs.
+
 ## Streets with two names
 
 A street with two names has both in one OpenStreetMap tag, as in `8 Avenue SW;Stephen Avenue`. The `addresses`, `places` and `search-index` stages now split them, so an address shows the first name and searches find it by either. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new versions of the stages run by themselves. Until then those addresses show the tag as written.
