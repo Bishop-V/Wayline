@@ -918,7 +918,11 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       });
     },
     reset() { map.easeTo({ center, zoom: 12.4 }); },
-    showTrains(value: boolean) { showTrains = value; updateTrainLayer(); },
+    showTrains(value: boolean) {
+      showTrains = value;
+      poi.setTransit(value);
+      updateTrainLayer();
+    },
     showStopNames(value: boolean) {
       stopNames = value;
       poi.setStopNames(value);

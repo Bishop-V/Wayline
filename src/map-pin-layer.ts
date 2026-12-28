@@ -32,7 +32,7 @@ const readBack: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
 type Glyph = Pick<Place, 'kind' | 'campus' | 'religion'>;
 /** `dot` is a result's small red dot, `red` a result's red pin with its category's icon, `mark` a saved list's pin. */
-type PinImage = { glyph: Glyph; theme: Theme; selected: boolean; dot?: boolean; red?: boolean; mark?: SavedMark };
+type PinImage = { glyph: Glyph; theme: Theme; selected: boolean; dot?: boolean; red?: boolean; mark?: SavedMark; small?: boolean };
 export type PinProperties = {
   icon: string;
   name: string;
@@ -76,18 +76,19 @@ function pinShape(glyph: Glyph, selected: boolean, dot = false, red = false, mar
   return glyph.kind === 'parking' ? 'parking' : isBadgeKind(glyph.kind) ? 'badge' : 'pin';
 }
 
-export function pinImageId({ kind, campus, religion }: Glyph, theme: Theme, selected: boolean, dot = false, red = false, mark?: SavedMark) {
+export function pinImageId(
+  { kind, campus, religion }: Glyph, theme: Theme, selected: boolean, dot = false, red = false, mark?: SavedMark, small = false,
+) {
   if (dot && !selected) return `${imagePrefix}${theme}:result`;
   if (mark && !selected) return `${imagePrefix}${theme}:saved:${mark.key}`;
   const faith = kind === 'place_of_worship' ? religion ?? '' : '';
-  return `${imagePrefix}${theme}:${pinShape({ kind }, selected, false, red)}:${kind}:${campus ? 'campus' : ''}:${faith}`;
+  return `${imagePrefix}${theme}:${pinShape({ kind }, selected, false, red)}:${kind}:${campus ? 'campus' : ''}:${faith}${small && isBadgeKind(kind) ? ':small' : ''}`;
 }
 
 /** Turns one layout into map features: each pin's icon, label text and where the label sits. */
-export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: string) => number) {
+export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: string) => number, small = false) {
   const size = labelSize(frame.rem);
   const em = (pixels: number) => Math.round(pixels / size * 1000) / 1000;
-  const side = poiMarkerSize / 2 + labelGap;
   const head = pinHeadCenter - poiMarkerHeight;
   const features: Feature<GeoJSONPoint, PinProperties>[] = [];
   for (const { id, place, label } of frame.pins) {
@@ -98,6 +99,8 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
     const mark = selected || dot || red ? undefined : frame.savedMarks.get(id);
     const drop = dot ? resultDotDrop : 0;
     const title = label.side === 'center' && !selected;
+    const shrunk = small && !selected && !dot && !red && !mark && isBadgeKind(place.kind);
+    const side = poiMarkerSize * (shrunk ? smallBadge : 1) / 2 + labelGap;
     const where = label.side === 'center' && selected ? 'right' : label.side;
     const [anchor, offset]: [PinProperties['anchor'], [number, number]] =
       where === 'left' ? ['right', [-em(side), em(head + drop)]]
@@ -110,7 +113,7 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
       id: featureId(id),
       geometry: { type: 'Point', coordinates: [...place.point] },
       properties: {
-        icon: title && !mark ? '' : pinImageId(place, theme, selected, dot, red, mark),
+        icon: title && !mark ? '' : pinImageId(place, theme, selected, dot, red, mark, small),
         name: label.side ? label.text : '',
         detail: label.side && label.detail ? '\n' + label.detail : '',
         scale: title ? label.scale ?? 1 : 1,
@@ -202,7 +205,7 @@ function glyphPath(icon: IconNode) {
  * Draws a pin in the same 30 by 36 frame as the page-element pins, at the map's own pixel density. An image at
  * another density is resampled when drawn, which blurs it on 1.25x and 1.5x screens.
  */
-function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRatio: number) {
+function drawPin({ glyph, theme, selected, dot, red, mark, small }: PinImage, pixelRatio: number) {
   const colors = themeColors[theme];
   const shape = pinShape(glyph, selected, dot, red, mark);
   if (shape === 'round') {
@@ -219,7 +222,8 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
   const scale = poiMarkerSize / 30 * pixelRatio;
   // A selected stop keeps its square, with the red pin standing on top of it.
   const stacked = shape === 'selected' && isBadgeKind(glyph.kind);
-  const lift = stacked ? pinTip - badgeTop : 0;
+  const badgeSize = small ? smallBadge : 1;
+  const lift = stacked ? pinTip - (badgeMiddle - (badgeMiddle - badgeTop) * badgeSize) : 0;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(30 * scale);
   canvas.height = Math.ceil((36 + lift) * scale);
@@ -254,7 +258,7 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
     context.fill();
     if (stacked) {
       context.translate(0, lift);
-      drawBadge(context, poiSymbol(glyph.kind, glyph.campus).color, poiGlyph(glyph), theme, scale);
+      drawBadge(context, poiSymbol(glyph.kind, glyph.campus).color, poiGlyph(glyph), theme, scale, badgeSize);
     }
     return context.getImageData(0, 0, canvas.width, canvas.height);
   }
@@ -287,7 +291,7 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
     context.lineWidth = 2;
     context.stroke(outline);
   } else if (shape === 'badge') {
-    drawBadge(context, color, poiGlyph(glyph), theme, scale);
+    drawBadge(context, color, poiGlyph(glyph), theme, scale, badgeSize);
     return context.getImageData(0, 0, canvas.width, canvas.height);
   } else {
     context.beginPath();
@@ -307,6 +311,9 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
 /** Where the selected pin's tip is, and the square badge's top edge, in the 30 by 36 frame. */
 const pinTip = 34.5;
 const badgeTop = 2;
+const badgeMiddle = 14.5;
+/** Stops and stations are this much smaller while the map isn't showing transit, as on Google Maps. */
+const smallBadge = 0.72;
 
 /** A glyph `size` units across, centred on the pin's head. */
 function drawGlyph(context: CanvasRenderingContext2D, symbol: ReturnType<typeof poiGlyph>, ink: string, size: number) {
@@ -330,7 +337,10 @@ function drawGlyph(context: CanvasRenderingContext2D, symbol: ReturnType<typeof 
 
 /** A rounded square with no pointer, a thin light edge and a soft shadow. */
 function drawBadge(context: CanvasRenderingContext2D, color: string, symbol: ReturnType<typeof poiGlyph>,
-  theme: Theme, scale: number) {
+  theme: Theme, scale: number, size: number) {
+  context.save();
+  context.translate(15 * (1 - size), badgeMiddle * (1 - size));
+  context.scale(size, size);
   const badge = new Path2D();
   if (badge.roundRect) badge.roundRect(2.5, badgeTop, 25, 25, 6);
   else badge.rect(2.5, badgeTop, 25, 25);
@@ -346,6 +356,7 @@ function drawBadge(context: CanvasRenderingContext2D, color: string, symbol: Ret
   context.lineWidth = 1.8;
   context.stroke(badge);
   drawGlyph(context, symbol, '#ffffff', 17);
+  context.restore();
 }
 
 /** Native map pins, with the same hover previews, clicks and keyboard access as before. */
@@ -359,6 +370,8 @@ export function mapPinLayer(
   let theme: Theme = 'light';
   let frame: PinFrame | undefined;
   let drawn = '';
+  /** Whether the map shows transit, where stops and stations have their full size. */
+  let transit = false;
   let layersRem = 0;
   let placesById = new Map<number, PlacedPoi>();
   const ids = new Map<string, number>();
@@ -544,7 +557,7 @@ export function mapPinLayer(
         map.setLayoutProperty(layer.id, 'text-line-height', layer.layout!['text-line-height']);
       }
     }
-    const data = pinFeatures(next, theme, featureId);
+    const data = pinFeatures(next, theme, featureId, !transit);
     // Panning re-runs the layout often; only send new data to the map when something visible changed.
     const signature = theme + next.rem + data.features.map(({ id, properties: { icon, name, anchor, dim, top } }) =>
       `${id}|${icon}|${name}|${anchor}|${dim}|${top}`).join('\n');
@@ -556,7 +569,7 @@ export function mapPinLayer(
       const dot = next.dotKeys.has(id) && !selected;
       const red = isResultPin(id, next);
       const mark = selected || dot || red ? undefined : next.savedMarks.get(id);
-      ensureImage(pinImageId(place, theme, selected, dot, red, mark), { glyph: place, theme, selected, dot, red, mark });
+      ensureImage(pinImageId(place, theme, selected, dot, red, mark, !transit), { glyph: place, theme, selected, dot, red, mark, small: !transit });
     }
     source.setData(data);
   }
@@ -589,6 +602,11 @@ export function mapPinLayer(
     setResults: placement.setResults,
     select: placement.select,
     setSaved: placement.setSaved,
+    setTransit(on: boolean) {
+      if (transit === on) return;
+      transit = on;
+      if (frame) draw(frame);
+    },
     /** Adds the pin source and layers on top of the current style; call after every style load. */
     addLayers(next: Theme) {
       theme = next;
