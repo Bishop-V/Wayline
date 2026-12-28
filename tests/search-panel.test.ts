@@ -45,6 +45,7 @@ function setup(options: {
   area?: { name: string; what: string; point: Point; bounds: [Point, Point]; places: Place[] };
   terms?: never;
   framed?: Point[][];
+  view?: [Point, Point];
 } = {}) {
   win.document.body.innerHTML = `<div id="search-dock">
     <input id="search-input" value="">
@@ -97,7 +98,7 @@ function setup(options: {
     wideBrowsePane: () => false,
     map: () => options.framed && ({
       fitPoints: (points: Point[]) => { options.framed!.push(points); },
-      browseViewport: () => undefined,
+      browseViewport: () => options.view && { mapBounds: options.view, bounds: options.view, center: [0, 0], zoom: 14 },
       namedPlacesNearby: () => [],
     } as never),
     hoverPreview: () => undefined,
@@ -324,4 +325,19 @@ test('the map goes to what was found in the named area, or to the area when noth
     await searchPanel.run(false, true);
     assert.deepEqual(framed, [found.length ? found.map(({ point }) => point) : area.bounds]);
   }
+});
+
+test('the map stays by the best result instead of zooming out to namesakes in other cities', async () => {
+  const [near, across, faraway] = [
+    place('1', 'Market Hall', 'osm', [0.01, 0]), place('2', 'Market Hall', 'osm', [0.3, 0]), place('3', 'Market Hall', 'osm', [9, 0]),
+  ];
+  const goesTo = (places: Place[], view?: [Point, Point]) => {
+    const framed: Point[][] = [];
+    setup({ framed, view }).searchPanel.frameResults(places);
+    return framed[0];
+  };
+  assert.deepEqual(goesTo([near, across, faraway]), [near.point, across.point]);
+  // What was already in view stays in view, and a best result far away is where the map goes.
+  assert.deepEqual(goesTo([near, faraway], [[-10, -10], [10, 10]]), [near.point, faraway.point]);
+  assert.deepEqual(goesTo([faraway, near]), [faraway.point, near.point]);
 });

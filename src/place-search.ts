@@ -314,14 +314,17 @@ function rankPlaces(input: string, center: Point, places: Place[], limit: number
 const nearbyReachMetres = 50_000;
 
 /**
- * The results a search may move the map to. Seen from outside the region this server indexes, its own far-off places
- * are only there because the server has nothing nearer, so they are listed but the map doesn't go to them.
+ * The results a search may move the map to. When the best one is near, a namesake in another city is listed but the map
+ * doesn't zoom out to it, unless it was in view already. Seen from outside the region this server indexes, its own
+ * far-off places are only there because the server has nothing nearer, so the map doesn't go to them either.
  */
-export function placesToFrame(center: Point, places: Place[]) {
-  if (indexedAt(center)) return places;
+export function placesToFrame(center: Point, places: Place[], view?: PlaceBounds) {
   const distanceTo = proximityTo(center);
-  return places.filter((place) => place.source === 'world' || !indexedAt(place.point)
-    || metres(distanceTo(place.point)) <= nearbyReachMetres);
+  const near = ({ point }: Place) => metres(distanceTo(point)) <= nearbyReachMetres;
+  const candidates = indexedAt(center) ? places
+    : places.filter((place) => place.source === 'world' || !indexedAt(place.point) || near(place));
+  if (!candidates.length || !near(candidates[0])) return candidates;
+  return candidates.filter((place) => near(place) || (view && withinPlaceBounds(place.point, view)));
 }
 
 const withoutThe = (value: string) => value.replace(/^the /, '');
