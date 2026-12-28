@@ -12,10 +12,35 @@ const unit = (v: Position): Position | undefined => {
 };
 
 /**
+ * How far along a sidewalk its joints go. Slabs are laid outward from each lowered kerb, and shared out evenly between
+ * two of them, so none beside a kerb is left as a sliver. A sidewalk without one is laid from its start.
+ */
+function jointPlaces(total: number, spacing: number, kerbs: LoweredKerb[]): number[] {
+  // Halfway up each flare, where the kerb's side crosses the middle of the sidewalk.
+  const sides = kerbs.map(({ on, halfSpan, wingSpan }) => ({ from: on.at - (halfSpan + wingSpan) / 2, to: on.at + (halfSpan + wingSpan) / 2 }))
+    .sort((a, b) => a.from - b.from);
+  const places: number[] = [];
+  if (!sides.length) {
+    for (let s = Math.min(spacing * 0.5, 1.2); s <= total - 0.8; s += spacing) places.push(s);
+    return places;
+  }
+  for (let s = sides[0].from - spacing; s >= 0.8; s -= spacing) places.unshift(s);
+  for (const [i, { to }] of sides.entries()) {
+    const next = sides[i + 1]?.from;
+    if (next === undefined) {
+      for (let s = to + spacing; s <= total - 0.8; s += spacing) places.push(s);
+    } else {
+      const slabs = Math.max(1, Math.round((next - to) / spacing));
+      for (let slab = 1; slab < slabs; slab++) places.push(to + (next - to) * slab / slabs);
+    }
+  }
+  return places;
+}
+
+/**
  * Generates crisp, exact 2-point perpendicular concrete slab-joint segments along default and concrete sidewalks.
  * Drawing explicit 2-point hairlines avoids MapLibre WebGL's line-dasharray round-join pie-wedge artifacts
- * on wide curved sidewalks. Concrete expansion joints continue evenly across flat vehicular driveway decks,
- * while skipping driveway flare edges, pedestrian curb ramps, and tight bends.
+ * on wide curved sidewalks. Lowered kerbs and tight bends have none.
  */
 export function computeSlabJoints(
   curbLines: { line: Position[]; surface?: string }[],
@@ -27,6 +52,8 @@ export function computeSlabJoints(
   const halfTick = Math.max(0.4, half - 0.14);
   const joints: SlabJoint[] = [];
 
+  const byLine = new Map<string, LoweredKerb[]>();
+  for (const kerb of kerbs) push(byLine, `${kerb.on.line}`, kerb);
   const kerbCell = 25;
   const kerbGrid = new Map<string, LoweredKerb[]>();
   for (const k of kerbs) {
@@ -63,7 +90,7 @@ export function computeSlabJoints(
     return false;
   };
 
-  for (const { line, surface } of curbLines) {
+  for (const [index, { line, surface }] of curbLines.entries()) {
     if (surface && surface !== 'concrete') continue;
     if (line.length < 2) continue;
     const dists: number[] = [0];
@@ -83,8 +110,7 @@ export function computeSlabJoints(
       return along(line[lo], sub(line[lo + 1], line[lo]), t);
     };
 
-    const startOffset = Math.min(spacing * 0.5, 1.2);
-    for (let s = startOffset; s <= total - 0.8; s += spacing) {
+    for (const s of jointPlaces(total, spacing, byLine.get(`${index}`) ?? [])) {
       const pt = sampleAt(s);
       if (skipForKerb(pt) || tooClose(pt)) continue;
       const before = sampleAt(Math.max(0, s - 0.45));

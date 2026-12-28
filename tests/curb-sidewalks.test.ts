@@ -230,3 +230,24 @@ test('loweredKerbs builds trapezoidal flared driveway aprons, skips building-cov
   // Non-concrete surfaces skip concrete slab joints.
   assert.equal(sw.slabJoints([{ line: lines[0].line, surface: 'asphalt' }], []).length, 0);
 });
+
+test('a lowered kerb carries on the edges of a driveway that comes in at an angle, with even slabs beside it', () => {
+  for (const degrees of [90, 65, 50, 115, 130]) {
+    const lean = 1 / Math.tan(degrees * Math.PI / 180);
+    const alley = { line: [[0, 0], [60 * lean, 60]] as Position[], width: 5, service: true };
+    const streets = [eastward, alley];
+    const sw = curbSidewalks(streets, streetCorners(streets), 2.7);
+    const lines = sw.lines([{ line: [[-45, 8], [45, 8]] }]);
+    const kerbs = sw.loweredKerbs(lines);
+    assert.equal(kerbs.length, 1, `${degrees} degrees`);
+    const across = 2.5 / Math.sin(degrees * Math.PI / 180);
+    const heights = kerbs[0].apron.map(([, y]) => y);
+    for (const y of [Math.min(...heights), Math.max(...heights)]) {
+      const edge = kerbs[0].apron.filter((point) => Math.abs(point[1] - y) < 0.05).map(([x]) => x);
+      assert.ok(Math.abs(Math.min(...edge) - (y * lean - across)) < 0.05, `left side at ${degrees} degrees`);
+      assert.ok(Math.abs(Math.max(...edge) - (y * lean + across)) < 0.05, `right side at ${degrees} degrees`);
+    }
+    const from = sw.slabJoints(lines, kerbs).map(([a]) => Math.abs(a[0] - kerbs[0].center[0])).sort((a, b) => a - b);
+    assert.ok(Math.abs(from[0] - from[1]) < 0.05, `slabs start evenly on both sides at ${degrees} degrees`);
+  }
+});

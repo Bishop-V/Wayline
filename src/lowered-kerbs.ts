@@ -15,7 +15,10 @@ export type LoweredKerb = {
   center: Position;
   dir: Position;
   halfSpan: number;
+  /** How far from `center` the kerb reaches along the sidewalk, its flares and any lean included. */
   wingSpan: number;
+  /** The curb line it sits on, by its place in the list, and how far along that line. */
+  on: { line: number; at: number };
   pedestrian?: boolean;
 };
 
@@ -212,10 +215,9 @@ export function computeLoweredKerbs(
   if (serviceStreets.length) {
     const maxSvcHalf = Math.max(0, ...serviceStreets.map((s) => s.width / 2));
     const nearService = segmentGrid(segmentsOf(serviceStreets), maxSvcHalf + half + 2);
-    const backFlare = 0.15;
     const frontFlare = 0.75;
 
-    for (const meta of polyMeta) {
+    for (const [index, meta] of polyMeta.entries()) {
       if (meta.total < 3.0) continue;
       const { line, dists } = meta;
       for (let i = 1; i < line.length; i++) {
@@ -257,22 +259,25 @@ export function computeLoweredKerbs(
             if (!serviceExtendsLandward(svc.line, hit, landDir, half + 2.5)) continue;
             if (pointInBuilding(along(hit, landDir, half + 2.2))) continue;
 
-            const halfSpan = Math.min(svc.width / (2 * sinA) + 0.15, 4.8);
-            const wingSpan = halfSpan + frontFlare;
-            if (out.some((k) => length(sub(k.center, hit)) < k.wingSpan + wingSpan + 0.5)) continue;
+            const halfSpan = Math.min(svc.width / (2 * sinA), 4.8);
+            // A driveway that meets the sidewalk at an angle crosses it at that angle, so the sides of the lowered part
+            // carry on the driveway's own edges. The lean is how far they shift from the middle of the sidewalk to its edge.
+            const lean = half * dot(svcDir, sample.tangent) / dot(svcDir, roadDir);
+            const wingSpan = halfSpan + frontFlare + Math.abs(lean);
+            const [front, back] = [sCenter + lean, sCenter - lean];
+            if (out.some((k) => length(sub(k.center, hit)) < k.halfSpan + halfSpan + 2 * frontFlare + 0.5)) continue;
 
             const frontEdge = half;
             const backEdge = -half;
             const apron = buildQuad(
-              meta, sCenter - halfSpan, sCenter + halfSpan, sCenter - halfSpan, sCenter + halfSpan,
-              frontEdge, backEdge, roadNormalAt,
+              meta, front - halfSpan, front + halfSpan, back - halfSpan, back + halfSpan, frontEdge, backEdge, roadNormalAt,
             );
             const leftSlope = buildQuad(
-              meta, sCenter - wingSpan, sCenter - halfSpan, sCenter - halfSpan - backFlare, sCenter - halfSpan,
+              meta, front - halfSpan - frontFlare, front - halfSpan, back - halfSpan, back - halfSpan,
               frontEdge, backEdge, roadNormalAt,
             );
             const rightSlope = buildQuad(
-              meta, sCenter + halfSpan, sCenter + wingSpan, sCenter + halfSpan, sCenter + halfSpan + backFlare,
+              meta, front + halfSpan, front + halfSpan + frontFlare, back + halfSpan, back + halfSpan,
               frontEdge, backEdge, roadNormalAt,
             );
             if (!apron) continue;
@@ -288,6 +293,7 @@ export function computeLoweredKerbs(
               dir: sample.tangent,
               halfSpan,
               wingSpan,
+              on: { line: index, at: sCenter },
             });
           }
         }
@@ -352,6 +358,7 @@ export function computeLoweredKerbs(
         dir: sample.tangent,
         halfSpan: backHalf,
         wingSpan: frontHalf,
+        on: { line: best.seg.street, at: sCenter },
         pedestrian: true,
       });
     }
