@@ -174,6 +174,21 @@ test('choosing a place in the list of results opens it without zooming', async (
   expect(await scale(page), 'after a result in the list').toBe(listed);
 });
 
+test('“Search this area” comes up only once the map has moved from the results', async ({ page }) => {
+  await openTown(page, `15/${cafe.lat}/${cafe.lon}`);
+  await page.locator('button[data-category="coffee"]').click();
+  await expect(page.locator('#results-panel').getByText('Harbour Light Cafe', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await page.evaluate(() => window.__waylineReady?.());
+  await page.waitForTimeout(1500);
+  const button = page.getByRole('button', { name: 'Search this area' });
+  await expect(button).toBeHidden();
+  await page.locator('.maplibregl-canvas').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(button).toBeHidden();
+});
+
 test('search suggestions open on screen', async ({ page }) => {
   await openTown(page);
   await page.locator('#search-input').fill('Harb');
@@ -445,7 +460,7 @@ test('a new search takes the last selected place off the map', async ({ page }) 
   await expect.poll(selectedPin).toBeGreaterThan(20);
   await page.locator('#search-input').fill('nothing by this name');
   await page.locator('#search-input').press('Enter');
-  await expect(page.locator('#explore-status')).toContainText('No matching places');
+  await expect(page.locator('#explore-status')).toContainText('Can’t find “nothing by this name”.');
   await expect.poll(selectedPin).toBe(0);
 });
 

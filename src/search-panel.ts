@@ -7,10 +7,10 @@ import type { MapPlaceHover, MapView } from './map-renderer';
 import {
   browseCandidates as defaultBrowseCandidates, categories, kindLabel, nearestBeyond, nearestFirst, normalize,
   parseCoordinates, partialBrowse, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse, unknownHoursBrowse } from './places';
-import type { BrowseQuery, NearbySearchArea, Place, Point, PriceLevel } from './places';
+import type { BrowseQuery, NearbySearchArea, Place, PlaceBounds, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
-import { renderRows, suggestionSubtitle } from './place-results';
-import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame, courierNote } from './place-search';
+import { renderRows, resultRow, suggestionSubtitle } from './place-results';
+import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame, courierNote, orderSuggestions, suggestedSearches } from './place-search';
 import { placeRatings as defaultPlaceRatings } from './reviews';
 import { formatDistance } from './route-presentation';
 import { action, element, externalLink, icon, message, websiteUrl } from './ui';
@@ -18,6 +18,8 @@ import { searchedArea, worldSuggestions as defaultWorldSuggestions } from './wor
 import type { SearchedArea } from './world-search';
 
 export const liveMatchLimit = 5;
+/** How many the server is asked for, so that the ones shown can be put in a better order. */
+const suggestionPool = 10;
 export const resultsPageSize = 12;
 
 /** How far beyond an empty view the nearest matches may be; past the area the data covers, the nearest known ones can be in another province. */
@@ -75,10 +77,13 @@ export type SearchPanelHost = {
   syncSearchPanelToggle: () => void;
   syncSearchExtras: () => void;
   syncNearbySearchControl: () => void;
+  /** Shows "Search this area" once the map has moved on from the results. */
+  syncAreaButton: () => void;
   syncBrowseFilters: () => void;
   updateBrowse: (query: BrowseQuery) => void;
   browseCuisineLabel: (cuisine: string) => string;
   /** Actions on places and searches. */
+  searchFor: (query: string) => void;
   selectSearchResult: (place: Place) => void;
   selectPlace: (place: Place) => void;
   openDirectMatch: (place: Place, query: string) => void;
@@ -102,6 +107,8 @@ export type SearchPanel = {
   readonly pins: Place[];
   readonly ranked: Place[];
   readonly hasViewport: boolean;
+  /** Whether the map shows somewhere else than when the results were found. */
+  readonly mapMoved: boolean;
   resetCategory(): void;
   syncSelection(): void;
   frameResults(places: Place[]): void;
@@ -109,8 +116,8 @@ export type SearchPanel = {
   updateScroll(nearEnd?: boolean): void;
   displayBrowse(places: Place[], complete?: boolean, preservePages?: boolean): void;
   displayPlaces(heading: string, result: Place[]): void;
-  renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point): void;
-  displayLiveMatches(result: Place[]): void;
+  renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point, typed?: string): void;
+  displayLiveMatches(result: Place[], searches?: string[]): void;
   loadSuggestions(query: string): Promise<void>;
   refreshArea(): void;
   run(submit?: boolean, frame?: boolean, searchArea?: boolean, parseInput?: boolean): Promise<void>;
@@ -202,7 +209,9 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       card.append(button, actions);
       void placeDetails(place).catch(() => place).then((record) => {
         if (!card.isConnected) return;
-        setMetadataParts(metadata, [...baseMetadata, wheelchairBadge(record.wheelchair), record.address]);
+        // The results are all in one area, so the street is enough. The place's page has the whole address.
+        const street = record.street ? [record.houseNumber, record.street].filter(Boolean).join(' ') : record.address?.split(',')[0];
+        setMetadataParts(metadata, [...baseMetadata, wheelchairBadge(record.wheelchair), street]);
         const hours = record.openingHours?.trim();
         if (hours) {
           void browseHoursLabel(hours, record, now, host.clock24h()).then((label) => {
@@ -253,6 +262,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       if (categoryFrame !== frame) return;
       categoryFrame = undefined;
       categoryViewport = renderer.browseViewport();
+      host.syncAreaButton();
     });
   }
 
@@ -268,6 +278,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       if (categoryFrame !== frame) return;
       categoryFrame = undefined;
       categoryViewport = renderer.browseViewport();
+      host.syncAreaButton();
     });
   }
 
@@ -316,7 +327,8 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
   }
 
   function displayBrowse(places: Place[], complete = true, preservePages = false) {
-    (host.submittedSearch() ? searchResultCount : browseCount).textContent = `${places.length} ${places.length === 1 ? 'place' : 'places'}`;
+    (host.submittedSearch() ? searchResultCount : browseCount).textContent = !places.length ? ''
+      : `${places.length} ${places.length === 1 ? 'place' : 'places'}`;
     rankedResults = places;
     resultsComplete = complete;
     explorePins = places.slice(0, preservePages ? Math.max(resultsPageSize, explorePins.length) : resultsPageSize);
@@ -339,7 +351,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     if (host.isExploreView()) host.syncResultPins();
   }
 
-  function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point) {
+  function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point, typed = '') {
     const counts = new Map<string, number>();
     for (const place of places) {
       const key = normalize(place.name);
@@ -348,7 +360,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     const isDuplicate = (place: Place) => (counts.get(normalize(place.name)) ?? 0) > 1;
     renderRows(list, places, choose, (place) =>
       suggestionSubtitle(place, origin, { disambiguate: isDuplicate(place) }),
-    (place) => noteFor(place, host.searchInput.value.trim()));
+    (place) => noteFor(place, host.searchInput.value.trim()), typed);
     const buttons = [...list.querySelectorAll<HTMLButtonElement>('.result-row')];
     places.forEach((place, index) => {
       const button = buttons[index];
@@ -379,8 +391,23 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     });
   }
 
-  function displayLiveMatches(result: Place[]) {
-    renderSuggestions(host.liveSearchMatches, result, host.selectSearchResult, host.biasPoint());
+  function displayLiveMatches(result: Place[], searches: string[] = []) {
+    const list = host.liveSearchMatches;
+    const typed = host.searchInput.value.trim();
+    const focused = document.activeElement;
+    const focusedSearch = focused instanceof HTMLButtonElement && list.contains(focused) ? focused.dataset.search : undefined;
+    renderSuggestions(list, result.slice(0, liveMatchLimit - searches.length), host.selectSearchResult, host.biasPoint(), typed);
+    // Searches come before places, as picking "coffee" is likelier than any one café with the word in its name.
+    list.prepend(...searches.map((search) => {
+      const row = element('li');
+      const button = resultRow(icon('search'), search, undefined, () => host.searchFor(search), undefined, typed);
+      button.dataset.search = search;
+      row.append(button);
+      return row;
+    }));
+    if (focusedSearch) {
+      [...list.querySelectorAll('button')].find(({ dataset }) => dataset.search === focusedSearch)?.focus({ preventScroll: true });
+    }
     host.liveSearchCredit.hidden = !result.some((place) => place.source === 'world');
     host.syncSearchExtras();
   }
@@ -396,26 +423,44 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     host.setCurrentSearch(controller);
     const coordinates = parseCoordinates(query);
     const bias = host.biasPoint();
-    const server = coordinates ? undefined : await worldSuggestions(query, bias, liveMatchLimit, controller.signal);
+    const [server, searches] = coordinates ? [undefined, []] : await Promise.all([
+      worldSuggestions(query, bias, suggestionPool, controller.signal),
+      loadBrowseTerms().then((terms) => suggestedSearches(query, terms)),
+    ]);
     if (controller.signal.aborted) return;
-    const result = coordinates ? (host.onMap(coordinates.point) ? [coordinates] : [])
-      : server?.length ? server : await searchPlaces(query, bias, [], liveMatchLimit).catch(() => []);
+    const nearby = coordinates ? (host.onMap(coordinates.point) ? [coordinates] : [])
+      : server?.length ? server : await searchPlaces(query, bias, [], suggestionPool).catch(() => []);
+    const result = orderSuggestions(query, nearby, liveMatchLimit);
     if (controller.signal.aborted || !host.draftingSearch()) return;
-    displayLiveMatches(result);
+    displayLiveMatches(result, searches);
     // Then look beyond the region's own index, once typing pauses, unless a place nearby already has exactly that name.
-    if (coordinates || query.length < 3 || directMatch(query, bias, result)) return;
+    if (coordinates || query.length < 3 || directMatch(query, bias, nearby)) return;
     await new Promise((resolve) => setTimeout(resolve, 250));
     if (controller.signal.aborted) return;
     const world = await host.placesWorldwide(query, bias);
     if (controller.signal.aborted || !host.draftingSearch()) return;
     const found = searchedArea(world);
     if (found?.places.length) {
-      displayLiveMatches(found.places.slice(0, liveMatchLimit));
+      displayLiveMatches(found.places, searches);
       return;
     }
     if (!world.length) return;
-    const merged = await searchPlaces(query, bias, [...result, ...world], liveMatchLimit).catch(() => result);
-    if (!controller.signal.aborted && host.draftingSearch()) displayLiveMatches(merged);
+    const merged = await searchPlaces(query, bias, [...nearby, ...world], 2 * suggestionPool).catch(() => nearby);
+    if (!controller.signal.aborted && host.draftingSearch()) {
+      displayLiveMatches(orderSuggestions(query, merged, liveMatchLimit), searches);
+    }
+  }
+
+  /** Whether two views of the map differ by more than a hundredth of the first one's size. */
+  function differs([[west, south], [east, north]]: PlaceBounds, [[west2, south2], [east2, north2]]: PlaceBounds) {
+    return Math.max(Math.abs(west2 - west), Math.abs(east2 - east)) > (east - west) * 0.01
+      || Math.max(Math.abs(south2 - south), Math.abs(north2 - north)) > (north - south) * 0.01;
+  }
+
+  /** Compares the whole map, as opening a place beside the results covers more of it without moving it. */
+  function mapMoved() {
+    const viewport = host.map()?.browseViewport();
+    return Boolean(viewport && categoryViewport && !categoryFrame) && differs(categoryViewport!.mapBounds, viewport!.mapBounds);
   }
 
   function refreshArea() {
@@ -425,11 +470,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       || !categoryViewport || !mapView || categoryFrame) return;
     if (!refreshSearch.checked) return;
     if (!collapsed && !host.wideBrowsePane() && !placeDetail.hidden) return;
-    const { bounds: [[west, south], [east, north]] } = mapView.browseViewport();
-    const [[previousWest, previousSouth], [previousEast, previousNorth]] = categoryViewport.bounds;
-    const moved = Math.max(Math.abs(west - previousWest), Math.abs(east - previousEast)) > (previousEast - previousWest) * 0.01
-      || Math.max(Math.abs(south - previousSouth), Math.abs(north - previousNorth)) > (previousNorth - previousSouth) * 0.01;
-    if (moved) {
+    if (differs(categoryViewport.bounds, mapView.browseViewport().bounds)) {
       host.setBrowseLocation();
       const browse = host.activeBrowse();
       if (browse?.near) host.setActiveBrowse({ ...browse, near: undefined });
@@ -728,11 +769,14 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       if (controller.signal.aborted) return;
       exploreStatus.textContent = unreachable ? 'Search couldn’t be reached. Check your connection and try again.'
         : onlyFarAway ? 'No matches near here. These are farther away.'
-        : result.length ? '' : bounds ? 'No matching places in this area.' : 'No matching places or addresses.';
+        : result.length ? '' : bounds ? 'No matching places in this area.'
+        : `Can’t find “${query}”. Check the spelling, or try adding a city.`;
+      if (!result.length) placeHeading.hidden = true;
     } catch (error) {
       if (!controller.signal.aborted) exploreStatus.textContent = message(error);
     } finally {
       finish();
+      if (!controller.signal.aborted) host.syncAreaButton();
     }
   }
 
@@ -740,6 +784,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     get pins() { return explorePins; },
     get ranked() { return rankedResults; },
     get hasViewport() { return Boolean(categoryViewport); },
+    get mapMoved() { return mapMoved(); },
     resetCategory() {
       categoryViewport = undefined;
       categoryFrame = undefined;

@@ -58,8 +58,12 @@
         <div id="category-list" class="category-list chip-list" aria-label="Browse nearby places" role="group">
           <button type="button" data-category="food" aria-pressed="false"><i data-lucide="utensils"></i> Restaurants</button>
           <button type="button" data-category="coffee" aria-pressed="false"><i data-lucide="coffee"></i> Coffee</button>
+          <button type="button" data-category="hotels" aria-pressed="false"><i data-lucide="bed-double"></i> Hotels</button>
+          <button type="button" data-category="sights" aria-pressed="false"><i data-lucide="ticket"></i> Things to do</button>
           <button type="button" data-category="parks" aria-pressed="false"><i data-lucide="trees"></i> Parks</button>
+          <button type="button" data-category="museums" aria-pressed="false"><i data-lucide="landmark"></i> Museums</button>
           <button type="button" data-category="transit" aria-pressed="false"><i data-lucide="tram-front"></i> Transit</button>
+          <button type="button" data-category="pharmacies" aria-pressed="false"><i data-lucide="pill"></i> Pharmacies</button>
         </div>
         <button id="category-next" class="category-scroll" type="button" aria-label="More categories" aria-controls="category-list" hidden><i data-lucide="chevron-right"></i></button>
       </div>
@@ -97,8 +101,11 @@
             <option value="hotels">Hotels</option>
             <option value="bars">Bars and pubs</option>
             <option value="coffee">Coffee</option>
+            <option value="sights">Things to do</option>
             <option value="parks">Parks</option>
+            <option value="museums">Museums</option>
             <option value="transit">Transit</option>
+            <option value="pharmacies">Pharmacies</option>
           </select>
           <label class="sr-only" for="browse-type">Type</label>
           <select id="browse-type"><option value="">All types</option></select>

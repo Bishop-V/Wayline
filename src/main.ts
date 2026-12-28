@@ -181,9 +181,7 @@ const gallery = createPhotoViewer({
     focusMap();
   },
   search(query) {
-    searchInput.value = query;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
+    submitSearch(query);
     searchInput.focus({ preventScroll: true });
   },
 });
@@ -225,9 +223,7 @@ const recentSearches = createRecentSearches({
       selectSearchResult(entry.place);
       return;
     }
-    searchInput.value = entry.query;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
+    submitSearch(entry.query);
     searchInput.focus({ preventScroll: true });
   },
   removed() {
@@ -239,6 +235,12 @@ const recentSearches = createRecentSearches({
     openView('recents');
   },
 });
+/** Searches for words as though someone had typed them and pressed Enter. */
+function submitSearch(query: string) {
+  searchInput.value = query;
+  searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+  byId<HTMLFormElement>('search-form').requestSubmit();
+}
 function leaveRecentSearches() {
   if (searchClosePending) closeSearchPanel();
   dismissSearchExtras();
@@ -715,11 +717,7 @@ const recents = setupRecents({
     if (view === 'route') switchView('explore');
     void selectPlace(place, true, undefined, true, savedPlaceDetails);
   },
-  search: (query) => {
-    searchInput.value = query;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
-  },
+  search: submitSearch,
   directions: (places) => directionsThrough(places),
   copyLinks: (places, button) => void copyToClipboard(places.length === 1 ? placeLink(places[0])
     : places.map((place) => place.name + '\n' + placeLink(place)).join('\n\n'), 'Copy these map links', button),
@@ -1302,6 +1300,17 @@ function syncNearbySearchControl() {
     || (!activeBrowse && !browseLocation?.name) || (Boolean(visiblePlaceDetail()) && !hasSeparatePlacePane() && !hasFullResults()));
 }
 
+/** As on Google Maps, "Search this area" only comes up once the map has moved away from where the results are. */
+function syncAreaButton() {
+  searchResultArea.hidden = !hasFullResults() || refreshSearch.checked || !searchPanel.mapMoved;
+}
+
+/** Brings the results up to date with where the map has moved to. */
+function followMap() {
+  searchPanel.refreshArea();
+  syncAreaButton();
+}
+
 function syncResultsMode() {
   const showingResults = hasFullResults();
   byId('app').toggleAttribute('data-browsing-category', showingResults);
@@ -1309,7 +1318,7 @@ function syncResultsMode() {
   byId('search-result-count').hidden = !submittedSearch;
   byId('browse-count').hidden = !activeBrowse;
   refreshSearch.checked = refreshOnMove;
-  searchResultArea.hidden = !showingResults || refreshSearch.checked;
+  syncAreaButton();
   syncNearbySearchControl();
   syncSearchExtras();
   syncSearchTag();
@@ -1489,9 +1498,11 @@ const searchPanel = createSearchPanel(byId('view-explore'), {
   syncSearchPanelToggle,
   syncSearchExtras,
   syncNearbySearchControl,
+  syncAreaButton,
   syncBrowseFilters,
   updateBrowse,
   browseCuisineLabel,
+  searchFor: submitSearch,
   selectSearchResult,
   selectPlace,
   openDirectMatch,
@@ -1946,9 +1957,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-categor
     }
     // A chip types its word into the search box and searches, exactly as if the person had typed it.
     closeNearbyChooser();
-    searchInput.value = categories[category].title;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
+    submitSearch(categories[category].title);
   });
 }
 browseType.addEventListener('change', () => {
@@ -2443,7 +2452,7 @@ async function startMap() {
   mapLayers.attach();
   mapView.onMoveEnd(() => mapLayers.moved());
   mapView.showStopNames(stopNames);
-  mapView.onMoveEnd(() => searchPanel.refreshArea());
+  mapView.onMoveEnd(followMap);
   mapView.onMoveEnd(areaWeather.show);
   areaWeather.show();
   const updateZoomButtons = () => syncZoomButtons(mapView, byId<HTMLButtonElement>('zoom-in'), byId<HTMLButtonElement>('zoom-out'));
