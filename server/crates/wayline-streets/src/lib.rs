@@ -83,6 +83,14 @@ pub struct Crossing {
     /// What is painted, or nothing when the map doesn't say. `none` is an unmarked one.
     pub style: Option<String>,
 }
+/// A paved area, as one tile has it.
+#[derive(Debug, Clone, Default)]
+pub struct Area {
+    /// Its outline, and its holes.
+    pub shape: Shape,
+    /// The tile, which cuts off what is outside it.
+    pub tile: [u32; 2],
+}
 /// A kerb that is mapped as lowered for people on foot.
 #[derive(Debug, Clone, Copy)]
 pub struct Kerb {
@@ -100,12 +108,10 @@ pub struct Ways {
     pub lanes: Vec<Street>,
     /// Streets and lanes on bridges.
     pub decks: Vec<Deck>,
-    /// Bike paths on the ground.
-    pub cycleways: Vec<Line>,
-    /// Footpaths and bike paths on bridges.
-    pub walkways: Vec<Line>,
-    /// Paved areas, each with its holes. The map doesn't tell a bridge's outline from a square.
-    pub areas: Vec<Shape>,
+    /// Footpaths and bike paths on bridges, by kind.
+    pub walkways: Vec<Styled<Line>>,
+    /// Paved areas. The map doesn't tell a bridge's outline from a square.
+    pub areas: Vec<Area>,
     /// Streets in tunnels.
     pub tunnels: Vec<Street>,
     /// Sidewalks.
@@ -152,9 +158,8 @@ pub struct Shapes {
     pub crossing: Vec<Crossing>,
     /// Whole bridges, where the map has their outlines.
     pub span: Vec<Span>,
-    /// The footpaths and bike paths (`cycle`) that pass under a whole bridge, as far as it covers
-    /// them. They would seem to end at its edges.
-    pub beneath: Vec<Styled<Line>>,
+    /// Paths on bridges, by kind, but for where a street on a bridge goes over them.
+    pub walkway: Vec<Styled<Line>>,
     /// The streets on bridges, the lowest first.
     pub bridge: Vec<Bridge>,
 }
@@ -211,26 +216,6 @@ fn edges(paved: &[Shape], solid: &Vec<Shape>) -> Vec<Line> {
         .collect()
 }
 
-/// The parts of paths that a whole bridge covers.
-fn beneath(ways: &Ways, spans: &[Span]) -> Vec<Styled<Line>> {
-    if spans.is_empty() {
-        return Vec::new();
-    }
-    let covered: Vec<Shape> = spans.iter().flat_map(|span| span.shape.clone()).collect();
-    let covered = Cutter::new(&covered);
-    let feet = ways.paths.iter().map(|path| (&path.line, None));
-    let bikes = ways.cycleways.iter().map(|line| (line, Some("cycle")));
-    feet.chain(bikes)
-        .flat_map(|(line, style)| {
-            let parts = covered.clip(line, true).into_iter();
-            parts.map(move |of| Styled {
-                of,
-                style: style.map(str::to_owned),
-            })
-        })
-        .collect()
-}
-
 /// The footpaths outside the roadbed.
 fn footpaths(ways: &Ways, curbs: &Curbs, walks: &Walks, bed: &Cutter) -> Vec<Path> {
     ways.paths
@@ -267,10 +252,14 @@ pub fn shapes(ways: &Ways) -> Shapes {
         of,
         style: Some("wing".to_owned()),
     }));
-    let (span, bridge) = deck::bridges(ways, &road);
-    Shapes {
-        beneath: beneath(ways, &span),
+    let deck::Bridges {
         span,
+        walkway,
+        bridge,
+    } = deck::bridges(ways, &road);
+    Shapes {
+        span,
+        walkway,
         bridge,
         edge: edges(&paved, &solid),
         path: footpaths(ways, &curbs, &walks, &bed),

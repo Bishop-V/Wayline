@@ -8,7 +8,7 @@
 //! a point, and those of two bridges over each other don't.
 
 use crate::{
-    Deck, Line, Point, Shape, Street, Ways,
+    Area, Deck, Line, Point, Shape, Street, Styled, Ways,
     plane::{
         Cutter, Measured, Near, along, area, boxed, cross, crossing_at, difference, dot, grow,
         intersection, length, line_length, nearest, ring_area, smooth, start, stroke, sub, union,
@@ -38,6 +38,11 @@ const WALKWAY: f64 = 2.5;
 /// that near.
 const BESIDE: f64 = 6.0;
 const COVERED: f64 = 0.7;
+/// A bridge with streets along it has this share of its outline under them. One that only passes
+/// under a street has less.
+const STREETED: f64 = 0.25;
+/// How many square metres of a bridge are under another when it isn't just drawn a little over it.
+const UNDER: f64 = 8.0;
 /// The smallest hole a whole bridge has, in square metres.
 const SPECK: f64 = 12.0;
 /// The share of a street or path that has to be on an outline for it to be the bridge's.
@@ -59,10 +64,19 @@ pub struct Bridge {
 /// A whole bridge, with all that is on it.
 #[derive(Debug, Clone, Default)]
 pub struct Span {
+    /// Whether it carries only paths and passes under one with streets.
+    pub low: bool,
     /// Its outline, filled.
     pub shape: Vec<Shape>,
     /// Its edges.
     pub edge: Vec<Edge>,
+}
+
+impl Span {
+    /// Where it is among the streets on bridges, for the tile.
+    pub(crate) fn level(&self) -> &'static str {
+        if self.low { "low" } else { "0" }
+    }
 }
 
 /// One edge of a bridge.
@@ -410,18 +424,19 @@ fn foot(line: &Line, wide: f64) -> Option<Shape> {
 /// Where paths on bridges come down: at the ends that no other line on a bridge goes on from.
 fn walkways_down(ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
     let lines = || {
-        decks
-            .iter()
-            .map(|deck| &deck.street.line)
-            .chain(&ways.walkways)
+        let paths = ways.walkways.iter().map(|path| &path.of);
+        decks.iter().map(|deck| &deck.street.line).chain(paths)
     };
     let mut out = Vec::new();
-    for line in ways.walkways.iter().filter(|line| line.len() >= 2) {
+    for line in ways.walkways.iter().map(|path| &path.of) {
+        if line.len() < 2 {
+            continue;
+        }
         let back: Line = line.iter().rev().copied().collect();
         for one in [line, &back] {
             // One line can come twice, whole or in part, from two tiles.
             let goes_on = lines().any(|other| {
-                apart(one[0], other) < MEETS && other.iter().any(|p| apart(*p, line) > MEETS)
+                apart(one[0], other) < WALKWAY && other.iter().any(|p| apart(*p, line) > WALKWAY)
             });
             if !goes_on {
                 out.extend(foot(one, WALKWAY * 2.0));
@@ -431,15 +446,16 @@ fn walkways_down(ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
     out
 }
 
-/// The edges round a whole bridge, fading out where it is `open`.
-fn around(ring: &Line, open: &Cutter) -> Vec<Edge> {
+/// The edges round a whole bridge, fading out where it is `open`, though not at the gap for a path
+/// that `joins` it.
+fn around(ring: &Line, open: &Cutter, joins: &Cutter) -> Vec<Edge> {
     let parts = open.clip_ring(ring, false).into_iter();
     let edge = |line: Line| {
         let whole = length(sub(line[0], line[line.len() - 1])) < 0.01;
         let fade = FADE.min(line_length(&line) * SHARE);
         Edge {
+            fades: ends(&line).map(|p| if whole || joins.holds(p) { 0.0 } else { fade }),
             line,
-            fades: if whole { [0.0; 2] } else { [fade; 2] },
         }
     };
     parts.map(edge).collect()
@@ -467,60 +483,164 @@ fn closed(shapes: &Vec<Shape>) -> Vec<Shape> {
     out
 }
 
-/// The bridges whose outlines the map has: the paved areas that carry streets or paths on bridges
-/// all along. A square under a bridge doesn't: the bridge goes on past it, and it past the bridge.
-fn spans(ways: &Ways, decks: &[Deck]) -> Vec<Vec<Shape>> {
-    let on_bridges: Vec<Shape> = decks
-        .iter()
-        .flat_map(|deck| stroke(&deck.street.line, deck.street.width))
-        .chain(ways.walkways.iter().flat_map(|line| stroke(line, WALKWAY)))
-        .collect();
-    let near = grow(&union(&on_bridges), BESIDE);
-    // Tiles cut areas, and the parts of a bridge can be mapped one by one.
-    union(&ways.areas)
-        .into_iter()
-        .filter_map(|outline| {
-            let outline = vec![outline];
-            let covered: f64 = intersection(&outline, &near).iter().map(area).sum();
-            if covered < COVERED * outline.iter().map(area).sum::<f64>() {
-                return None;
-            }
-            let inside = Cutter::new(&grow(&outline, 1.0));
-            let mut all = outline.clone();
-            let carried = |line: &Line| line_length(line) > 1.0 && share(line, &inside) > CARRIED;
-            for deck in decks.iter().filter(|deck| carried(&deck.street.line)) {
-                // Streets are drawn a little wider than some bridges.
-                all.extend(stroke(&deck.street.line, deck.street.width + 1.0));
-            }
-            let walkways = ways.walkways.iter().filter(|line| carried(line));
-            all.extend(walkways.flat_map(|line| stroke(line, WALKWAY)));
-            (all.len() > outline.len()).then(|| closed(&all))
-        })
-        .collect()
+fn total(shapes: &[Shape]) -> f64 {
+    shapes.iter().map(area).sum()
 }
 
-/// The bridges: whole ones, and the streets on bridges, the lowest first. `road` is the roadbed
-/// under them.
-pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> (Vec<Span>, Vec<Bridge>) {
+/// A paved area in one tile.
+struct Piece {
+    shape: Vec<Shape>,
+    tile: [u32; 2],
+}
+
+/// The outlines of bridges among the paved areas, those of the low bridges apart. They carry
+/// streets or paths on bridges all along. A square under a bridge doesn't: the bridge goes on past
+/// it, and it past the bridge.
+///
+/// The map doesn't say which of two bridges is on top. A bridge with only paths goes under one
+/// with streets, as a street bridge has the longer way up.
+fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 2] {
+    let streets = |deck: &Deck| stroke(&deck.street.line, deck.street.width);
+    let streets = union(&decks.iter().flat_map(streets).collect());
+    let paths = ways.walkways.iter().filter(|path| path.of.len() >= 2);
+    let mut near: Vec<Shape> = paths.flat_map(|path| stroke(&path.of, WALKWAY)).collect();
+    near.extend_from_slice(&streets);
+    let near = grow(&union(&near), BESIDE);
+    // Tiles have their outlines the other way round, which would be areas less than nothing.
+    let areas = ways.areas.iter().map(|Area { shape, tile }| Piece {
+        shape: union(&vec![shape.clone()]),
+        tile: *tile,
+    });
+    let part = |piece: &Piece, of: &Vec<Shape>| {
+        total(&intersection(&piece.shape, of)) / total(&piece.shape).max(0.01)
+    };
+    let (streeted, bare): (Vec<Piece>, Vec<Piece>) = areas
+        .filter(|piece| part(piece, &near) > COVERED)
+        .partition(|piece| part(piece, &streets) > STREETED);
+    let shapes = |pieces: Vec<Piece>| pieces.into_iter().flat_map(|piece| piece.shape);
+    let mut high: Vec<Shape> = shapes(streeted).collect();
+    let over = union(&high.iter().chain(&streets).cloned().collect());
+    let (mut low, mut rest): (Vec<Piece>, Vec<Piece>) = bare.into_iter().partition(|piece| {
+        let under = intersection(&piece.shape, &over);
+        total(&grow(&under, -0.5)) > UNDER
+    });
+    // What goes on from a low bridge in the next tile is as low.
+    let mut at = 0;
+    while at < low.len() {
+        let (tile, one) = (low[at].tile, grow(&low[at].shape, 0.5));
+        let (more, others): (Vec<Piece>, Vec<Piece>) = rest.into_iter().partition(|piece| {
+            piece.tile != tile && total(&intersection(&one, &grow(&piece.shape, 0.5))) > 1.0
+        });
+        low.extend(more);
+        rest = others;
+        at += 1;
+    }
+    high.extend(shapes(rest));
+    [union(&shapes(low).collect()), union(&high)]
+}
+
+/// The bridge with this outline and all that it carries, a little of which can be beside it.
+fn carrying(outline: Shape, decks: &[Deck]) -> Vec<Shape> {
+    let mut all = vec![outline];
+    let inside = Cutter::new(&grow(&all, 1.0));
+    for Deck { street, .. } in decks {
+        if line_length(&street.line) > 1.0 && share(&street.line, &inside) > CARRIED {
+            // Streets are drawn a little wider than some bridges.
+            all.extend(stroke(&street.line, street.width + 1.0));
+        }
+    }
+    all
+}
+
+/// Where paths on bridges go from the high bridges down to the low ones, and the parts of the
+/// paths that show: those of a low bridge don't where a high one covers them.
+fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, Vec<Styled<Line>>) {
+    let (below, above) = (Cutter::new(low), Cutter::new(high));
+    let (mut joins, mut out) = (Vec::new(), Vec::new());
+    for path in ways.walkways.iter().filter(|path| path.of.len() >= 2) {
+        let mut show = |of: Line| {
+            out.push(Styled {
+                of,
+                style: path.style.clone(),
+            });
+        };
+        let under = above.clip(&path.of, true);
+        if low.is_empty() || under.is_empty() {
+            show(path.of.clone());
+            continue;
+        }
+        above.clip(&path.of, false).into_iter().for_each(&mut show);
+        for part in under {
+            let back: Line = part.iter().rev().copied().collect();
+            // Whether the path comes from a low bridge at each end of the part.
+            let ends = [&part, &back].map(|part| {
+                let way = unit(sub(part[1], part[0]))?;
+                let before = along(part[0], way, -1.5);
+                let goes_on = apart(before, &path.of) < 0.5;
+                (goes_on && below.holds(before)).then_some((part[0], way))
+            });
+            if let [Some(_), Some(_)] = ends {
+                continue;
+            }
+            for (at, way) in ends.into_iter().flatten() {
+                joins.push(boxed(at, way, [-3.0, 3.0], [-WALKWAY, WALKWAY]));
+            }
+            show(part);
+        }
+    }
+    (joins, out)
+}
+
+/// The bridges: whole ones, the paths on them, and the streets on bridges, the lowest first.
+pub(crate) struct Bridges {
+    pub span: Vec<Span>,
+    pub walkway: Vec<Styled<Line>>,
+    pub bridge: Vec<Bridge>,
+}
+
+/// Works out the bridges. `road` is the roadbed under them.
+pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     let decks = whole(&ways.decks);
     if decks.is_empty() && ways.walkways.is_empty() {
-        return (Vec::new(), Vec::new());
+        return Bridges {
+            span: Vec::new(),
+            walkway: Vec::new(),
+            bridge: Vec::new(),
+        };
     }
     let down = down(ways, &decks);
     let landings = landings(ways, &decks, &down, road);
-    let spans = spans(ways, &decks);
-    let carried = Cutter::new(&grow(&union(&spans.concat()), 0.2));
+    let [low, high] = outlines(ways, &decks);
+    let high: Vec<Shape> = high
+        .into_iter()
+        .flat_map(|outline| carrying(outline, &decks))
+        .collect();
+    // The parts of a bridge can be mapped one by one, with a slit between them.
+    let covered = closed(&high);
+    let carried = Cutter::new(&grow(&covered, 0.2));
+    let (joins, walkway) = paths(ways, &low, &covered);
     let mut open = landings.clone();
+    open.extend_from_slice(&joins);
+    let joins = Cutter::new(&grow(&union(&joins), 0.1));
     open.extend(down.iter().filter_map(|street| foot(&street.line, FOOT)));
     open.extend(walkways_down(ways, &decks));
     let open = Cutter::new(&union(&open));
-    let spans = spans
-        .into_iter()
-        .map(|shape| Span {
+    // The outlines of two that touch can leave a speck of ground between them.
+    let mut lower = low.clone();
+    for shape in union(&low.into_iter().chain(covered.clone()).collect()) {
+        let holes = shape.into_iter().skip(1);
+        let specks = holes.filter(|ring| ring_area(ring).abs() < SPECK);
+        lower.extend(specks.map(|ring| vec![ring.into_iter().rev().collect()]));
+    }
+    let low = closed(&lower).into_iter().map(|shape| (true, vec![shape]));
+    let span = low
+        .chain(covered.into_iter().map(|shape| (false, vec![shape])))
+        .map(|(low, shape)| Span {
+            low,
             edge: shape
                 .iter()
                 .flatten()
-                .flat_map(|ring| around(ring, &open))
+                .flat_map(|ring| around(ring, &open, &joins))
                 .collect(),
             shape,
         })
@@ -564,5 +684,9 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> (Vec<Span>, Vec<Bridge>) {
         });
     }
     out.sort_by_key(|bridge| bridge.level);
-    (spans, out)
+    Bridges {
+        span,
+        walkway,
+        bridge: out,
+    }
 }

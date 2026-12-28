@@ -1,7 +1,8 @@
 //! Each test is a fault that was seen on a real street, drawn as simply as it can be.
 
 use crate::{
-    Bridge, Crossing, Deck, Edge, Kerb, Line, Point, SIDEWALK, Shape, Shapes, Street, Walk, Ways,
+    Area, Bridge, Crossing, Deck, Edge, Kerb, Line, Point, SIDEWALK, Shape, Shapes, Street, Styled,
+    Walk, Ways,
     plane::{Cutter, area, intersection, ring_area, sub},
     shapes,
 };
@@ -392,6 +393,20 @@ fn the_pieces_of_a_fading_edge_seldom_turn() {
     assert!(turns < 45, "{turns}");
 }
 
+fn walkway(line: &[Point]) -> Styled<Line> {
+    Styled {
+        of: line.to_vec(),
+        style: Some("cycleway".to_owned()),
+    }
+}
+fn area_of(outline: &[Point]) -> Area {
+    Area {
+        // Clockwise, as in the tiles.
+        shape: vec![outline.iter().rev().copied().collect()],
+        ..Area::default()
+    }
+}
+
 /// A bridge over a street, with a footpath along it.
 fn bridge_with_a_footpath(area: [Point; 4]) -> Ways {
     Ways {
@@ -401,8 +416,8 @@ fn bridge_with_a_footpath(area: [Point; 4]) -> Ways {
             street(&[[0.0, -50.0], [0.0, 50.0]]),
         ],
         decks: vec![bridge(&[[-60.0, 0.0], [60.0, 0.0]], 1)],
-        walkways: vec![vec![[-60.0, 7.0], [60.0, 7.0]]],
-        areas: vec![vec![area.to_vec()]],
+        walkways: vec![walkway(&[[-60.0, 7.0], [60.0, 7.0]])],
+        areas: vec![area_of(&area)],
         ..Ways::default()
     }
 }
@@ -410,15 +425,7 @@ fn bridge_with_a_footpath(area: [Point; 4]) -> Ways {
 #[test]
 fn a_whole_bridge_has_the_edges_and_not_the_street_on_it() {
     let outline = [[-60.0, -5.0], [60.0, -5.0], [60.0, 9.0], [-60.0, 9.0]];
-    let mut ways = bridge_with_a_footpath(outline);
-    ways.cycleways.push(vec![[20.0, -40.0], [20.0, 40.0]]);
-    let drawn = shapes(&ways);
-    // The bike path under it shows through, and only there.
-    let [beneath] = &drawn.beneath[..] else {
-        panic!("one path under the bridge");
-    };
-    assert_eq!(beneath.style.as_deref(), Some("cycle"));
-    assert!((beneath.of[0][1] - beneath.of[1][1]).abs() < 14.5);
+    let drawn = shapes(&bridge_with_a_footpath(outline));
     assert!(drawn.bridge.len() == 1 && drawn.bridge[0].edge.is_empty());
     let [span] = &drawn.span[..] else {
         panic!("one whole bridge");
@@ -433,6 +440,47 @@ fn a_whole_bridge_has_the_edges_and_not_the_street_on_it() {
         );
         assert!(line.iter().all(|p| p[0].abs() < 58.0) && fades.iter().all(|fade| *fade > 10.0));
     }
+}
+
+#[test]
+fn a_path_bridge_passes_under_a_street_bridge_and_joins_it_further_on() {
+    let outline = [[-60.0, -5.0], [60.0, -5.0], [60.0, 9.0], [-60.0, 9.0]];
+    let mut ways = bridge_with_a_footpath(outline);
+    // It goes under at 20, turns, and comes up to the side at 40.
+    ways.areas.push(area_of(&[
+        [18.0, -40.0],
+        [22.0, -40.0],
+        [22.0, 26.0],
+        [38.0, 26.0],
+        [38.0, 9.0],
+        [42.0, 9.0],
+        [42.0, 30.0],
+        [18.0, 30.0],
+    ]));
+    ways.walkways.push(walkway(&[
+        [20.0, -40.0],
+        [20.0, 28.0],
+        [40.0, 28.0],
+        [40.0, 7.0],
+    ]));
+    let drawn = shapes(&ways);
+    let [low, high] = &drawn.span[..] else {
+        panic!("two bridges");
+    };
+    assert!(low.low && !high.low);
+    // The path is hidden where it is under the other, and nowhere else.
+    let shows = |p: Point| {
+        let mut paths = drawn.walkway.iter().flat_map(|path| path.of.windows(2));
+        paths.any(|s| crate::plane::nearest(p, s[0], s[1]).1 < 0.1)
+    };
+    assert!(shows([20.0, -20.0]) && shows([20.0, 20.0]) && shows([40.0, 8.0]));
+    assert!(!shows([20.0, -4.0]) && !shows([20.0, 2.0]) && !shows([20.0, 8.0]));
+    // The upper one has its edge over the path, and is open where the path joins it.
+    let edge = |p: Point| {
+        let mut edges = high.edge.iter().flat_map(|edge| edge.line.windows(2));
+        edges.any(|s| crate::plane::nearest(p, s[0], s[1]).1 < 0.3)
+    };
+    assert!(edge([20.0, 9.0]) && edge([20.0, -5.0]) && !edge([40.0, 9.0]));
 }
 
 #[test]

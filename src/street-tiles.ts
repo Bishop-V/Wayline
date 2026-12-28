@@ -1,6 +1,6 @@
 import { addProtocol } from 'maplibre-gl';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, VectorSourceSpecification } from 'maplibre-gl';
-import { bikeLaneWidth, bridgeEdgeWidth, footpathWidthBand } from './map-detail';
+import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
 import type { mapPalette } from './map-palette';
 import { asset, serverData } from './region';
 
@@ -107,16 +107,6 @@ function surface(palette: Palette, shade: 0 | 1, usual: string) {
   return ['match', ['get', 'style'], ...made.flat(), usual] as unknown as ExpressionSpecification;
 }
 
-/** Paths that pass under a whole bridge, fainter than on the ground, and hidden by the streets on it. */
-function pathsBeneath(palette: Palette): LayerSpecification[] {
-  const width = (stops: readonly (readonly [number, number])[]) => ['interpolate', ['exponential', 2], ['zoom'], ...stops.flat()];
-  const cycle: ExpressionSpecification = ['==', ['get', 'style'], 'cycle'];
-  return [
-    line('street_beneath_foot', 'beneath', { 'line-color': palette.footpathBand, 'line-width': width(footpathWidthBand), 'line-opacity': 0.5 }, { filter: ['!', cycle] }),
-    line('street_beneath_cycle', 'beneath', { 'line-color': palette.bikeLane, 'line-width': width(bikeLaneWidth), 'line-dasharray': [2, 1.8], 'line-opacity': 0.4 }, { filter: cycle }),
-  ];
-}
-
 /**
  * Bridges, the lowest first, so one that passes over another covers it. Each has a soft shadow, a deck in the streets'
  * own colour and a dark edge along its sides that fades out where the bridge comes down to the ground.
@@ -126,13 +116,13 @@ export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecificat
   const wide = (shadow!['line-width'] as unknown[]).map((part, i) => (i > 2 && i % 2 === 0 ? (part as number) * 2 : part));
   // The server fades it in sixteen steps, none of which shows. It starts and ends gently.
   const faded = ['interpolate', ['cubic-bezier', 0.4, 0, 0.6, 1], ['to-number', ['get', 'faded']], 0, 1, 17, 0];
-  return ['0', '1', '2', '3', '4'].flatMap((level) => {
+  return ['low', '0', '1', '2', '3', '4'].flatMap((level) => {
     const only = { filter: ['==', ['get', 'level'], level], layout: { 'line-join': 'round', 'line-cap': 'butt' } };
     return [
       line(`street_bridge_shadow_${level}`, 'deck_edge', { ...shadow, 'line-width': wide, 'line-opacity': faded }, only),
-      // A whole bridge, where its outline is mapped, lies under all the streets on it.
-      ...(level === '0' ? [area('street_span', 'span', palette.pedestrian), ...pathsBeneath(palette)] : []),
-      { ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification,
+      // A whole bridge, where its outline is mapped, lies under all the streets on it. A low one has only paths, and goes under those.
+      ...(level === 'low' || level === '0' ? [{ ...area(`street_span_${level}`, 'span', palette.pedestrian), filter: only.filter } as LayerSpecification] : []),
+      ...(level === 'low' ? [] : [{ ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification]),
       line(`street_bridge_edge_${level}`, 'deck_edge', {
         'line-color': palette.streetCloseBridgeCasing, 'line-width': bridgeEdgeWidth, 'line-opacity': faded,
       }, only),
