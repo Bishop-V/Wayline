@@ -563,11 +563,20 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
   }
 }
 
+/** The places open now, or all day when that's asked for, marked when some are left out because their hours aren't known. */
+function openPlaces(places: Place[], { allDay }: BrowseQuery) {
+  const isOpen = allDay ? openAllDay : openingStatusAt();
+  const known = places.filter((place) => isOpen(place.openingHours) !== undefined);
+  const open = known.filter((place) => isOpen(place.openingHours));
+  if (known.length < places.length) unknownHoursBrowse.add(open);
+  if (places.length && !known.length) noHoursBrowse.add(open);
+  return open;
+}
+
 export async function browseCandidates(query: BrowseQuery, center: Point, { kind, bounds, area }: BrowseOptions = {}) {
   const kinds: readonly string[] | undefined = query.category && categories[query.category].kinds;
   const proximity = proximityTo(center);
-  const wantsHours = Boolean(query.openNow || query.allDay);
-  const isOpen = query.allDay ? openAllDay : openingStatusAt();
+  const wantsHours = query.openNow || query.allDay;
   const limitToNearby = !bounds && !area && (!query.category || wantsHours || query.nearMe || query.near || query.cuisine);
   kind ||= query.kind;
   const searchBounds = area?.bounds ?? bounds ?? (limitToNearby ? nearbyIndexBounds(center, nearbyRadius) : undefined);
@@ -583,13 +592,8 @@ export async function browseCandidates(query: BrowseQuery, center: Point, { kind
     && (!limitToNearby || proximity(place.point) <= nearbyRadius ** 2)
     && (!query.cuisine || cuisineTerms(place.cuisine).includes(query.cuisine)
       || (foodAndDrinkKinds.has(place.kind) && ` ${normalize(place.name)} `.includes(` ${query.cuisine} `))));
-  const open = wantsHours ? matches.filter((place) => isOpen(place.openingHours) === true) : matches;
+  const open = wantsHours ? openPlaces(matches, query) : matches;
   if (partialBrowse.has(candidates)) partialBrowse.add(open);
-  if (wantsHours) {
-    const known = matches.filter((place) => isOpen(place.openingHours) !== undefined).length;
-    if (known < matches.length) unknownHoursBrowse.add(open);
-    if (matches.length && !known) noHoursBrowse.add(open);
-  }
   return open;
 }
 

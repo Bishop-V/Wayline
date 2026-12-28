@@ -1438,13 +1438,13 @@ function closeNearbyChooser(restoreFocus = false) {
 }
 
 function syncBrowseFilters() {
-  const category = activeBrowse?.category;
-  browseCategory.value = category ?? '';
-  browseHours.value = activeBrowse?.allDay ? 'all-day' : activeBrowse?.openNow ? 'now' : '';
-  browseRating.value = String(activeBrowse?.minRating ?? '');
-  browsePrice.value = String(activeBrowse?.priceLevel ?? '');
-  browseCuisine.value = activeBrowse?.cuisine ?? '';
-  if (browseCuisine.parentElement && activeBrowse?.cuisine) browseCuisine.parentElement.hidden = false;
+  const { category = '', cuisine = '', minRating = '', priceLevel = '', allDay, openNow } = activeBrowse ?? {};
+  browseCategory.value = category;
+  browseHours.value = allDay ? 'all-day' : openNow ? 'now' : '';
+  browseRating.value = String(minRating);
+  browsePrice.value = String(priceLevel);
+  browseCuisine.value = cuisine;
+  if (browseCuisine.parentElement && cuisine) browseCuisine.parentElement.hidden = false;
   searchInput.placeholder = 'Search Wayline';
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-category]')) {
     button.setAttribute('aria-pressed', String(button.dataset.category === category));
