@@ -52,24 +52,30 @@ export const roadWidth = {
   // Motorways and trunk roads keep a clear width when zoomed out, so a highway reads as one unbroken line.
   highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
   // Service roads, driveways and parking aisles share one width, as on Google Maps, where they all draw alike.
-  service: [[15.5, 2.5], [16, 5], [17, 11], [18, 24], [20, 96]],
+  service: [[15.5, 2.5], [16, 5], [17, 12], [18, 24], [20, 96]],
 } satisfies Record<string, WidthStops>;
 
 /** Sidewalk bands, about 2.7 m wide on the ground from zoom 17 (tucked slightly under the curb). */
 export const sidewalkWidth: WidthStops = [[17, 7], [18, 14], [20, 56]];
 /** Footpath bands, slightly slimmer than sidewalks for crisp hierarchy. */
-export const footpathWidthBand: WidthStops = [[17, 5.8], [18, 11.5], [20, 46]];
+export const footpathWidthBand: WidthStops = [[17, 5.75], [18, 11.5], [20, 46]];
 /** Dedicated bike lanes shown cleanly on the default map. */
 export const bikeLaneWidth: WidthStops = [[13.5, 1], [15, 1.3], [16, 1.8], [17, 2.2], [18, 3], [20, 6]];
 
-/** The same exponential (base 1.6) curve MapLibre draws between `stops`. */
+/**
+ * How fast widths grow between two stops: the ground doubles in size with each zoom, so a street that doubles from one
+ * stop to the next keeps to its place on the ground all the way.
+ */
+export const widthGrowth: ['exponential', number] = ['exponential', 2];
+
+/** The curve MapLibre draws between `stops`. */
 export function widthAt(stops: WidthStops, zoom: number) {
   if (zoom <= stops[0][0]) return stops[0][1];
   for (let i = 1; i < stops.length; i++) {
     const [z1, w1] = stops[i];
     if (zoom > z1) continue;
     const [z0, w0] = stops[i - 1];
-    const t = (1.6 ** (zoom - z0) - 1) / (1.6 ** (z1 - z0) - 1);
+    const t = (2 ** (zoom - z0) - 1) / (2 ** (z1 - z0) - 1);
     return w0 + (w1 - w0) * t;
   }
   return stops[stops.length - 1][1];
