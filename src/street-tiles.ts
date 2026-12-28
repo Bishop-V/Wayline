@@ -1,6 +1,6 @@
 import { addProtocol } from 'maplibre-gl';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, VectorSourceSpecification } from 'maplibre-gl';
-import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
+import { bikeLaneWidth, bridgeEdgeWidth, footpathWidthBand } from './map-detail';
 import type { mapPalette } from './map-palette';
 import { asset, serverData } from './region';
 
@@ -107,6 +107,16 @@ function surface(palette: Palette, shade: 0 | 1, usual: string) {
   return ['match', ['get', 'style'], ...made.flat(), usual] as unknown as ExpressionSpecification;
 }
 
+/** Paths that pass under a whole bridge, fainter than on the ground, and hidden by the streets on it. */
+function pathsBeneath(palette: Palette): LayerSpecification[] {
+  const width = (stops: readonly (readonly [number, number])[]) => ['interpolate', ['exponential', 2], ['zoom'], ...stops.flat()];
+  const cycle: ExpressionSpecification = ['==', ['get', 'style'], 'cycle'];
+  return [
+    line('street_beneath_foot', 'beneath', { 'line-color': palette.footpathBand, 'line-width': width(footpathWidthBand), 'line-opacity': 0.5 }, { filter: ['!', cycle] }),
+    line('street_beneath_cycle', 'beneath', { 'line-color': palette.bikeLane, 'line-width': width(bikeLaneWidth), 'line-dasharray': [2, 1.8], 'line-opacity': 0.4 }, { filter: cycle }),
+  ];
+}
+
 /**
  * Bridges, the lowest first, so one that passes over another covers it. Each has a soft shadow, a deck in the streets'
  * own colour and a dark edge along its sides that fades out where the bridge comes down to the ground.
@@ -121,7 +131,7 @@ export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecificat
     return [
       line(`street_bridge_shadow_${level}`, 'deck_edge', { ...shadow, 'line-width': wide, 'line-opacity': faded }, only),
       // A whole bridge, where its outline is mapped, lies under all the streets on it.
-      ...(level === '0' ? [area('street_span', 'span', palette.pedestrian)] : []),
+      ...(level === '0' ? [area('street_span', 'span', palette.pedestrian), ...pathsBeneath(palette)] : []),
       { ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification,
       line(`street_bridge_edge_${level}`, 'deck_edge', {
         'line-color': palette.streetCloseBridgeCasing, 'line-width': bridgeEdgeWidth, 'line-opacity': faded,

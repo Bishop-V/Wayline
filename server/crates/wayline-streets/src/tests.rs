@@ -410,7 +410,15 @@ fn bridge_with_a_footpath(area: [Point; 4]) -> Ways {
 #[test]
 fn a_whole_bridge_has_the_edges_and_not_the_street_on_it() {
     let outline = [[-60.0, -5.0], [60.0, -5.0], [60.0, 9.0], [-60.0, 9.0]];
-    let drawn = shapes(&bridge_with_a_footpath(outline));
+    let mut ways = bridge_with_a_footpath(outline);
+    ways.cycleways.push(vec![[20.0, -40.0], [20.0, 40.0]]);
+    let drawn = shapes(&ways);
+    // The bike path under it shows through, and only there.
+    let [beneath] = &drawn.beneath[..] else {
+        panic!("one path under the bridge");
+    };
+    assert_eq!(beneath.style.as_deref(), Some("cycle"));
+    assert!((beneath.of[0][1] - beneath.of[1][1]).abs() < 14.5);
     assert!(drawn.bridge.len() == 1 && drawn.bridge[0].edge.is_empty());
     let [span] = &drawn.span[..] else {
         panic!("one whole bridge");

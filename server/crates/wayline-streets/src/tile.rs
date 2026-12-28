@@ -197,6 +197,7 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
     }
     let surface = None;
     match feature.text("kind_detail") {
+        "cycleway" => ways.cycleways.push(line),
         "sidewalk" => ways.sidewalks.push(Walk { line, surface }),
         "crossing" => ways.crossings.push(Crossing { line, style: None }),
         detail @ ("footway" | "pedestrian" | "steps") => ways.paths.push(Path {
@@ -333,6 +334,11 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     tile.layer("span", |tile, layer| {
         for span in &shapes.span {
             tile.areas(layer, &span.shape, &[]);
+        }
+    });
+    tile.layer("beneath", |tile, layer| {
+        for path in &shapes.beneath {
+            tile.line(layer, &path.of, &style(path.style.as_deref()));
         }
     });
     tile.layer("deck", |tile, layer| {
