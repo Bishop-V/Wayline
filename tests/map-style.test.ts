@@ -346,19 +346,17 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
     assert.ok(at('bridge_cycleway') > at('bridge_footpath'));
     const bridgeOther = style.layers[at('roads_bridges_other')];
     assert.ok(bridgeOther.type === 'line' && !bridgeOther.paint?.['line-dasharray']);
-    // Elevated bridges keep lifted deck fills, opaque butt-capped parapet casings, and ambient drop shadows beneath them.
+    // Bridges take the streets' own colour, with a thin butt-capped edge along each side and no shadow.
+    assert.deepEqual(style.layers.filter(({ id }) => id.endsWith('_shadow')), []);
     for (const id of ['roads_bridges_other', 'roads_bridges_minor', 'roads_bridges_link', 'roads_bridges_major', 'roads_bridges_highway']) {
-      const shadowId = `${id}_shadow`;
       const casingId = `${id}_casing`;
-      const shadow = style.layers[at(shadowId)];
       const casing = style.layers[at(casingId)];
       const fill = style.layers[at(id)];
-      assert.ok(shadow?.type === 'line' && shadow.layout?.['line-cap'] === 'butt' && shadow.paint?.['line-blur'], shadowId);
-      assert.ok(at('buildings') < at(shadowId) && at(shadowId) < at(casingId) && at(casingId) < at(id), `${shadowId} ordering`);
+      assert.ok(at('buildings') < at(casingId) && at(casingId) < at(id), `${id} ordering`);
       assert.ok(casing?.type === 'line' && casing.layout?.['line-cap'] === 'butt' && casing.paint?.['line-opacity'] === 1, casingId);
       assert.ok(JSON.stringify(casing.paint?.['line-color']).includes(mapPalette(theme).streetCloseBridgeCasing), `${casingId} color`);
       assert.ok(fill?.type === 'line' && fill.layout?.['line-cap'] === 'butt', id);
-      assert.ok(JSON.stringify(fill.paint?.['line-color']).includes(mapPalette(theme).streetCloseBridge), `${id} color`);
+      assert.ok(JSON.stringify(fill.paint?.['line-color']).includes(mapPalette(theme).streetClose), `${id} color`);
     }
     // Tunnels use subtle recessed slate fill with dashed casing close in.
     const tunnelFill = style.layers[at('roads_tunnels_minor')];

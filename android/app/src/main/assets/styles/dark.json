@@ -10627,829 +10627,6 @@
    "minzoom": 17
   },
   {
-   "id": "roads_bridges_other_shadow",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "minzoom": 15.75,
-   "filter": [
-    "all",
-    [
-     "all",
-     [
-      "has",
-      "is_bridge"
-     ],
-     [
-      "in",
-      "kind",
-      "other",
-      "path"
-     ]
-    ],
-    [
-     "any",
-     [
-      "==",
-      "kind",
-      "other"
-     ],
-     [
-      "all",
-      [
-       "==",
-       "kind",
-       "minor_road"
-      ],
-      [
-       "==",
-       "kind_detail",
-       "service"
-      ]
-     ]
-    ]
-   ],
-   "layout": {
-    "line-join": "round",
-    "line-cap": "butt"
-   },
-   "paint": {
-    "line-color": "rgba(0, 0, 0, 0.55)",
-    "line-gap-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.6
-     ],
-     [
-      "zoom"
-     ],
-     15.5,
-     2.5,
-     16,
-     5,
-     17,
-     11,
-     18,
-     24,
-     20,
-     96
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     2,
-     16,
-     4,
-     17,
-     6,
-     18,
-     9,
-     20,
-     16
-    ],
-    "line-blur": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     1.5,
-     16,
-     2.5,
-     17,
-     4,
-     18,
-     5.5,
-     20,
-     9
-    ]
-   }
-  },
-  {
-   "id": "roads_bridges_link_shadow",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "minzoom": 14,
-   "filter": [
-    "all",
-    [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "has",
-     "is_link"
-    ]
-   ],
-   "layout": {
-    "line-join": "round",
-    "line-cap": "butt"
-   },
-   "paint": {
-    "line-color": "rgba(0, 0, 0, 0.55)",
-    "line-gap-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.6
-     ],
-     [
-      "zoom"
-     ],
-     12,
-     0.4,
-     13,
-     0.8,
-     14,
-     1.7,
-     15,
-     3.5,
-     16,
-     8,
-     17,
-     18,
-     18,
-     36,
-     20,
-     144
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     2,
-     16,
-     4,
-     17,
-     6,
-     18,
-     9,
-     20,
-     16
-    ],
-    "line-blur": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     1.5,
-     16,
-     2.5,
-     17,
-     4,
-     18,
-     5.5,
-     20,
-     9
-    ]
-   }
-  },
-  {
-   "id": "roads_bridges_minor_shadow",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "minzoom": 14,
-   "filter": [
-    "all",
-    [
-     "all",
-     [
-      "has",
-      "is_bridge"
-     ],
-     [
-      "==",
-      "kind",
-      "minor_road"
-     ]
-    ],
-    [
-     "all",
-     [
-      "==",
-      "kind",
-      "minor_road"
-     ],
-     [
-      "!=",
-      "kind_detail",
-      "service"
-     ]
-    ]
-   ],
-   "layout": {
-    "line-join": "round",
-    "line-cap": "butt"
-   },
-   "paint": {
-    "line-color": "rgba(0, 0, 0, 0.55)",
-    "line-gap-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.6
-     ],
-     [
-      "zoom"
-     ],
-     12,
-     0.4,
-     13,
-     0.8,
-     14,
-     1.7,
-     15,
-     3.5,
-     16,
-     8,
-     17,
-     18,
-     18,
-     36,
-     20,
-     144
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     2,
-     16,
-     4,
-     17,
-     6,
-     18,
-     9,
-     20,
-     16
-    ],
-    "line-blur": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     1.5,
-     16,
-     2.5,
-     17,
-     4,
-     18,
-     5.5,
-     20,
-     9
-    ]
-   }
-  },
-  {
-   "id": "roads_bridges_major_shadow",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "minzoom": 14,
-   "filter": [
-    "all",
-    [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
-     "kind",
-     "major_road"
-    ]
-   ],
-   "layout": {
-    "line-join": "round",
-    "line-cap": "butt"
-   },
-   "paint": {
-    "line-color": "rgba(0, 0, 0, 0.55)",
-    "line-gap-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.6
-     ],
-     [
-      "zoom"
-     ],
-     6,
-     [
-      "case",
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      1.0923076923076922,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      0,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      0,
-      0
-     ],
-     7,
-     [
-      "case",
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      1.4,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      0.6,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      0.045635427695228346,
-      0.06845314154284252
-     ],
-     9,
-     [
-      "case",
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      1.7,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      1,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      0.2354788069073783,
-      0.3532182103610675
-     ],
-     12,
-     [
-      "case",
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      2,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      1.9,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      1.2,
-      1.8
-     ],
-     14,
-     [
-      "case",
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      4,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      3.8,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      2.6,
-      3.6
-     ],
-     15,
-     [
-      "case",
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      6,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      5.7,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      4.2,
-      5.4
-     ],
-     16,
-     [
-      "case",
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      14,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      13.5,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      12,
-      13
-     ],
-     17,
-     [
-      "case",
-      [
-       "has",
-       "is_link"
-      ],
-      18,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      31,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      30,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      30,
-      30
-     ],
-     18,
-     [
-      "case",
-      [
-       "has",
-       "is_link"
-      ],
-      36,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      62,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      60,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      60,
-      60
-     ],
-     20,
-     [
-      "case",
-      [
-       "has",
-       "is_link"
-      ],
-      144,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "trunk"
-      ],
-      248,
-      [
-       "any",
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary"
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "primary_street"
-       ]
-      ],
-      240,
-      [
-       "==",
-       [
-        "get",
-        "kind_detail"
-       ],
-       "tertiary"
-      ],
-      240,
-      240
-     ]
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     2,
-     16,
-     4,
-     17,
-     6,
-     18,
-     9,
-     20,
-     16
-    ],
-    "line-blur": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     1.5,
-     16,
-     2.5,
-     17,
-     4,
-     18,
-     5.5,
-     20,
-     9
-    ]
-   }
-  },
-  {
    "id": "roads_bridges_other_casing",
    "type": "line",
    "source": "basemap",
@@ -11500,7 +10677,7 @@
      ],
      "#181d25",
      17,
-     "#141921"
+     "#252c36"
     ],
     "line-gap-width": [
      "interpolate",
@@ -11532,17 +10709,13 @@
       "zoom"
      ],
      12,
-     0.8,
-     14,
-     1.1,
+     0.6,
      16,
-     1.5,
+     1,
      17,
-     2,
-     18,
-     2.5,
+     1.4,
      20,
-     4.5
+     2.2
     ]
    },
    "layout": {
@@ -11575,7 +10748,7 @@
      ],
      "#181d25",
      17,
-     "#141921"
+     "#252c36"
     ],
     "line-gap-width": [
      "interpolate",
@@ -11612,17 +10785,13 @@
       "zoom"
      ],
      12,
-     0.8,
-     14,
-     1.1,
+     0.6,
      16,
-     1.5,
+     1,
      17,
-     2,
-     18,
-     2.5,
+     1.4,
      20,
-     4.5
+     2.2
     ],
     "line-opacity": 1
    },
@@ -11673,7 +10842,7 @@
      ],
      "#181d25",
      17,
-     "#141921"
+     "#252c36"
     ],
     "line-gap-width": [
      "interpolate",
@@ -11710,17 +10879,13 @@
       "zoom"
      ],
      12,
-     0.8,
-     14,
-     1.1,
+     0.6,
      16,
-     1.5,
+     1,
      17,
-     2,
-     18,
-     2.5,
+     1.4,
      20,
-     4.5
+     2.2
     ],
     "line-opacity": 1
    },
@@ -11846,7 +11011,7 @@
       "#181d25"
      ],
      17,
-     "#141921"
+     "#252c36"
     ],
     "line-gap-width": [
      "interpolate",
@@ -12312,17 +11477,13 @@
       "zoom"
      ],
      12,
-     0.8,
-     14,
-     1.1,
+     0.6,
      16,
-     1.5,
+     1,
      17,
-     2,
-     18,
-     2.5,
+     1.4,
      20,
-     4.5
+     2.2
     ],
     "line-opacity": 1
    },
@@ -12382,7 +11543,7 @@
      ],
      "#353c46",
      17,
-     "#4d596b"
+     "#434e5e"
     ],
     "line-width": [
      "interpolate",
@@ -12454,7 +11615,7 @@
      16,
      "#2f3741",
      17,
-     "#4d596b"
+     "#434e5e"
     ],
     "line-width": [
      "interpolate",
@@ -12540,7 +11701,7 @@
      16,
      "#2f3741",
      17,
-     "#4d596b"
+     "#434e5e"
     ],
     "line-width": [
      "interpolate",
@@ -12601,7 +11762,7 @@
      ],
      "#2f3741",
      17,
-     "#4d596b"
+     "#434e5e"
     ],
     "line-width": [
      "interpolate",
@@ -12752,7 +11913,7 @@
       "#47505d"
      ],
      17,
-     "#4d596b"
+     "#434e5e"
     ],
     "line-width": [
      "interpolate",
@@ -13276,130 +12437,6 @@
    }
   },
   {
-   "id": "roads_bridges_highway_shadow",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "minzoom": 14,
-   "filter": [
-    "all",
-    [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
-     "kind",
-     "highway"
-    ],
-    [
-     "!has",
-     "is_link"
-    ]
-   ],
-   "layout": {
-    "line-join": "round",
-    "line-cap": "butt"
-   },
-   "paint": {
-    "line-color": "rgba(0, 0, 0, 0.55)",
-    "line-gap-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.6
-     ],
-     [
-      "zoom"
-     ],
-     3,
-     0.4,
-     5,
-     0.9,
-     7,
-     1.4,
-     9,
-     1.7,
-     12,
-     2,
-     14,
-     4,
-     15,
-     6,
-     16,
-     14,
-     17,
-     [
-      "case",
-      [
-       "has",
-       "is_link"
-      ],
-      18,
-      31
-     ],
-     18,
-     [
-      "case",
-      [
-       "has",
-       "is_link"
-      ],
-      36,
-      62
-     ],
-     20,
-     [
-      "case",
-      [
-       "has",
-       "is_link"
-      ],
-      144,
-      248
-     ]
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     2,
-     16,
-     4,
-     17,
-     6,
-     18,
-     9,
-     20,
-     16
-    ],
-    "line-blur": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     1.5,
-     16,
-     2.5,
-     17,
-     4,
-     18,
-     5.5,
-     20,
-     9
-    ]
-   }
-  },
-  {
    "id": "roads_bridges_highway_casing",
    "type": "line",
    "source": "basemap",
@@ -13429,7 +12466,7 @@
      ],
      "#141921",
      17,
-     "#141921"
+     "#252c36"
     ],
     "line-gap-width": [
      "interpolate",
@@ -13496,17 +12533,13 @@
       "zoom"
      ],
      12,
-     0.8,
-     14,
-     1.1,
+     0.6,
      16,
-     1.5,
+     1,
      17,
-     2,
-     18,
-     2.5,
+     1.4,
      20,
-     4.5
+     2.2
     ],
     "line-opacity": 1
    },
@@ -13544,7 +12577,7 @@
      ],
      "#566782",
      17,
-     "#4d596b"
+     "#434e5e"
     ],
     "line-width": [
      "interpolate",
