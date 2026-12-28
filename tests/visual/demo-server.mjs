@@ -88,7 +88,7 @@ coverage = [[[-0.05, -0.05], [0.05, -0.05], [0.05, 0.05], [-0.05, 0.05], [-0.05,
 [data]
 folder = ${JSON.stringify(join(folder, 'data'))}
 extract = ${JSON.stringify(join(fixtures, 'demo.osm.pbf'))}
-stages = ["places", "addresses", "admin-areas", "search-index", "place-store", "main-roads", "basemap", "packs"]
+stages = ["places", "addresses", "admin-areas", "streets", "search-index", "place-store", "main-roads", "basemap", "packs"]
 
 [data.basemap]
 source = ${JSON.stringify(join(fixtures, 'blank.pmtiles'))}

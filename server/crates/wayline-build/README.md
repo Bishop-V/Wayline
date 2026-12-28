@@ -9,7 +9,8 @@ Two stages run only when their settings ask for them: `basemap` when they name a
 | `places` | The extract | `places.jsonl`: every named place, one JSON object a line |
 | `admin-areas` | The extract | `areas.jsonl`: every administrative area with its outline, largest first |
 | `addresses` | The extract | `addresses.jsonl`: every house number with its street or place, and the ones missing between them, one JSON object a line |
-| `search-index` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `search/`: the search index, with every place, area and address and the names of the areas each is in |
+| `streets` | The extract, `areas.jsonl` | `streets.jsonl`: every named street and path, once for each town it's in, one JSON object a line |
+| `search-index` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl`, `streets.jsonl` | `search/`: the search index, with every place, area, address and street and the names of the areas each is in |
 | `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
 | `main-roads` | The extract | `site/maps/main-roads.pmtiles`: motorways, trunk and primary roads for the zoomed-out map |
 | `side-streets` | The basemap this sync cut | `site/maps/side-streets.pmtiles`: the basemap's side streets at zoom 11, one before it has them. Only with `[data.basemap]`; `data.side_streets = false` leaves it out |

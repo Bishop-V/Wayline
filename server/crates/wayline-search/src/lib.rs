@@ -27,6 +27,7 @@ use wayline_model::Source;
 
 pub use index::{
     ESTIMATED_ID, Entry, Hit, INDEX_SCHEMA_VERSION, IndexWriter, Query, Record, SearchIndex,
+    is_street,
 };
 pub use photon::PUBLIC_PHOTON;
 pub use words::normalise;

@@ -42,6 +42,15 @@ fn short_form(word: &str) -> &'static [&'static str] {
         "nw" => &["northwest"],
         "se" => &["southeast"],
         "sw" => &["southwest"],
+        // Many towns write these short in their streets' names.
+        "north" => &["n"],
+        "south" => &["s"],
+        "east" => &["e"],
+        "west" => &["w"],
+        "northeast" => &["ne"],
+        "northwest" => &["nw"],
+        "southeast" => &["se"],
+        "southwest" => &["sw"],
         _ => &[],
     }
 }

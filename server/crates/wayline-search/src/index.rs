@@ -88,6 +88,31 @@ impl Record {
 /// it out from the numbers beside it. Its place on the street is a good guess.
 pub const ESTIMATED_ID: &str = "estimated:";
 
+/// Whether a kind is one of OpenStreetMap's words for a street or a path. The index has those as
+/// places, each street once.
+pub fn is_street(kind: &str) -> bool {
+    matches!(
+        kind,
+        "motorway"
+            | "trunk"
+            | "primary"
+            | "secondary"
+            | "tertiary"
+            | "unclassified"
+            | "residential"
+            | "living_street"
+            | "pedestrian"
+            | "road"
+            | "service"
+            | "track"
+            | "path"
+            | "footway"
+            | "cycleway"
+            | "bridleway"
+            | "steps"
+    )
+}
+
 /// One thing to find, as the data build hands it to [`IndexWriter::add`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -270,7 +295,10 @@ impl IndexWriter {
         }
         if let Some(kind) = &entry.kind {
             document.add_text(fields.kind, kind);
-            // `fast_food` is found by "fast food".
+        }
+        // `fast_food` is found by "fast food". Nobody calls a street by the map's word for its
+        // class, and "primary school" isn't a primary road.
+        if let Some(kind) = entry.kind.as_deref().filter(|kind| !is_street(kind)) {
             document.add_text(fields.kind_words, kind.replace('_', " "));
         }
         for area in &entry.areas {
@@ -689,9 +717,9 @@ struct Found {
     mistakes: Option<usize>,
 }
 
-/// Makes the words count the same for every result with a name that is exactly what was typed,
-/// so that importance and distance decide between them. The text score alone would put a
-/// well-known place last, since it counts every other name a place has as more words that
+/// Makes the words of every result with a name that is exactly what was typed count as much as
+/// the best of all, so that importance and distance decide between them. The text score alone would put a
+/// street below a shop named after it that is written the way it was typed, and a well-known place last, since it counts every other name a place has as more words that
 /// weren't typed. Only the names with the fewest mistakes count, so that a name spelt right
 /// isn't passed by a better-known one that differs by a letter.
 fn even_out_whole_names(found: &mut [Found]) {
@@ -699,11 +727,7 @@ fn even_out_whole_names(found: &mut [Found]) {
         return;
     };
     let whole = |found: &Found| found.mistakes == Some(fewest);
-    let best = found
-        .iter()
-        .filter(|found| whole(found))
-        .map(|found| found.words)
-        .fold(0.0, f32::max);
+    let best = found.iter().map(|found| found.words).fold(0.0, f32::max);
     for Found { hit, words, .. } in found.iter_mut().filter(|found| whole(found)) {
         if *words > 0.0 {
             hit.score *= best / *words;

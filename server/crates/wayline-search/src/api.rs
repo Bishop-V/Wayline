@@ -24,7 +24,8 @@ use wayline_model::{
 };
 
 use crate::{
-    ESTIMATED_ID, Hit, Query, Record, Search, SearchIndex, area, categories, map, normalise, photon,
+    ESTIMATED_ID, Hit, Query, Record, Search, SearchIndex, area, categories, is_street, map,
+    normalise, photon,
 };
 
 /// The longest query accepted, in characters, as for the old geocoder path.
@@ -711,6 +712,13 @@ fn nearest_address(index: &SearchIndex, point: [f64; 2]) -> anyhow::Result<Optio
         .min_by(|a, b| apparent(a).total_cmp(&apparent(b))))
 }
 
+/// The nearest place that isn't a street, which is no more at its middle than anywhere on it.
+fn nearest_place(index: &SearchIndex, point: [f64; 2]) -> anyhow::Result<Option<(Hit, f64)>> {
+    let near = index.nearest(point, PLACE_WITHIN_M, &[Record::Place], 10)?;
+    let street = |hit: &Hit| hit.kind.as_deref().is_some_and(is_street);
+    Ok(near.into_iter().find(|(hit, _)| !street(hit)))
+}
+
 /// What is at a point
 ///
 /// The nearest address within 60 metres, the nearest place within 40 metres, and the areas
@@ -741,10 +749,7 @@ pub(crate) async fn reverse(
     if let Some(index) = &index {
         let point = [lon, lat];
         let (addresses, places) = on_index(index, move |index| {
-            Ok((
-                nearest_address(index, point)?,
-                index.nearest(point, PLACE_WITHIN_M, &[Record::Place], 1)?,
-            ))
+            Ok((nearest_address(index, point)?, nearest_place(index, point)?))
         })
         .await?;
         let nearby = |(hit, distance_m): (Hit, f64)| Nearby {
@@ -752,7 +757,7 @@ pub(crate) async fn reverse(
             distance_m: (distance_m * 10.0).round() / 10.0,
         };
         address = addresses.map(nearby);
-        place = places.into_iter().next().map(nearby);
+        place = places.map(nearby);
     }
     let areas = address
         .as_ref()

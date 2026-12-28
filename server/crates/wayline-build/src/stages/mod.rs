@@ -21,6 +21,7 @@ pub mod routing;
 mod search_index;
 pub mod side_streets;
 pub mod street_markings;
+mod streets;
 pub mod transit;
 
 pub use addresses::{ADDRESSES_FILE, Addresses};
@@ -43,6 +44,7 @@ pub use routing::{ROUTING_CONFIG_FILE, ROUTING_TILES_FILE, Routing, RoutingPlan}
 pub use search_index::{SEARCH_INDEX_FOLDER, SearchIndex};
 pub use side_streets::{SIDE_STREETS_FILE, SideStreets};
 pub use street_markings::{STREET_MARKINGS_FOLDER, StreetMarkings};
+pub use streets::{STREETS_FILE, Street, Streets};
 pub use transit::{TRANSIT_FOLDER, Transit, TransitPlan};
 
 use crate::stage::Stage;
@@ -53,6 +55,7 @@ pub fn all() -> Vec<&'static dyn Stage> {
         &Places,
         &AdminAreas,
         &Addresses,
+        &Streets,
         &SearchIndex,
         &PlaceStore,
         &MainRoads::FROM_EXTRACT,

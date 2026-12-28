@@ -1,5 +1,5 @@
 //! The `search-index` stage: the tantivy index the server's search reads, with every place,
-//! administrative area and address, each knowing the names of the areas it's in.
+//! administrative area, address and street, each knowing the names of the areas it's in.
 
 use std::{
     collections::HashSet,
@@ -10,10 +10,14 @@ use std::{
 
 use anyhow::Context as _;
 use wayline_places::tags::{couriers, street_names};
-use wayline_search::{Entry, IndexWriter, Record};
+use wayline_search::{Entry, IndexWriter, Record, is_street};
 
 use super::{
-    addresses::ADDRESSES_FILE, admin_areas::AREAS_FILE, area_set::Areas, places::PLACES_FILE,
+    addresses::ADDRESSES_FILE,
+    admin_areas::AREAS_FILE,
+    area_set::Areas,
+    places::PLACES_FILE,
+    streets::{STREETS_FILE, Street},
 };
 use crate::{
     address::Address,
@@ -40,11 +44,12 @@ impl Stage for SearchIndex {
         // 3: places found by the couriers they handle.
         // 4: names with an apostrophe are also found written without it.
         // 5: addresses found by every name of their street.
-        5_000 + wayline_search::INDEX_SCHEMA_VERSION
+        // 6: with the streets.
+        6_000 + wayline_search::INDEX_SCHEMA_VERSION
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
-        [PLACES_FILE, AREAS_FILE, ADDRESSES_FILE]
+        [PLACES_FILE, AREAS_FILE, ADDRESSES_FILE, STREETS_FILE]
             .into_iter()
             .map(|file| context.work_file(file))
             .collect()
@@ -66,6 +71,7 @@ impl Stage for SearchIndex {
                 &areas,
                 &context.work_file(PLACES_FILE),
                 &context.work_file(ADDRESSES_FILE),
+                &context.work_file(STREETS_FILE),
             )
         })
     }
@@ -76,6 +82,7 @@ fn write_index(
     areas: &Areas,
     places: &Path,
     addresses: &Path,
+    streets: &Path,
 ) -> anyhow::Result<()> {
     let mut writer = IndexWriter::create(folder)?;
     let area_names = |point| -> Vec<String> {
@@ -170,6 +177,24 @@ fn write_index(
         })
     })?;
 
+    for_each_line(streets, STREETS_FILE, |street: Street| {
+        writer.add(&Entry {
+            id: street.id,
+            record: Record::Place,
+            importance: importance(&street.kind, None, false),
+            other_names: without_direction(&street.name)
+                .into_iter()
+                .chain(street.aliases)
+                .collect(),
+            name: street.name,
+            areas: area_names(street.point),
+            kind: Some(street.kind),
+            point: street.point,
+            other_words: Vec::new(),
+            couriers: Vec::new(),
+        })
+    })?;
+
     let count = writer.finish()?;
     tracing::info!(
         entries = count,
@@ -177,6 +202,44 @@ fn write_index(
         "search index written"
     );
     Ok(())
+}
+
+/// A street's name without the part of town it starts or ends with, as people say it: "17 Avenue"
+/// for "17 Avenue SW", and "Broadway" for "West Broadway".
+fn without_direction(name: &str) -> Option<String> {
+    let is_direction = |word: &str| {
+        matches!(
+            word.to_lowercase().trim_end_matches('.'),
+            "n" | "s"
+                | "e"
+                | "w"
+                | "ne"
+                | "nw"
+                | "se"
+                | "sw"
+                | "north"
+                | "south"
+                | "east"
+                | "west"
+                | "northeast"
+                | "northwest"
+                | "southeast"
+                | "southwest"
+        )
+    };
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let rest = match words[..] {
+        [ref rest @ .., last] if is_direction(last) => rest,
+        // "West Street" is only that.
+        [first, ref rest @ ..] if is_direction(first) => rest,
+        _ => return None,
+    };
+    let generic = ["street", "avenue", "road", "drive", "way", "lane"];
+    let says_nothing = rest.len() < 2
+        && rest
+            .iter()
+            .all(|word| generic.contains(&word.to_lowercase().as_str()));
+    (!says_nothing).then(|| rest.join(" "))
 }
 
 /// An address as people type it: the unit, then the house number and street.
@@ -227,6 +290,12 @@ pub(super) fn importance(kind: &str, area_m2: Option<i64>, known: bool) -> f64 {
         "quarter" | "neighbourhood" | "hamlet" | "islet" | "locality" => 0.2,
         // Stops and car parks are named after what they serve, and the name alone means that.
         "bus_stop" | "bus_station" | "platform" | "stop" | "stop_position" | "parking" => 0.05,
+        // A street matters more than a shop named after it.
+        "motorway" | "trunk" | "primary" => 0.3,
+        "secondary" => 0.25,
+        "tertiary" => 0.2,
+        "service" | "track" | "path" | "footway" | "cycleway" | "bridleway" | "steps" => 0.05,
+        kind if is_street(kind) => 0.15,
         _ => 0.1,
     };
     // Up to 0.2 more for size: a square kilometre adds about 0.1.
@@ -240,6 +309,16 @@ pub(super) fn importance(kind: &str, area_m2: Option<i64>, known: bool) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_street_is_also_called_what_it_is_without_its_direction() {
+        let without = |name| without_direction(name);
+        assert_eq!(without("17 Avenue SW").as_deref(), Some("17 Avenue"));
+        assert_eq!(without("West Broadway").as_deref(), Some("Broadway"));
+        for name in ["West Street", "Kingsway", "North", "Avenue W"] {
+            assert_eq!(without(name), None, "{name}");
+        }
+    }
 
     #[test]
     fn bigger_areas_matter_more() {

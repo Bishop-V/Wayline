@@ -119,6 +119,7 @@ pub async fn server(cities: &Cities, folder: &Path) -> Router {
                 &stages::Places,
                 &stages::AdminAreas,
                 &stages::Addresses,
+                &stages::Streets,
                 &stages::SearchIndex,
             ],
             &context,
