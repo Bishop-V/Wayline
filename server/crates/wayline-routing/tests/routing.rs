@@ -8,8 +8,8 @@ use std::{
 };
 
 use axum::{
-    Router,
-    body::{Body, Bytes, to_bytes},
+    Json, Router,
+    body::{Body, to_bytes},
     extract::State,
     http::{HeaderMap, Request, StatusCode, header},
     response::{IntoResponse, Response},
@@ -34,21 +34,34 @@ struct Fake {
     headers: Vec<HeaderMap>,
     /// An error answer for `/route`, in place of the route.
     error: Option<&'static str>,
+    /// Whether `/route` finds nothing until unpaved roads are allowed.
+    only_unpaved: bool,
+    /// The answer for `/trace_attributes`, or nothing for one that fails.
+    ways: Option<Value>,
 }
 
 type Shared_ = Arc<Mutex<Fake>>;
 
-fn record(fake: &Shared_, path: &str, headers: HeaderMap, body: &Bytes) -> Option<&'static str> {
+fn record(fake: &Shared_, path: &str, headers: HeaderMap, body: Value) -> Option<&'static str> {
     let mut fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
     fake.paths.push(path.to_owned());
-    fake.bodies
-        .push(serde_json::from_slice(body).unwrap_or(Value::Null));
+    fake.bodies.push(body);
     fake.headers.push(headers);
     fake.error
 }
 
-async fn route(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> Response {
-    match record(&fake, "/route", headers, &body) {
+async fn route(
+    State(fake): State<Shared_>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let paved_only = body["costing_options"]["auto"]["exclude_unpaved"] == true;
+    let error = record(&fake, "/route", headers, body);
+    let only_unpaved = fake
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .only_unpaved;
+    match error.or((only_unpaved && paved_only).then_some(NO_PATH)) {
         Some(error) => (
             StatusCode::BAD_REQUEST,
             [(header::CONTENT_TYPE, "application/json")],
@@ -59,9 +72,30 @@ async fn route(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> 
     }
 }
 
-async fn isochrone(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> Response {
-    record(&fake, "/isochrone", headers, &body);
+async fn isochrone(
+    State(fake): State<Shared_>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    record(&fake, "/isochrone", headers, body);
     ([(header::CONTENT_TYPE, "application/json")], ISOCHRONE).into_response()
+}
+
+async fn trace(
+    State(fake): State<Shared_>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    record(&fake, "/trace_attributes", headers, body);
+    let ways = fake
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .ways
+        .clone();
+    match ways {
+        Some(edges) => Json(json!({ "edges": edges })).into_response(),
+        None => (StatusCode::BAD_REQUEST, r#"{"error_code":443}"#).into_response(),
+    }
 }
 
 async fn fake_valhalla() -> (SocketAddr, Shared_) {
@@ -69,6 +103,7 @@ async fn fake_valhalla() -> (SocketAddr, Shared_) {
     let app = Router::new()
         .route("/route", post(route))
         .route("/isochrone", post(isochrone))
+        .route("/trace_attributes", post(trace))
         .route("/status", get(|| async { r#"{"version":"3.5.1"}"# }))
         .with_state(Arc::clone(&fake));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -221,6 +256,92 @@ async fn navigation_routes_keep_the_osrm_shape_for_guidance() {
         fake.bodies[0]["filters"]["attributes"],
         json!(["shape_attributes.speed_limit"]),
         "guidance shows the speed limit"
+    );
+}
+
+#[tokio::test]
+async fn a_walk_that_still_has_stairs_says_so() {
+    let (address, fake) = fake_valhalla().await;
+    fake.lock().unwrap_or_else(PoisonError::into_inner).ways = Some(json!([
+        { "length": 0.4, "use": "footway", "road_class": "service_other", "unpaved": false },
+        { "length": 0.01, "use": "steps", "road_class": "service_other", "unpaved": false },
+    ]));
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut walk = lisbon_trip();
+    walk["mode"] = json!("walk");
+    walk["avoid"] = json!(["stairs", "unpaved", "busy-roads", "tolls"]);
+    for path in ["/routes", "/routes/navigation"] {
+        let (status, _, body) = post_json(&app, path, &walk).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["routes"][0]["avoid_unmet"],
+            json!(["stairs"]),
+            "{path}"
+        );
+    }
+    let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(
+        fake.bodies[0]["costing_options"]["pedestrian"],
+        json!({ "step_penalty": 3600 }),
+        "what is for driving or cycling is ignored on foot"
+    );
+    assert_eq!(fake.paths[1], "/trace_attributes");
+    assert_eq!(fake.bodies[1]["costing"], "pedestrian");
+}
+
+#[tokio::test]
+async fn a_drive_takes_an_unpaved_road_when_nothing_else_leads_there_and_says_so() {
+    let (address, fake) = fake_valhalla().await;
+    fake.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .only_unpaved = true;
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut drive = lisbon_trip();
+    drive["avoid"] = json!(["unpaved", "tolls"]);
+    // Also when the engine can't say which roads the route follows.
+    for ways in [
+        Some(
+            json!([{ "length": 2.0, "use": "road", "road_class": "unclassified", "unpaved": true }]),
+        ),
+        None,
+    ] {
+        fake.lock().unwrap_or_else(PoisonError::into_inner).ways = ways;
+        let (status, _, body) = post_json(&app, "/routes", &drive).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["routes"][0]["avoid_unmet"], json!(["unpaved"]));
+    }
+    let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(
+        fake.bodies[0]["costing_options"]["auto"],
+        json!({ "exclude_unpaved": true, "use_tolls": 0 })
+    );
+    assert_eq!(
+        fake.bodies[1]["costing_options"]["auto"],
+        json!({ "use_tolls": 0 })
+    );
+}
+
+#[tokio::test]
+async fn a_route_with_nothing_left_to_avoid_is_unmarked() {
+    let (address, fake) = fake_valhalla().await;
+    let quiet = json!([{ "length": 2.0, "use": "road", "road_class": "residential" }]);
+    fake.lock().unwrap_or_else(PoisonError::into_inner).ways = Some(quiet);
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut ride = lisbon_trip();
+    ride["mode"] = json!("bike");
+    ride["avoid"] = json!(["busy-roads"]);
+    let (status, _, body) = post_json(&app, "/routes", &ride).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["routes"][0].get("avoid_unmet").is_none());
+
+    // The choices there were before ask the engine for nothing more than the route.
+    let before = calls(&fake);
+    post_json(&app, "/routes", &lisbon_trip()).await;
+    assert_eq!(calls(&fake), before + 1);
+    let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(
+        fake.bodies[0]["costing_options"]["bicycle"],
+        json!({ "bicycle_type": "hybrid", "use_hills": 0.25, "use_roads": 0 })
     );
 }
 

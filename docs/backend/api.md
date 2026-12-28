@@ -55,7 +55,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | | `GET /places/{id}/reviews` | Review summary and list from open review sources |
 | | `GET /areas/{id}` | A neighbourhood, city or region with its outline and quick facts |
 | | `POST /places/{id}/refresh` | Read a place again after an OpenStreetMap edit, so it shows straight away. Rate limited |
-| Routing ([module](../../server/crates/wayline-routing/README.md)) | `POST /routes` | Street routes for one or more modes with stops and options (avoid tolls, highways, ferries), as Wayline routes |
+| Routing ([module](../../server/crates/wayline-routing/README.md)) | `POST /routes` | Street routes for one or more modes with stops and options (avoid tolls, highways, ferries, unpaved roads, busy roads, stairs), as Wayline routes |
 | | `POST /routes/navigation` | The same request in the OSRM shape with banner and voice instructions, for turn-by-turn guidance |
 | | `POST /isochrones` | Travel time areas |
 | Transit | `POST /trips` | Transit plans with **Leave now**, **Depart at** and **Arrive by**, saying which source answered |

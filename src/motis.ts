@@ -1,18 +1,17 @@
 import type { OsrmRoute } from './navigation-core';
 import type { Place, Point } from './places';
 import { serverReverse, thisSite } from './server-api';
-import type { DriveAvoidOption } from './drive-options';
+import type { AvoidOption } from './route-avoid';
 import { visitorLanguage } from './language';
 import { serverStops } from './server-geocode';
 import { unanswered, worldSearch } from './world-search';
 
-export type { DriveAvoidOption };
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
 export type RouteTiming = { kind: 'now' } | { kind: 'depart' | 'arrive'; time: string };
 export type RouteOptions = {
   transitServices: string[];
   preference: 'recommended' | 'transfers' | 'walking' | 'accessible' | 'climbing' | 'shortest';
-  avoid?: readonly DriveAvoidOption[];
+  avoid?: readonly AvoidOption[];
 };
 type Match = { id: string; name: string; lat: number; lon: number; type: string; category?: string; areas?: { name: string }[];
   street?: string; houseNumber?: string; modes?: string[] };
@@ -55,6 +54,8 @@ export type Journey = {
   navigation?: NavigableRoute;
   /** Set when a Transitous server planned the trip instead of this server's MOTIS. */
   source?: 'transitous';
+  /** What the trip was to keep away from and has all the same. */
+  avoidUnmet?: AvoidOption[];
 };
 export type NavigableRoute = { route: OsrmRoute; mode: Mode; destinations: Point[]; options?: RouteOptions };
 /** The planner itself couldn't answer, so the same trip may well work on another try. */

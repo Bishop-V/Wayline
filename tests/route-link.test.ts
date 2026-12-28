@@ -51,6 +51,8 @@ test('unknown values fall back safely', () => {
   assert.deepEqual(link, { stops: [{ point: [0, 0], name: 'Café' }, { point: [1, 1] }], mode: 'WALK' });
   // Avoid options only apply to driving.
   assert.equal(parseRouteLink('stop=0,0&stop=1,1&mode=bike&avoid=tolls')?.avoid, undefined);
+  assert.deepEqual(parseRouteLink('stop=0,0&stop=1,1&mode=bike&avoid=tolls,busy-roads')?.avoid, ['busy-roads']);
+  assert.deepEqual(parseRouteLink('stop=0,0&stop=1,1&mode=walk&avoid=stairs')?.avoid, ['stairs']);
 });
 
 test('transit with several stops is driven, and at most ten stops are read', () => {

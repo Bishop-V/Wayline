@@ -6,6 +6,7 @@
 //! first, so a place outside the area gets a clear `outside-coverage` problem instead of an
 //! empty route. See `README.md` beside this file.
 
+mod avoid;
 mod convert;
 mod engine;
 mod polyline;
@@ -27,7 +28,7 @@ use wayline_model::{
     IsochroneRequest, Isochrones, NavigationRoutes, Problem, RouteRequest, Routes, Source,
 };
 
-pub use engine::{Osrm, RoutingEngine, Valhalla};
+pub use engine::{Osrm, RoutingEngine, Valhalla, Way};
 pub use request::{MAX_CONTOURS, MAX_MINUTES, MAX_STOPS};
 
 /// The `[modules.routing]` settings.
@@ -141,7 +142,7 @@ fn private(body: impl IntoResponse) -> Response {
 async fn routes(State(routing): State<Arc<Routing>>, body: Bytes) -> Result<Response, ApiProblem> {
     let request: RouteRequest = request::parse(&body, "route request")?;
     let valhalla = request::route_body(&request, &routing.coverage, &routing.language)?;
-    let answer = routing.engine.routes(&valhalla).await?;
+    let answer = avoid::plan(&routing.engine, &request, valhalla).await?;
     let routes = answer
         .routes
         .iter()
@@ -179,7 +180,7 @@ async fn navigation(
     let request: RouteRequest = request::parse(&body, "route request")?;
     let mut valhalla = request::route_body(&request, &routing.coverage, &routing.language)?;
     request::add_speed_limits(&request, &mut valhalla);
-    let answer = routing.engine.routes(&valhalla).await?;
+    let answer = avoid::plan(&routing.engine, &request, valhalla).await?;
     Ok(private(Json(NavigationRoutes {
         code: "Ok".to_owned(),
         source: routing.source.clone(),

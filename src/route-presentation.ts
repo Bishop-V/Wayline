@@ -3,6 +3,7 @@ import { decodePolyline } from './navigation-core';
 import { hasRouteElevation, routeDistance, walkingDuration } from './motis';
 import type { Journey, Mode, Step } from './motis';
 import { notesEnabled } from './osm-api';
+import { unmetNote } from './route-avoid';
 import type { RenderTime, TimeZones } from './trip-clock';
 import { action, element, externalLink, icon, iconAction, websiteUrl } from './ui';
 
@@ -67,6 +68,8 @@ function routeSummary(journey: Journey, currentMode: Mode, name: string, schedul
   } else {
     summary.append(element('strong', '', name));
     if (scheduled) summary.append(routeTime(journey.startTime, journey.endTime));
+    const unmet = unmetNote(journey.avoidUnmet);
+    if (unmet) summary.append(element('small', 'journey-unmet', unmet));
   }
   return summary;
 }

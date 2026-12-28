@@ -3,7 +3,7 @@
 use std::future::Future;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use wayline_kit::{ApiProblem, Readiness, Upstream, UpstreamError};
 use wayline_model::{Problem, ProblemKind, Provider};
 
@@ -12,6 +12,14 @@ use wayline_model::{Problem, ProblemKind, Provider};
 pub trait RoutingEngine: Send + Sync + 'static {
     /// Routes for a request body built by this module, in the OSRM shape.
     fn routes(&self, body: &Value) -> impl Future<Output = Result<Osrm, ApiProblem>> + Send;
+
+    /// The ways a route follows, from its line with precision 6 and the kind of travel it was
+    /// found for, as the engine names it.
+    fn ways(
+        &self,
+        shape: &str,
+        costing: &str,
+    ) -> impl Future<Output = Result<Vec<Way>, ApiProblem>> + Send;
 
     /// Travel time areas, as GeoJSON features.
     fn isochrones(
@@ -35,6 +43,52 @@ pub struct Osrm {
     /// OSRM waypoint objects.
     #[serde(default)]
     pub waypoints: Vec<Value>,
+}
+
+/// A stretch of road or path that a route follows.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Way {
+    /// Its length, in metres.
+    pub length_m: f64,
+    /// Whether it is a flight of stairs.
+    pub stairs: bool,
+    /// Whether its surface is unpaved.
+    pub unpaved: bool,
+    /// Whether it is a main road by its type, from a secondary road up to a motorway.
+    pub main_road: bool,
+    /// Whether it has a lane for bicycles.
+    pub cycle_lane: bool,
+}
+
+/// One edge of Valhalla's `/trace_attributes` answer.
+#[derive(Deserialize)]
+struct Edge {
+    /// In kilometres.
+    length: f64,
+    #[serde(default)]
+    r#use: String,
+    #[serde(default)]
+    road_class: String,
+    #[serde(default)]
+    unpaved: bool,
+    #[serde(default)]
+    cycle_lane: String,
+}
+
+impl From<Edge> for Way {
+    fn from(edge: Edge) -> Self {
+        Self {
+            length_m: edge.length * 1000.0,
+            stairs: edge.r#use == "steps",
+            unpaved: edge.unpaved,
+            main_road: matches!(
+                edge.road_class.as_str(),
+                "motorway" | "trunk" | "primary" | "secondary"
+            ),
+            // `shared` is a lane shared with the traffic.
+            cycle_lane: matches!(edge.cycle_lane.as_str(), "dedicated" | "separated"),
+        }
+    }
 }
 
 /// A [Valhalla](https://github.com/valhalla/valhalla) server, usually on the same machine.
@@ -106,6 +160,30 @@ impl RoutingEngine for Valhalla {
             return Err(engine_error(&value));
         }
         Ok(answer)
+    }
+
+    async fn ways(&self, shape: &str, costing: &str) -> Result<Vec<Way>, ApiProblem> {
+        #[derive(Deserialize)]
+        struct Trace {
+            edges: Vec<Edge>,
+        }
+        // The line is the engine's own, so it can be walked edge by edge with no guessing.
+        let body = json!({
+            "encoded_polyline": shape,
+            "shape_format": "polyline6",
+            "shape_match": "edge_walk",
+            "costing": costing,
+            "units": "kilometers",
+            "filters": {
+                "action": "include",
+                "attributes": [
+                    "edge.length", "edge.use", "edge.road_class", "edge.unpaved", "edge.cycle_lane",
+                ],
+            },
+        });
+        let value = self.post("/trace_attributes", &body).await?;
+        let trace = Trace::deserialize(value).map_err(|_| UpstreamError::Decode)?;
+        Ok(trace.edges.into_iter().map(Way::from).collect())
     }
 
     async fn isochrones(&self, body: &Value) -> Result<Vec<Value>, ApiProblem> {

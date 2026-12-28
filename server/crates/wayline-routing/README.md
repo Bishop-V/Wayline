@@ -10,7 +10,9 @@ The `routing` module: street routes for driving, cycling and walking, the same r
 | `POST /api/wayline/v1/routes/navigation` | The same request, answered in the OSRM shape with banner and voice instructions, which Ferrostar reads for turn-by-turn guidance |
 | `POST /api/wayline/v1/isochrones` | The area reachable from a place within up to four travel times, as GeoJSON polygons |
 
-A route request gives `mode` (`drive`, `bike` or `walk`), `stops` (2 to 20 `[longitude, latitude]` positions), and optionally `heading`, `preference` (`fastest`, `shortest` for driving, `fewer-hills` for cycling, `accessible` for walking), `avoid` (`tolls`, `highways`, `ferries`, for driving), `alternatives`, `units` (`metric` or `imperial`) and `language`. The full shapes are in the API reference.
+A route request gives `mode` (`drive`, `bike` or `walk`), `stops` (2 to 20 `[longitude, latitude]` positions), and optionally `heading`, `preference` (`fastest`, `shortest` for driving, `fewer-hills` for cycling, `accessible` for walking), `avoid` (`tolls`, `highways`, `ferries` and `unpaved` for driving, `busy-roads` for cycling, `stairs` for walking), `alternatives`, `units` (`metric` or `imperial`) and `language`. The full shapes are in the API reference.
+
+`avoid` keeps a route away from something where it can, and never leaves a trip without a route. When a route still has stairs, busy roads or an unpaved road that it was asked to avoid, it lists them in `avoid_unmet`. To know, the module asks Valhalla which ways the route follows (`/trace_attributes`), only when one of those three was asked for. A busy road is a main road by its type in OpenStreetMap, from secondary up, with no bicycle lane; nothing here measures traffic. Stretches under 100 m in all don't count, except stairs. Where Valhalla can't trace a route, such as one over its trace limit, the list is left out.
 
 Every answer names this server as its `source` and credits the engine and the map data in `providers`.
 
@@ -32,6 +34,7 @@ Every answer names this server as its `source` and credits the engine and the ma
 
 - `lib.rs`: the module, its settings, the three endpoints and its part of the OpenAPI description
 - `engine.rs`: the `RoutingEngine` trait and the Valhalla adapter, with Valhalla's errors turned into problems
+- `avoid.rs`: planning a route and marking what it was asked to avoid and still has
 - `request.rs`: checking requests against the limits and the area, and building Valhalla's request bodies
 - `convert.rs`: OSRM-shaped routes to Wayline's route model
 - `polyline.rs`: encoded polylines with precision 6

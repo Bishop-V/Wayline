@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 use wayline_kit::{ApiProblem, UpstreamError};
-use wayline_model::{Route, RouteLeg, RouteStep};
+use wayline_model::{Route, RouteAvoid, RouteLeg, RouteStep};
 
 use crate::polyline;
 
@@ -13,6 +13,8 @@ struct OsrmRoute {
     duration: f64,
     geometry: Option<String>,
     legs: Vec<OsrmLeg>,
+    #[serde(default)]
+    avoid_unmet: Vec<RouteAvoid>,
 }
 
 #[derive(Deserialize)]
@@ -85,5 +87,6 @@ pub(crate) fn route(value: &Value) -> Result<Route, ApiProblem> {
         duration_s: route.duration,
         shape,
         legs,
+        avoid_unmet: route.avoid_unmet,
     })
 }

@@ -20,7 +20,7 @@ Most files start with a comment that says what they do. Tests are in [tests/](..
 | Saved places and Recents | `saved-lists`, `saved-lists-ui`, `list-sync`, `recents` | [saved and Recents](google-maps/saved-recents-sharing.md) |
 | Accounts | `account`, `account-api`, `account-settings`, `account-picture`, `account-picture-rules`, `list-sync-settings`, `passkey-key` | [accounts](accounts.md) |
 | Directions | `directions-panel`, `route-stops`, `route-suggestions`, `route-presentation` (a trip's card and steps), `route-link`, `route-gpx`, `mode-times`, `trip-clock`, `trip-coverage`, `station-exit`, `route-search`, `route-search-core` (places along a route) | [directions](google-maps/directions-and-navigation.md) |
-| Routing engines | `routing` (picks one), `valhalla`, `drive-options`, `motis` | [navigation](navigation.md) |
+| Routing engines | `routing` (picks one), `valhalla`, `route-avoid` (what a route keeps away from), `motis` | [navigation](navigation.md) |
 | Turn-by-turn guidance | `navigation`, `navigation-start`, `navigation-core`, `drive-guidance`, `drive-alerts`, `drive-alert-settings`, `road-alerts`, `landmarks`, `arrival` | [navigation](navigation.md) |
 | Transit | `transit`, `departure-board`, `transit-lines`, `rail-lines`, `live-transit`, `vehicle-trips`, `vehicle-icons` | [transit](transit.md) |
 | The map itself | `map-view` (the map on the page, from createMap), `map-renderer` (MapView, the interface the rest of the app calls, and route lines), `no-map`, `map-scale`, `keyboard-pan`, `device-location`, `pmtiles-protocol`, `sparse-basemap`, `map-cells` (overlays in grid cells) | [architecture](architecture.md) |

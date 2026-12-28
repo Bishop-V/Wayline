@@ -64,7 +64,7 @@ export function createRouteStops(form: HTMLFormElement, host: RouteStopsHost): R
   const hint = part('route-stop-hint');
   const stopStatus = part('route-stop-status');
   const transitOptions = part('route-transit-options');
-  const avoidGroup = part('route-drive-avoid');
+  const avoidGroup = part('route-avoid');
   const stops: Destination[] = ['to'];
 
   const sides = (): Endpoint[] => ['from', ...stops];
@@ -114,9 +114,10 @@ export function createRouteStops(form: HTMLFormElement, host: RouteStopsHost): R
       removeButton.hidden = !multiple;
     });
     transitOptions.hidden = currentMode !== 'TRANSIT';
-    avoidGroup.hidden = currentMode !== 'CAR';
-    for (const input of avoidGroup.querySelectorAll<HTMLInputElement>('input')) {
-      input.disabled = avoidGroup.hidden;
+    avoidGroup.hidden = currentMode === 'TRANSIT';
+    for (const label of avoidGroup.querySelectorAll<HTMLLabelElement>('[data-avoid-mode]')) {
+      label.hidden = label.dataset.avoidMode !== currentMode;
+      label.querySelector('input')!.disabled = label.hidden;
     }
     const preferenceModes: [string, Mode[]][] = [
       ['transit', ['TRANSIT']], ['accessible', ['TRANSIT', 'WALK']], ['bike', host.cyclingElevation() ? ['BIKE'] : []], ['drive', ['CAR']],
