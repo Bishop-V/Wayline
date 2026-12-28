@@ -348,13 +348,13 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
     assert.equal(at('roads_other_sidewalk'), -1);
     assert.ok(at('street_paths') >= 0 && at('street_paths') < at('buildings') && at('street_paths') < at('roads_other'));
     for (const road of ['roads_other', 'roads_minor_service', 'parking_aisles', 'roads_minor', 'roads_highway']) assert.ok(at(road) < at('street_road'), road);
-    assert.ok(at('roads_other_cycleway') > at('street_sidewalk'));
+    assert.ok(at('street_cycle_line') > at('street_sidewalk'));
     // Bridge access roads use service width, and bridge paths draw cleanly without dashed blue-grey ladders.
     assert.equal(at('roads_bridges_minor_casing_access'), -1);
     assert.equal(at('roads_bridges_other_sidewalk'), -1);
     assert.ok(at('bridge_sidewalk') > at('roads_bridges_highway'));
-    assert.ok(at('bridge_footpath') > at('bridge_sidewalk'));
-    assert.ok(at('bridge_cycleway') > at('bridge_footpath'));
+    assert.ok(at('bridge_paths') > at('bridge_sidewalk'));
+    assert.ok(at('bridge_cycle_line') > at('bridge_paths'));
     const bridgeOther = style.layers[at('roads_bridges_other')];
     assert.ok(bridgeOther.type === 'line' && !bridgeOther.paint?.['line-dasharray']);
     // Bridges take the streets' own colour, with a clear butt-capped edge along each side and a soft shadow beneath.
@@ -521,15 +521,40 @@ test('where main roads cross, a numbered route lies over a pale main street', ()
   }
 });
 
-test('before they are bands, unnamed walkways are pale lines, and passages indoors or underground do not draw', () => {
+test('every kind of path is the same pale band at every zoom, told apart by its width and the mark inside', () => {
   for (const theme of ['light', 'dark'] as const) {
-    const layer = mapStyle(theme).layers.find(({ id }) => id === 'roads_other_walkway')! as { filter: never; paint: Record<string, unknown> };
-    assert.equal(layer.paint['line-color'], mapPalette(theme).walkway);
-    const { filter } = featureFilter(layer.filter, 'filter');
-    const draws = (properties: Record<string, unknown>) => filter({ zoom: 15 } as never, { type: 2, properties: { kind: 'path', ...properties } } as never);
-    assert.equal(draws({ kind_detail: 'footway' }), true);
-    assert.equal(draws({ kind_detail: 'corridor' }), false);
-    assert.equal(draws({ kind_detail: 'footway', is_tunnel: true }), false);
+    const { layers } = mapStyle(theme);
+    const { footpathBand, sidewalkEdge } = mapPalette(theme);
+    const find = (id: string) => layers.find((layer) => layer.id === id)! as { id: string; filter: never; paint: Record<string, unknown> };
+    const width = (id: string, zoom: number, properties: Record<string, unknown>) => {
+      const parsed = createExpression(find(id).paint['line-width'] as never, { type: 'number',
+        expression: { interpolated: true, parameters: ['zoom', 'feature'] } } as never);
+      assert.equal(parsed.result, 'success');
+      return Number((parsed.value as { evaluate: (...args: unknown[]) => unknown }).evaluate({ zoom }, { type: 2, properties }));
+    };
+    const draws = (id: string, zoom: number, properties: Record<string, unknown>) =>
+      featureFilter(find(id).filter, 'filter').filter({ zoom } as never, { type: 2, properties } as never);
+    for (const id of ['far_paths', 'far_bridge_paths', 'street_paths', 'bridge_paths', 'low_paths']) {
+      assert.equal(find(id).paint['line-color'], footpathBand, id);
+      assert.equal(find(id + '_edge').paint['line-color'], sidewalkEdge, id);
+    }
+    // No step where the lines give way to the streets' own tiles.
+    for (const [kind_detail, style] of [['footway', 'footway'], ['cycleway', 'cycle'], ['path', 'trail']]) {
+      assert.ok(Math.abs(width('far_paths', 17, { kind_detail }) - width('street_paths', 17, { style })) < 0.01, kind_detail);
+    }
+    assert.ok(width('street_paths', 18, { style: 'trail' }) < width('street_paths', 18, { style: 'cycle' }));
+    // Dots are for walking: not on bike paths, nor on steps, which have treads.
+    assert.deepEqual(['footway', 'trail', 'cycle', 'steps'].map((style) => draws('street_paths_dots', 18, { style })), [true, true, false, false]);
+    assert.equal(draws('street_paths_treads', 18, { style: 'steps' }), true);
+    // Passages indoors or underground have none, and small walkways wait until zoom 15.
+    const path = (more: Record<string, unknown>) => ({ kind: 'path', ...more });
+    assert.equal(draws('far_paths', 15, path({ kind_detail: 'footway' })), true);
+    assert.equal(draws('far_paths', 14, path({ kind_detail: 'footway' })), false);
+    assert.equal(draws('far_paths', 14, path({ kind_detail: 'cycleway' })), true);
+    assert.equal(draws('far_paths', 14, path({ kind_detail: 'footway', name: 'Elbow Promenade' })), true);
+    assert.equal(draws('far_paths', 15, path({ kind_detail: 'corridor' })), false);
+    assert.equal(draws('far_paths', 15, path({ kind_detail: 'sidewalk' })), false);
+    assert.equal(draws('far_paths', 15, path({ kind_detail: 'footway', is_tunnel: true })), false);
   }
 });
 
@@ -619,7 +644,7 @@ test('close in, a link road is as wide as a side street and school grounds are p
   assert.equal(at('landuse_school', 'fill-opacity', 18, { kind: 'school' }), 0);
 });
 
-test('close in, buildings are solid, bike lanes are subtle dashed stripes, and street shapes wait for flat street colour', () => {
+test('close in, buildings are solid, bike paths have a dashed line, and street shapes wait for flat street colour', () => {
   const style = mapStyle('light');
   const layers = style.layers;
   const ids = layers.map((item) => item.id);
@@ -632,21 +657,17 @@ test('close in, buildings are solid, bike lanes are subtle dashed stripes, and s
   };
   assert.equal(at('buildings', 'fill-opacity', 18), 1);
   assert.equal(at('building_parts', 'fill-opacity', 18), 1);
-  // Dedicated bike lanes show on the default map as subtle dashed butt-capped stripes above roads/sidewalks and under crosswalks/buildings.
-  const bikeLayer = layers.find((item) => item.id === 'roads_other_cycleway')!;
+  // Bike paths show on the default map by a dashed line above the streets and under crosswalks and buildings.
+  const bikeLayer = layers.find((item) => item.id === 'far_paths_cycle_line')!;
   assert.ok(bikeLayer && bikeLayer.type === 'line');
   assert.equal(bikeLayer.layout?.['line-cap'], 'butt');
   assert.ok(Array.isArray(bikeLayer.paint?.['line-dasharray']));
-  assert.ok(ids.indexOf('roads_other_cycleway') > ids.indexOf('roads_highway'));
-  assert.ok(ids.indexOf('roads_other_cycleway') < ids.indexOf('street_crossings'));
-  assert.ok(ids.indexOf('roads_other_cycleway') < ids.indexOf('buildings'));
+  assert.ok(ids.indexOf('far_paths_cycle_line') > ids.indexOf('roads_highway'));
+  assert.ok(ids.indexOf('far_paths_cycle_line') < ids.indexOf('street_crossings'));
+  assert.ok(ids.indexOf('far_paths_cycle_line') < ids.indexOf('buildings'));
   const beside = { kind: 'path', kind_detail: 'cycleway', name: 'Smithe Street' };
   const bikeFilter = featureFilter(bikeLayer.filter as never, 'layers.cycleway.filter');
   assert.equal(bikeFilter.filter({ zoom: 18 }, { type: 2, properties: beside }), true);
-  assert.equal(at('roads_other_path', 'line-opacity', 18, { ...beside, name: 'Bow River Pathway' }), 1);
-  // A named footpath is a band from the zoom that shows sidewalks (17), so its line goes.
-  const named = { kind: 'path', kind_detail: 'footway', name: 'Elbow Promenade' };
-  assert.deepEqual([15, 16, 17, 18].map((zoom) => at('roads_other_path', 'line-opacity', zoom, named)), [1, 1, 0, 0]);
   // The shapes wait until zoom 17, when every road (highways too) has finished turning their colour.
   assert.equal(layers.find((item) => item.id === 'street_road')?.minzoom, 17);
   assert.ok(!ids.includes('street_sidewalks_surface'));
@@ -655,7 +676,8 @@ test('close in, buildings are solid, bike lanes are subtle dashed stripes, and s
 
 test('nothing for a covered way is drawn over a building', () => {
   const ids = mapStyle('light').layers.map((layer) => layer.id);
-  for (const id of ['roads_minor', 'roads_major', 'roads_other_path', 'roads_other_cycleway', 'roads_other_walkway', 'roads_tunnels_major']) {
+  for (const id of ['roads_minor', 'roads_major', 'far_paths', 'far_paths_cycle_line', 'street_paths', 'roads_tunnels_major']) {
+    assert.ok(ids.includes(id), id);
     assert.ok(ids.indexOf(id) < ids.indexOf('buildings'), id);
   }
   assert.ok(ids.indexOf('buildings') < ids.indexOf('roads_bridges_major'));

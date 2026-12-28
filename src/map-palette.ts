@@ -43,11 +43,6 @@ const day = {
   buildingEdge: '#c2c8d2',
   footpath: '#7fcdb0',
   bikeLane: '#3a8f68',
-  // Bike paths and trails close in: a pale strip each with a thin edge.
-  cyclePath: '#deefe6',
-  cyclePathEdge: '#bcdacb',
-  trailBand: '#ece4d3',
-  trailEdge: '#d8ccb4',
   crossing: '#82a08f',
   // Close in, every street and lane is one flat blue-grey with white names, as on Google Maps.
   streetClose: '#aab9c9',
@@ -161,10 +156,6 @@ const night = {
   buildingEdge: '#3b424d',
   footpath: '#4f8a72',
   bikeLane: '#4ba67c',
-  cyclePath: '#2b443a',
-  cyclePathEdge: '#3b5a4d',
-  trailBand: '#423c31',
-  trailEdge: '#544c3e',
   crossing: '#5e7567',
   streetClose: '#434e5e',
   streetCloseLabel: '#eef1f5',

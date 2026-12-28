@@ -66,26 +66,36 @@ const area = (id: string, layer: string, color: string | ExpressionSpecification
 const pathWidth = (size: (width: number) => number): ExpressionSpecification =>
   ['interpolate', ['exponential', 2], ['zoom'], ...footpathWidthBand.flatMap(([zoom, value]) => [zoom, size(value)])] as ExpressionSpecification;
 /** A trail's share of a footpath's width. */
-const slim = 0.62;
+export const trailShare = 0.62;
+
+/** Which lines of a layer are bike paths, trails, steps and sidewalks, by their `style`. */
+interface PathKinds { cycle: string[]; trail: string[]; steps: string[]; sidewalk?: string[] }
 
 /**
- * Bike paths and trails as bands with a thin edge, all edges first, so paths that meet or run side by side are one
- * surface. `cycle` and `trail` say which lines of the layer those are.
+ * Paths of every kind: the sidewalks' pale band with its thin edge, all edges first, so paths that meet or run side by
+ * side are one surface. Only the mark inside tells them apart: dots on a footpath, treads on steps, and a line on a
+ * bike path (`cycleLineLayer`). A trail is slimmer.
  */
-export function wheeledPathLayers(
-  id: string, layer: string, palette: Palette, cycle: ExpressionSpecification, trail: ExpressionSpecification,
+export function pathLayers(
+  id: string, layer: string, palette: Palette, of: ExpressionSpecification, { cycle, trail, steps, sidewalk = [] }: PathKinds,
 ): LayerSpecification[] {
-  // An edge has no end, so none shows across a path that goes on in another line.
-  const strip = (part: string, color: string, filter: ExpressionSpecification, width: ExpressionSpecification) =>
-    line(`${id}_${part}`, layer, { 'line-color': color, 'line-width': width },
-      { layout: { 'line-join': 'round', 'line-cap': part.endsWith('_edge') ? 'butt' : 'round' }, filter });
+  const is = (kinds: string[]): ExpressionSpecification => ['in', ['get', 'style'], ['literal', kinds]];
+  const width = (size: (width: number) => number) =>
+    pathWidth((value) => ['case', is(trail), size(value * trailShare), size(value)] as unknown as number);
+  const all = (cap: 'butt' | 'round', filter = of) => ({ layout: { 'line-join': 'round', 'line-cap': cap }, filter });
   return [
-    strip('trail_edge', palette.trailEdge, trail, pathWidth((value) => value * slim + 1.2)),
-    strip('cycle_edge', palette.cyclePathEdge, cycle, pathWidth((value) => value + 1.2)),
-    strip('trail', palette.trailBand, trail, pathWidth((value) => value * slim)),
-    strip('cycle', palette.cyclePath, cycle, pathWidth((value) => value)),
+    // An edge has no end, so none shows across a path that goes on in another line.
+    line(`${id}_edge`, layer, { 'line-color': palette.sidewalkEdge, 'line-width': width((value) => value + 1.2) }, all('butt')),
+    line(id, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('round')),
+    line(`${id}_dots`, layer, { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
+      { ...all('round', ['all', of, ['!', is([...cycle, ...steps, ...sidewalk])]]), minzoom: 17.5 }),
+    line(`${id}_treads`, layer, { 'line-color': palette.sidewalkDot, 'line-width': pathWidth((value) => value * 0.85), 'line-dasharray': [0.09, 0.21] },
+      { minzoom: 17.5, filter: ['all', of, is(steps)] }),
   ];
 }
+
+/** How the server names the kinds of the paths on bridges. */
+export const bridgePathKinds: PathKinds = { cycle: ['cycleway'], trail: ['bridleway', 'path'], steps: ['steps'], sidewalk: ['sidewalk'] };
 
 /** The line down the middle of bike paths, which also shows the way over a street. */
 export function cycleLineLayer(id: string, palette: Palette, on: 'ground' | 'bridge' | 'low'): LayerSpecification {
@@ -96,33 +106,15 @@ export function cycleLineLayer(id: string, palette: Palette, on: 'ground' | 'bri
 
 /** The paths on low bridges, which the bridges above them cover. */
 function lowPathLayers(palette: Palette): LayerSpecification[] {
-  const low = (...kinds: string[]): ExpressionSpecification =>
-    ['all', ['==', ['get', 'level'], 'low'], ['in', ['get', 'style'], ['literal', kinds]]];
-  const foot = { filter: low('footway', 'pedestrian', 'steps', 'sidewalk'), layout: { 'line-join': 'round', 'line-cap': 'butt' } };
   return [
-    ...wheeledPathLayers('low_paths', 'walkway', palette, low('cycleway'), low('bridleway', 'path')),
-    line('low_paths_edge', 'walkway', { 'line-color': palette.sidewalkEdge, 'line-width': pathWidth((value) => value + 1.2) }, foot),
-    line('low_paths', 'walkway', { 'line-color': palette.footpathBand, 'line-width': pathWidth((value) => value) }, foot),
+    ...pathLayers('low_paths', 'walkway', palette, ['==', ['get', 'level'], 'low'], bridgePathKinds),
     cycleLineLayer('low_cycle_line', palette, 'low'),
   ];
 }
 
 /** Paths, which lie under the streets and sidewalks they lead to. */
 export function streetPathLayers(palette: Palette): LayerSpecification[] {
-  const is = (...styles: string[]): ExpressionSpecification => ['in', ['get', 'style'], ['literal', styles]];
-  const steps = is('steps');
-  const foot: ExpressionSpecification = ['!', is('cycle', 'trail')];
-  const round = { layout: { 'line-join': 'round', 'line-cap': 'round' } };
-  return [
-    ...wheeledPathLayers('street_paths', 'path', palette, is('cycle'), is('trail')),
-    line('street_paths_edge', 'path', { 'line-color': palette.sidewalkEdge, 'line-width': pathWidth((value) => value + 1.2) },
-      { layout: { 'line-join': 'round', 'line-cap': 'butt' }, filter: foot }),
-    line('street_paths', 'path', { 'line-color': palette.footpathBand, 'line-width': pathWidth((value) => value) }, { ...round, filter: foot }),
-    line('street_paths_dots', 'path', { 'line-color': palette.sidewalkDot, 'line-width': pathWidth((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
-      { ...round, minzoom: 17.5, filter: ['all', foot, ['!', steps]] }),
-    line('street_paths_treads', 'path', { 'line-color': palette.sidewalkDot, 'line-width': pathWidth((value) => value * 0.85), 'line-dasharray': [0.09, 0.21] },
-      { minzoom: 17.5, filter: steps }),
-  ];
+  return pathLayers('street_paths', 'path', palette, ['literal', true], { cycle: ['cycle'], trail: ['trail'], steps: ['steps'] });
 }
 
 const joint = (id: string, color: string | ExpressionSpecification, filter: ExpressionSpecification) =>
