@@ -1,7 +1,7 @@
 //! Where a bridge throws its shadow.
 
 use crate::{
-    Edge, Line,
+    Edge,
     plane::{Measured, cross, dot, sub},
 };
 
@@ -12,35 +12,24 @@ const FOLDS: f64 = 0.6;
 /// How finely an edge is gone along.
 const STEP: f64 = 0.4;
 
-/// The parts of an edge that throw a shadow: not those round the inside of a tight bend, such as
-/// the tip of the gap between two bridges. A blurred line would fold over itself there, and leave
-/// specks. The bridge is on the edge's left, so such a bend turns right.
-pub(crate) fn shaded(edge: &Edge) -> Vec<Edge> {
-    let along = Measured::new(&edge.line);
+/// Whether an edge turns right too tightly here for a shadow.
+fn folds(along: &Measured, at: f64) -> bool {
+    let here = along.point(at);
+    let before = sub(here, along.point(at - WIDE / 2.0));
+    let after = sub(along.point(at + WIDE / 2.0), here);
+    cross(before, after).atan2(dot(before, after)) < -FOLDS
+}
+
+/// From where to where an edge has no such bend.
+fn flat_parts(along: &Measured) -> Vec<[f64; 2]> {
     let total = along.total();
-    let tight = |at: f64| {
-        let here = along.point(at);
-        let before = sub(here, along.point(at - WIDE / 2.0));
-        let after = sub(along.point(at + WIDE / 2.0), here);
-        cross(before, after).atan2(dot(before, after)) < -FOLDS
-    };
-    let mut out: Vec<Edge> = Vec::new();
+    let mut parts = Vec::new();
     let mut from = Some(0.0);
-    let mut add = |from: f64, to: f64| {
-        let line: Line = along.between(from, to);
-        if line.len() >= 2 {
-            let fades = [
-                if from > 0.0 { 0.0 } else { edge.fades[0] },
-                if to < total { 0.0 } else { edge.fades[1] },
-            ];
-            out.push(Edge { line, fades });
-        }
-    };
     let mut at = 0.0;
     while at < total {
-        match (tight(at), from) {
+        match (folds(along, at), from) {
             (true, Some(start)) => {
-                add(start, at);
+                parts.push([start, at]);
                 from = None;
             }
             (false, None) => from = Some(at),
@@ -48,8 +37,25 @@ pub(crate) fn shaded(edge: &Edge) -> Vec<Edge> {
         }
         at += STEP;
     }
-    if let Some(start) = from {
-        add(start, total);
-    }
-    out
+    parts.extend(from.map(|start| [start, total]));
+    parts
+}
+
+/// The parts of an edge that throw a shadow: not those round the inside of a tight bend, such as
+/// the tip of the gap between two bridges. A blurred line would fold over itself there, and leave
+/// specks. The bridge is on the edge's left, so such a bend turns right.
+pub(crate) fn shaded(edge: &Edge) -> Vec<Edge> {
+    let along = Measured::new(&edge.line);
+    let total = along.total();
+    flat_parts(&along)
+        .into_iter()
+        .map(|[from, to]| Edge {
+            line: along.between(from, to),
+            fades: [
+                if from > 0.0 { 0.0 } else { edge.fades[0] },
+                if to < total { 0.0 } else { edge.fades[1] },
+            ],
+        })
+        .filter(|part| part.line.len() >= 2)
+        .collect()
 }

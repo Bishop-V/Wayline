@@ -27,30 +27,40 @@ fn closed(nodes: &[i64]) -> bool {
     nodes.len() >= 4 && nodes.first() == nodes.last()
 }
 
-/// The spot a way outlines. One in a garage, under the ground or on a roof is no part of the street.
+/// Whether a tag is there and doesn't say no.
+fn yes(value: Option<&str>) -> bool {
+    value.is_some_and(|value| value != "no")
+}
+
+/// Whether a spot is in a garage, under the ground or on a roof.
+fn off_the_street<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
+    let building = matches!(
+        tag("parking"),
+        Some("underground" | "multi-storey" | "rooftop" | "carport" | "sheds")
+    );
+    let other_level = ["layer", "level"]
+        .into_iter()
+        .any(|key| tag(key).is_some_and(|value| value != "0"));
+    let inside = ["indoor", "tunnel"].into_iter().any(|key| yes(tag(key)));
+    building || other_level || inside || tag("location") == Some("underground")
+}
+
+/// Whether a spot is kept for people with a disabled parking permit.
+fn accessible<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
+    let permit = ["disabled", "access:disabled"]
+        .into_iter()
+        .any(|key| matches!(tag(key), Some("designated" | "only" | "official")));
+    permit
+        || tag("parking_space") == Some("disabled")
+        || tag("capacity:disabled").is_some_and(|value| !matches!(value, "no" | "0"))
+}
+
+/// The spot a way outlines. One that is no part of the street is left out.
 pub(super) fn spot<'a>(nodes: &[i64], tag: impl Fn(&str) -> Option<&'a str>) -> Option<Spot> {
-    if tag("amenity") != Some("parking_space") || !closed(nodes) {
-        return None;
-    }
-    let yes = |key: &str| tag(key).is_some_and(|value| value != "no");
-    let elsewhere = yes("indoor")
-        || yes("tunnel")
-        || tag("location") == Some("underground")
-        || matches!(
-            tag("parking"),
-            Some("underground" | "multi-storey" | "rooftop" | "carport" | "sheds")
-        )
-        || ["layer", "level"]
-            .into_iter()
-            .any(|key| tag(key).is_some_and(|value| value != "0"));
-    let permit = |key: &str| matches!(tag(key), Some("designated" | "only" | "official"));
-    let accessible = tag("parking_space") == Some("disabled")
-        || permit("disabled")
-        || permit("access:disabled")
-        || tag("capacity:disabled").is_some_and(|value| !matches!(value, "no" | "0"));
-    (!elsewhere).then(|| Spot {
+    let outlined = tag("amenity") == Some("parking_space") && closed(nodes);
+    (outlined && !off_the_street(&tag)).then(|| Spot {
         nodes: nodes.to_vec(),
-        accessible,
+        accessible: accessible(&tag),
     })
 }
 
@@ -61,10 +71,9 @@ pub(super) fn plaza<'a>(nodes: &[i64], tag: impl Fn(&str) -> Option<&'a str>) ->
     let area = tag("area") == Some("yes") || tag("area:highway").is_some();
     let hidden = ["bridge", "tunnel", "covered", "indoor"]
         .into_iter()
-        .any(|key| tag(key).is_some_and(|value| value != "no"));
-    if !square || !area || hidden || !closed(nodes) {
-        return None;
-    }
+        .any(|key| yes(tag(key)));
+    let outlined = square && area && closed(nodes);
+    (outlined && !hidden).then_some(())?;
     Some(Plaza {
         nodes: nodes.to_vec(),
         surface: surface_look(tag("surface")?)?,
@@ -133,17 +142,58 @@ impl<'a> Placed<'a> {
         (0..count).map(move |i| [self.corners[i], self.corners[(i + 1) % count]])
     }
 
-    /// Whether the sides run along the car (the first and third, or else the second and fourth).
-    /// Nothing for a shape that isn't a spot's four corners.
-    fn first_is_long(&self) -> Option<bool> {
+    /// Whether each side runs along the car: the first and third, or else the second and fourth.
+    /// All of them for a shape that isn't a spot's four corners.
+    fn is_long(&self, side: usize) -> bool {
         let lengths: Vec<f64> = self
             .sides()
             .map(|[(_, a), (_, b)]| (b[0] - a[0]).hypot(b[1] - a[1]))
             .collect();
         match lengths[..] {
-            [a, b, c, d] => Some(a + c >= b + d),
-            _ => None,
+            [a, b, c, d] => (a + c >= b + d) == side.is_multiple_of(2),
+            _ => true,
         }
+    }
+
+    /// The lines painted round it that no spot before it has drawn. `sharing` says how many spots
+    /// have each side.
+    fn lines(&self, sharing: &mut BTreeMap<Edge, usize>) -> Vec<Vec<[f64; 2]>> {
+        let mut lines = Vec::new();
+        for (i, [(a, from), (b, to)]) in self.sides().enumerate() {
+            // Nothing is left of a side once a spot has drawn it.
+            let count = sharing.insert(edge(a, b), 0).unwrap_or(0);
+            let fewest = if self.is_long(i) { 1 } else { 2 };
+            if count >= fewest {
+                lines.push(vec![self.projection.from(from), self.projection.from(to)]);
+            }
+        }
+        lines
+    }
+
+    /// The wheelchair sign in its middle, for an accessible one.
+    fn sign(&self) -> Option<Marking> {
+        self.spot.accessible.then_some(())?;
+        let (_, [(_, from), (_, to)]) = self.sides().enumerate().find(|(i, _)| self.is_long(*i))?;
+        #[allow(clippy::cast_precision_loss, reason = "a few corners")]
+        let count = self.corners.len() as f64;
+        let middle = self
+            .corners
+            .iter()
+            .fold([0.0, 0.0], |[sx, sy], (_, [x, y])| {
+                [sx + x / count, sy + y / count]
+            });
+        // Clockwise from north. The sign is square, so it lines up with the spot at each quarter
+        // turn, and takes the one nearest to upright.
+        let turn = (to[0] - from[0]).atan2(to[1] - from[1]).to_degrees();
+        let turn = turn - (turn / 90.0).round() * 90.0;
+        Some(Marking::AccessibleSpot {
+            point: self.projection.from(middle),
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "within half a quarter turn"
+            )]
+            turn: turn.round() as i32,
+        })
     }
 }
 
@@ -157,55 +207,17 @@ pub(super) fn spot_markings(spots: &[Spot], positions: &HashMap<i64, [f64; 2]>) 
         .collect();
     // How many spots have each side.
     let mut sharing: BTreeMap<Edge, usize> = BTreeMap::new();
-    for spot in &placed {
-        for [(a, _), (b, _)] in spot.sides() {
-            *sharing.entry(edge(a, b)).or_default() += 1;
-        }
+    for [(a, _), (b, _)] in placed.iter().flat_map(Placed::sides) {
+        *sharing.entry(edge(a, b)).or_default() += 1;
     }
     let mut markings = Vec::new();
     for spot in &placed {
         markings.push(Marking::Spot {
             outline: spot.outline.clone(),
         });
-        let first_is_long = spot.first_is_long();
-        let mut lines = Vec::new();
-        let mut along = None;
-        for (i, [(a, from), (b, to)]) in spot.sides().enumerate() {
-            let long = first_is_long.is_none_or(|first| first == (i % 2 == 0));
-            if long && along.is_none() {
-                along = Some([to[0] - from[0], to[1] - from[1]]);
-            }
-            // Nothing is left of a side once a spot has drawn it.
-            let count = sharing.insert(edge(a, b), 0).unwrap_or(0);
-            if count > 1 || (long && count == 1) {
-                lines.push(vec![spot.projection.from(from), spot.projection.from(to)]);
-            }
-        }
-        if !lines.is_empty() {
-            markings.push(Marking::SpotLines { lines });
-        }
-        if let (true, Some([x, y])) = (spot.spot.accessible, along) {
-            #[allow(clippy::cast_precision_loss, reason = "a few corners")]
-            let count = spot.corners.len() as f64;
-            let middle = spot
-                .corners
-                .iter()
-                .fold([0.0, 0.0], |[sx, sy], (_, [x, y])| {
-                    [sx + x / count, sy + y / count]
-                });
-            // Clockwise from north. The sign is square, so it lines up with the spot at each quarter
-            // turn, and takes the one nearest to upright.
-            let turn = x.atan2(y).to_degrees();
-            let turn = turn - (turn / 90.0).round() * 90.0;
-            markings.push(Marking::AccessibleSpot {
-                point: spot.projection.from(middle),
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    reason = "within half a quarter turn"
-                )]
-                turn: turn.round() as i32,
-            });
-        }
+        let lines = spot.lines(&mut sharing);
+        markings.extend((!lines.is_empty()).then_some(Marking::SpotLines { lines }));
+        markings.extend(spot.sign());
     }
     markings
 }

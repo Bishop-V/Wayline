@@ -569,6 +569,11 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: bo
   return [bridgeWalkwayFar, bridgeTrails, ...bridgeSidewalk, ...bridgeFootpath, bridgeCycleway];
 }
 
+/** The layers when they are wanted, or none. */
+function onlyIf(wanted: boolean, wantedLayers: LayerSpecification[]): LayerSpecification[] {
+  return wanted ? wantedLayers : [];
+}
+
 /** Takes a layer out of the list, or nothing when the list lacks it. */
 function takeLayer(styled: LayerSpecification[], id: string): LayerSpecification[] {
   const at = styled.findIndex((layer) => layer.id === id);
@@ -798,9 +803,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...footpathFills,
     ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetTilesZoom,
       ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette, 'footpath'),
-    ...(lazyDetails ? squareLayers(theme) : []),
+    ...onlyIf(lazyDetails, squareLayers(theme)),
     ...sidewalkFills,
-    ...(!lazyDetails ? surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette) : []),
+    ...onlyIf(!lazyDetails, surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette)),
   );
   // Keep service roads below all real streets by moving roads_link right before roads_minor.
   const linkIndex = styled.findIndex((layer) => layer.id === 'roads_link');
@@ -858,7 +863,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       return [{ ...overview, id: layer.id + '_overview', source: mainRoadsSource, maxzoom: overviewHighwayZoom }, basemap];
     }
     if (layer.id === 'roads_minor_service') {
-      return [...roadLayers(layer, palette), parkingAisleLayer(theme, lazyDetails), ...(lazyDetails ? farLotLayers(theme) : [])];
+      return [...roadLayers(layer, palette), parkingAisleLayer(theme, lazyDetails), ...onlyIf(lazyDetails, farLotLayers(theme))];
     }
     if (layer.id === 'roads_rail' && layer.type === 'line') return [layer, {
       ...layer, id: 'roads_rail_ticks', minzoom: railTicks.zoom,
@@ -870,7 +875,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
         [railTicks.thickness / railTicks.length, (railTicks.every - railTicks.thickness) / railTicks.length] },
     }];
     if (layer.id === 'buildings' && layer.type === 'fill') return [
-      ...(lazyDetails ? [] : parkingLayers(theme)),
+      ...onlyIf(!lazyDetails, parkingLayers(theme)),
       // An underground station or car park is mapped as a building too, and would cover the streets above it.
       { ...layer, filter: ['all', ['==', 'kind', 'building'], ['any', ['!has', 'layer'], ['>=', 'layer', 0]]] },
       { ...layer, id: 'building_parts', minzoom: mapDetail.buildingPart,
