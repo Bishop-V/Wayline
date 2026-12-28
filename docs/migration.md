@@ -481,6 +481,13 @@ The `indoor` stage now adds a point for each thing marked inside a building, and
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new versions of the two stages run by themselves. If the settings have a `data.stages` list, it needs `"indoor"` and `"map-details"`.
 2. **Check:** `indoor.geojson` under `/maps/` has a `facilities` list.
 
+## Micro-details on the map
+
+A new stage, `micro-details`, gathers manhole covers, planters, fountains and public bike parking in small `0.05°` grid cells so the web map draws tag-driven graphics close to street level. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new stage runs by itself. If the settings have a `data.stages` list, it needs `"micro-details"`.
+2. **Check:** the sync's log has a line `wrote micro detail cells` with how many of each it found. `/maps/micro-details/cells.json` on your site lists the cells.
+
 ## Explicit pedestrian kerbs in the street markings
 
 The `street-markings` stage now writes explicitly mapped lowered and flush pedestrian kerbs (`barrier=kerb` or `highway=crossing` with `kerb=lowered` or `kerb=flush`), along with `tactile_paving=yes`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself. Until then, no pedestrian curb ramps are drawn on crosswalks.

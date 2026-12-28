@@ -12,6 +12,7 @@ import type { OverlayName } from './map-overlay-style';
 import { mainRoadsSource } from './map-style';
 import { sideStreetsSource } from './side-streets';
 import { streetTilesSource } from './street-tiles';
+import { microDetailsSource } from './micro-details';
 
 const allPinsLayer = pinLayerIds[1];
 /** Names the map draws that aren't the basemap's own but should follow the Labels box too. */
@@ -37,7 +38,7 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
   const layers = () => map.getStyle()?.layers ?? [];
   const isBasemap = (layer: LayerSpecification) => 'source' in layer && !isOverlay(layer.id)
     && (layer.source === 'basemap' || layer.source === 'map-details' || layer.source === mainRoadsSource
-      || layer.source === sideStreetsSource || layer.source === streetTilesSource);
+      || layer.source === sideStreetsSource || layer.source === streetTilesSource || layer.source === microDetailsSource);
   const basemapSymbols = () => layers().filter((layer) => layer.type === 'symbol' && isBasemap(layer));
   const basemapShapes = () => layers().filter((layer) => layer.type !== 'symbol' && layer.type !== 'background' && isBasemap(layer));
   /**

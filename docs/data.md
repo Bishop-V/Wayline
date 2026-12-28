@@ -20,6 +20,8 @@
 
 The `road-alerts` stage builds cells of the same size with what a driver should know ahead: railway crossings (`railway=level_crossing`), speed bumps (`traffic_calming`) and school zones (`hazard=school_zone`). They aren't drawn on the map. How many there are depends on what people have mapped, and the sync's log says so.
 
+The `micro-details` stage builds smaller `0.05°` cells with manhole covers (`man_made=manhole` / `manhole=*`), planters (`man_made=planter`, `barrier=planter`), fountains (`amenity=fountain`) and public bike parking (`amenity=bicycle_parking`, leaving out `access=private` or `no`). Each feature carries tag-derived properties (utility kind and shape, planter material and foliage, fountain style and lighting, bike parking style, cover and capacity bucket) so the web map draws matching simple graphics close in, below every label.
+
 ## Indoor floors and toilets
 
 The `indoor` stage writes `maps/indoor.geojson`. Its `features` are the rooms, areas and corridors that name a floor in `level` or `repeat_on`, with `use` set to `toilets` or `stairs` where the room is one. Its `facilities` list holds a point for each thing that names a floor: `facility` is `stairs` (`highway=steps`, or an indoor `room=stairs` or `stairs=yes`), `escalator` (steps with `conveying`), `elevator` (`highway=elevator`), `information` (`tourism=information` other than signs and boards, or `amenity=reception_desk`), `phone` (`amenity=telephone`), `toilets` (`amenity=toilets` or `room=toilets`) or `changing` (baby changing: `changing_table=yes`, `amenity=changing_table` or `room=baby_changing`). A floor tag is what counts as being inside; the stage doesn't check for a building around it.
