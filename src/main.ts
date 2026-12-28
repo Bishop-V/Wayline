@@ -35,6 +35,8 @@ import { createPlaceRows, phoneNumbers } from './place-rows';
 import { createPlaceTabs } from './place-tabs';
 import { createPlaceCover } from './place-cover';
 import { createPlaceDetail } from './place-detail';
+import { readAlertsOff, setAlertOn } from './drive-alert-settings';
+import type { DriveAlertKind } from './drive-alert-settings';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
@@ -2179,6 +2181,11 @@ onDistanceUnitsChange((_units, preference) => {
   if (view === 'route' && activeJourney) directions.choose(activeJourney, !byId('route-details').hidden);
   if (searchPanel.ranked.length && view === 'explore' && !resultsPanel.hidden) searchPanel.displayBrowse(searchPanel.ranked);
 });
+for (const control of document.querySelectorAll<HTMLInputElement>('input[data-drive-alert]')) {
+  const kind = control.dataset.driveAlert as DriveAlertKind;
+  control.checked = !readAlertsOff().has(kind);
+  control.addEventListener('change', () => setAlertOn(kind, control.checked));
+}
 clockSwitch.checked = clock24h;
 clockSwitch.addEventListener('change', () => {
   clock24h = clockSwitch.checked;

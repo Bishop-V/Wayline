@@ -2,7 +2,7 @@
 // be tested in Node, and mirrored by the native apps (DriveGuidance.kt and DriveGuidance.swift).
 // Both come from OpenStreetMap by way of the route: lanes from `turn:lanes`, limits from `maxspeed`.
 
-import type { NavProgress, NavTrip, OsrmStep, OsrmVoiceInstruction } from './navigation-core';
+import type { NavProgress, NavTrip, OsrmMaxSpeed, OsrmStep, OsrmVoiceInstruction } from './navigation-core';
 
 export type Lane = {
   /** The arrows painted on the lane, such as `left`, `straight` or `slight right`. */
@@ -106,20 +106,24 @@ export function shownSpeed(metresPerSecond: number, unit: SpeedUnit) {
   return Math.round(unit === 'mph' ? kilometres / kilometresPerMile : kilometres);
 }
 
-/** The posted limit at a point of the trip. Nothing where the road has none, or where nobody has mapped it. */
+/** A posted limit as this country's signs show it. Nothing where the road has none, or where nobody has mapped it. */
+export function postedLimit(step: OsrmStep, limit: OsrmMaxSpeed | undefined): SpeedLimit | undefined {
+  if (!limit?.speed || limit.none || limit.unknown) return undefined;
+  const kilometres = limit.unit === 'mph' ? limit.speed * kilometresPerMile : limit.speed;
+  const unit = speedUnit(step);
+  return {
+    value: Math.round(unit === 'mph' ? kilometres / kilometresPerMile : kilometres),
+    unit,
+    square: step.speedLimitSign === 'mutcd',
+  };
+}
+
+/** The posted limit at a point of the trip. */
 export function speedLimitAt(trip: NavTrip, stepIndex: number, along: number): SpeedLimit | undefined {
   const current = trip.steps[stepIndex];
   if (!current?.limits?.length) return undefined;
   const next = current.offsets.findIndex((offset) => offset > along - current.start);
-  const limit = current.limits[next < 0 ? current.limits.length - 1 : Math.max(0, next - 1)];
-  if (!limit?.speed || limit.none || limit.unknown) return undefined;
-  const kilometres = limit.unit === 'mph' ? limit.speed * kilometresPerMile : limit.speed;
-  const unit = speedUnit(current.step);
-  return {
-    value: Math.round(unit === 'mph' ? kilometres / kilometresPerMile : kilometres),
-    unit,
-    square: current.step.speedLimitSign === 'mutcd',
-  };
+  return postedLimit(current.step, current.limits[next < 0 ? current.limits.length - 1 : Math.max(0, next - 1)]);
 }
 
 /** What the guidance screen adds while driving. */
