@@ -301,11 +301,11 @@ const roadWidths: [RegExp, ExpressionSpecification][] = [
 const closeStreets = /^roads_(?:minor|minor_service|major|highway|link|other)(?:_casing(?:_early|_late)?)?$/;
 /** Bridge decks take the streets' own colour close in, with butt-capped ends. */
 const closeBridgeFills = /^roads_bridges_(?:other|minor|minor_access|link|major|highway)$/;
-/** Bridge casings stay visible at all zooms as a thin butt-capped edge along each side. */
+/** Bridge casings stay visible at all zooms as a clear butt-capped edge along each side. */
 const closeBridgeCasings = /^roads_bridges_(?:other|minor|link|major|highway)_casing$/;
 /** Tunnel layers styled close in as subtle recessed underground passages in the same slate family. */
 const closeTunnels = /^roads_tunnels_(?:minor|major|highway|link)(?:_casing)?$/;
-const bridgeEdgeWidth: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.6, 16, 1, 17, 1.4, 20, 2.2];
+const bridgeEdgeWidth: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.7, 16, 1.2, 17, 1.6, 20, 2.8];
 function stepToClose(color: unknown, close: string): ExpressionSpecification {
   if (Array.isArray(color) && (color[0] === 'step' || color[0] === 'interpolate')) {
     return [...color, closeColorZooms[1], close] as ExpressionSpecification;
@@ -320,6 +320,24 @@ function toCloseColor(color: unknown, palette: ReturnType<typeof mapPalette>): E
     return [...color, closeColorZooms[1], close] as ExpressionSpecification;
   }
   return ['step', ['zoom'], color, closeColorZooms[1], close] as ExpressionSpecification;
+}
+/** Ambient elevation drop shadow drawn beneath bridge parapet casings and decks. */
+function bridgeShadowLayer(casing: LineLayerSpecification, palette: ReturnType<typeof mapPalette>): LineLayerSpecification {
+  return {
+    id: casing.id.replace('_casing', '_shadow'),
+    type: 'line',
+    source: casing.source,
+    'source-layer': casing['source-layer'],
+    minzoom: Math.max(casing.minzoom ?? 0, 14),
+    ...(casing.filter ? { filter: casing.filter } : {}),
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint: {
+      'line-color': palette.bridgeShadow,
+      'line-gap-width': casing.paint?.['line-gap-width'],
+      'line-width': ['interpolate', ['linear'], ['zoom'], 14, 2, 16, 4, 17, 6, 18, 9, 20, 16],
+      'line-blur': ['interpolate', ['linear'], ['zoom'], 14, 2, 16, 3.5, 17, 5.5, 18, 8, 20, 14],
+    },
+  };
 }
 /** White names with a slate glow on the close-in streets. Paths' names keep their colours. */
 function closeLabel(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>): LayerSpecification {
@@ -400,7 +418,7 @@ function startRoadsPastWorldView(styled: LayerSpecification[]) {
   }
 }
 
-/** Turns a street's layer the close-in colour, edges bridges with a thin casing, and styles tunnels as recessed passages. */
+/** Turns a street's layer the close-in colour, edges bridges with a clear casing, and styles tunnels as recessed passages. */
 function closeColor(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>): void {
   if (layer.type !== 'line') return;
   if (closeStreets.test(layer.id)) {
@@ -752,6 +770,20 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       },
     );
     styled.splice(bridgeHighwayAt + 1, 0, bridgeWalkwayFar, bridgeTrails, ...bridgeSidewalk, ...bridgeFootpath, bridgeCycleway);
+  }
+  // Ambient elevation drop shadows sit beneath bridge parapet casings and decks so overpasses visibly float above
+  // ground streets, crosswalks, and buildings. Highway bridge shadows sit above lower bridges.
+  const bridgeCasingIds = ['roads_bridges_other_casing', 'roads_bridges_link_casing', 'roads_bridges_minor_casing', 'roads_bridges_major_casing'];
+  const lowerBridgeShadows = bridgeCasingIds
+    .map((id) => styled.find((layer): layer is LineLayerSpecification => layer.id === id && layer.type === 'line'))
+    .filter((layer): layer is LineLayerSpecification => layer !== undefined)
+    .map((casing) => bridgeShadowLayer(casing, palette));
+  const firstBridgeAt = styled.findIndex((layer) => layer.id === 'roads_bridges_other_casing');
+  if (firstBridgeAt >= 0 && lowerBridgeShadows.length) styled.splice(firstBridgeAt, 0, ...lowerBridgeShadows);
+  const highwayBridgeCasingAt = styled.findIndex((layer) => layer.id === 'roads_bridges_highway_casing');
+  if (highwayBridgeCasingAt >= 0) {
+    const highwayBridgeCasing = styled[highwayBridgeCasingAt];
+    if (highwayBridgeCasing.type === 'line') styled.splice(highwayBridgeCasingAt, 0, bridgeShadowLayer(highwayBridgeCasing, palette));
   }
   // Buildings cover the streets and paths on the ground, so a road or a footpath that runs into or under one stops at
   // its wall. Bridges still cross above them.
