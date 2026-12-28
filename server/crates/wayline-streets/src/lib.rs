@@ -449,14 +449,11 @@ fn at_junctions(lanes: &[Street]) -> Vec<Shape> {
     #[allow(clippy::cast_possible_truncation, reason = "metres within a few tiles")]
     let key = |p: Point| ((p[0] * 20.0).round() as i32, (p[1] * 20.0).round() as i32);
     let mut points: HashMap<(i32, i32), (Point, Vec<Point>)> = HashMap::new();
-    for lane in lanes {
-        for s in lane.line.windows(2) {
-            for (from, to) in [(s[0], s[1]), (s[1], s[0])] {
-                if let Some(way) = unit(sub(to, from)) {
-                    let at = points.entry(key(from)).or_insert((from, Vec::new()));
-                    at.1.push(way);
-                }
-            }
+    let steps = lanes.iter().flat_map(|lane| lane.line.windows(2));
+    for (from, to) in steps.flat_map(|s| [(s[0], s[1]), (s[1], s[0])]) {
+        if let Some(way) = unit(sub(to, from)) {
+            let at = points.entry(key(from)).or_insert((from, Vec::new()));
+            at.1.push(way);
         }
     }
     let squares: Vec<Shape> = points
