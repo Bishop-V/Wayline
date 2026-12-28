@@ -189,6 +189,19 @@ pub(crate) fn allow_unpaved(body: &mut Value) {
 /// left only where the way round is no use to anyone.
 const STAIRS_PENALTY_S: u32 = 3600;
 
+/// Valhalla's setting for keeping away from something.
+fn avoid_option(avoid: RouteAvoid) -> (String, Value) {
+    let (key, value) = match avoid {
+        RouteAvoid::Tolls => ("use_tolls", json!(0)),
+        RouteAvoid::Highways => ("use_highways", json!(0)),
+        RouteAvoid::Ferries => ("use_ferry", json!(0)),
+        RouteAvoid::Unpaved => ("exclude_unpaved", json!(true)),
+        RouteAvoid::BusyRoads => ("use_roads", json!(0)),
+        RouteAvoid::Stairs => ("step_penalty", json!(STAIRS_PENALTY_S)),
+    };
+    (key.to_owned(), value)
+}
+
 fn costing_options(request: &RouteRequest) -> Result<Value, ApiProblem> {
     let mut options = Map::new();
     let preference = request.preference.unwrap_or(RoutePreference::Fastest);
@@ -210,20 +223,11 @@ fn costing_options(request: &RouteRequest) -> Result<Value, ApiProblem> {
         (_, RoutePreference::FewerHills) => return wrong("fewer-hills", "cycling"),
         (_, RoutePreference::Accessible) => return wrong("accessible", "walking"),
     }
-    for avoid in &request.avoid {
-        if !applies(*avoid, request.mode) {
-            continue;
-        }
-        let (key, value) = match avoid {
-            RouteAvoid::Tolls => ("use_tolls", json!(0)),
-            RouteAvoid::Highways => ("use_highways", json!(0)),
-            RouteAvoid::Ferries => ("use_ferry", json!(0)),
-            RouteAvoid::Unpaved => ("exclude_unpaved", json!(true)),
-            RouteAvoid::BusyRoads => ("use_roads", json!(0)),
-            RouteAvoid::Stairs => ("step_penalty", json!(STAIRS_PENALTY_S)),
-        };
-        options.insert(key.to_owned(), value);
-    }
+    let avoided = request
+        .avoid
+        .iter()
+        .filter(|avoid| applies(**avoid, request.mode));
+    options.extend(avoided.map(|avoid| avoid_option(*avoid)));
     match request.mode {
         StreetMode::Bike => {
             options.insert("bicycle_type".to_owned(), json!("hybrid"));

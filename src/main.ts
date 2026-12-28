@@ -41,7 +41,7 @@ import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPre
 import { formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
 import { decodeLine, geocode, nearbyAddress, routeDistance } from './motis';
-import { avoidFor, parseAvoid, readAvoid, saveAvoid } from './route-avoid';
+import { parseAvoid, readAvoid, saveAvoid } from './route-avoid';
 import type { AvoidOption } from './route-avoid';
 import { panelKey, parseAddress, readLinkedStop, writeLinkedStop } from './address';
 import type { AddressPanel } from './address';
@@ -1175,6 +1175,13 @@ const addressBar = createAddressBar({
   openEditor: openEditorFromAddress,
 });
 
+/** Ticks what a shared route avoids. What its way of travelling can't avoid keeps the choice made here. */
+function tickAvoid({ mode: linkMode, avoid = [] }: RouteLink) {
+  for (const input of routeForm.querySelectorAll<HTMLInputElement>(`[data-avoid-mode="${linkMode}"] input`)) {
+    input.checked = avoid.includes(input.value as AvoidOption);
+  }
+}
+
 /** Opens a shared directions link: fills in the directions panel and plans the route, as the sender had it. */
 async function openSharedRoute() {
   const link = parseRouteLink(location.hash);
@@ -1188,11 +1195,7 @@ async function openSharedRoute() {
     const places = await Promise.all(link.stops.map((stop) => stop.here ? undefined : sharedStop(stop)));
     if (request !== shareRequest) return true;
     setMode(link.mode);
-    for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="avoid"]')) {
-      // What the link's way of travelling can't avoid keeps the choice made here.
-      if (!avoidFor(link.mode, [input.value as AvoidOption]).length) continue;
-      input.checked = link.avoid?.includes(input.value as AvoidOption) ?? false;
-    }
+    tickAvoid(link);
     directions.reset();
     routeStatus.textContent = '';
     switchView('route');

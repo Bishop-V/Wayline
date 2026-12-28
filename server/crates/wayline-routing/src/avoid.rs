@@ -18,24 +18,12 @@ const FIELD: &str = "avoid_unmet";
 const SHORT_STRETCH_M: f64 = 100.0;
 
 /// Asks the engine for routes, marking each with what it was to keep away from and couldn't.
-///
-/// Leaving out unpaved roads is absolute in Valhalla, so when nothing else leads there the routes
-/// are asked for again with them allowed.
 pub(crate) async fn plan(
     engine: &impl RoutingEngine,
     request: &RouteRequest,
-    mut body: Value,
+    body: Value,
 ) -> Result<Osrm, ApiProblem> {
-    let mut answer = engine.routes(&body).await;
-    let mut unpaved_needed = false;
-    if request::leaves_out_unpaved(request)
-        && matches!(&answer, Err(ApiProblem(problem)) if is_no_route(problem))
-    {
-        request::allow_unpaved(&mut body);
-        answer = engine.routes(&body).await;
-        unpaved_needed = answer.is_ok();
-    }
-    let mut answer = answer?;
+    let (mut answer, unpaved_needed) = routes(engine, request, body).await?;
     let checked: Vec<RouteAvoid> = [
         RouteAvoid::Stairs,
         RouteAvoid::BusyRoads,
@@ -47,10 +35,7 @@ pub(crate) async fn plan(
     if checked.is_empty() {
         return Ok(answer);
     }
-    for route in &mut answer.routes {
-        let Value::Object(route) = route else {
-            continue;
-        };
+    for route in answer.routes.iter_mut().filter_map(Value::as_object_mut) {
         let unmet = match ways(engine, route, request.mode).await {
             Some(ways) => checked
                 .iter()
@@ -67,6 +52,25 @@ pub(crate) async fn plan(
         }
     }
     Ok(answer)
+}
+
+/// The engine's routes, and whether they had to take unpaved roads against the request. Leaving
+/// those out is absolute in Valhalla, so when nothing else leads there the routes are asked for
+/// again with them allowed.
+async fn routes(
+    engine: &impl RoutingEngine,
+    request: &RouteRequest,
+    mut body: Value,
+) -> Result<(Osrm, bool), ApiProblem> {
+    match engine.routes(&body).await {
+        Err(ApiProblem(problem))
+            if is_no_route(&problem) && request::leaves_out_unpaved(request) =>
+        {
+            request::allow_unpaved(&mut body);
+            Ok((engine.routes(&body).await?, true))
+        }
+        answer => Ok((answer?, false)),
+    }
 }
 
 fn is_no_route(problem: &Problem) -> bool {
