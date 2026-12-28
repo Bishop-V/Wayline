@@ -30,10 +30,12 @@ mod source_tests;
 #[cfg(test)]
 mod tests;
 pub mod tile;
+mod walkway;
 
-pub use deck::{Bridge, Edge, Span, Walkway};
+pub use deck::{Bridge, Edge, Span};
 pub use plane::{Line, Point, Shape};
 pub use source::StreetTiles;
+pub use walkway::Walkway;
 
 use curb::{Curbs, Walks};
 use plane::{

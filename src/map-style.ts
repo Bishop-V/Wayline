@@ -459,6 +459,27 @@ function surfaceCrossing(plain: { color: string; width: ExpressionSpecification 
   } as LayerSpecification;
 }
 
+/** Close in, the web map has bike paths and trails as strips from the streets' own tiles, so the basemap's stop there. */
+const furtherOut = (closeTiles: boolean) => (closeTiles ? { maxzoom: streetTilesZoom } : {});
+
+/** Dedicated bike lanes: subtle dashed stripes above close-in streets and sidewalks, under crosswalks and lane lines. */
+function bikeLaneLayers(palette: ReturnType<typeof mapPalette>, closeTiles: boolean): LayerSpecification[] {
+  const lanes: LayerSpecification = {
+    id: 'roads_other_cycleway', type: 'line', source: 'basemap', 'source-layer': 'roads',
+    minzoom: roadBands.trail.zoom,
+    ...furtherOut(closeTiles),
+    filter: ['all', ['==', ['get', 'kind'], 'path'], ['==', ['get', 'kind_detail'], 'cycleway'], ['!', ['has', 'is_bridge']], ['!', ['has', 'is_tunnel']]],
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint: {
+      'line-color': palette.bikeLane,
+      'line-width': widthCurve(bikeLaneWidth),
+      'line-dasharray': [2, 1.8],
+      'line-opacity': 0.78,
+    },
+  };
+  return closeTiles ? [lanes, cycleLineLayer('street_cycle_line', palette, 'ground')] : [lanes];
+}
+
 /** The sidewalks, footpaths, bike paths and trails on bridges. `closeTiles` says whether the map has the streets' own tiles. */
 function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: boolean): LayerSpecification[] {
   // Close in, the streets' own tiles have the paths, but for those on a low bridge, which come with it.
@@ -468,8 +489,6 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: bo
   const isKind = (on: On, ...kinds: string[]): ExpressionSpecification => ['in', on.kind, ['literal', kinds]];
   const bridgeBase = ({ of, kind: _, ...on }: On, id: string, minzoom: number, filter: ExpressionSpecification): LineLayerSpecification =>
     ({ id, type: 'line', ...on, minzoom, filter: ['all', of, filter] });
-  // Close in, the web map has bike paths and trails as strips from the streets' own tiles.
-  const further = closeTiles ? { maxzoom: streetTilesZoom } : {};
   const bridgeWalkwayFar: LayerSpecification = {
     ...bridgeBase(onBasemap, 'bridge_walkway_far', roadBands.walkway.zoom, isKind(onBasemap, 'footway', 'pedestrian', 'steps')),
     maxzoom: streetTilesZoom,
@@ -478,13 +497,13 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: bo
   };
   const bridgeTrails: LayerSpecification = {
     ...bridgeBase(onBasemap, 'bridge_trails', roadBands.trail.zoom, isKind(onBasemap, 'bridleway', 'path')),
-    ...further,
+    ...furtherOut(closeTiles),
     layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': palette.footpath, 'line-width': widthCurve(pathWidth) },
   };
   const bridgeCycleway: LayerSpecification = {
     ...bridgeBase(onBasemap, 'bridge_cycleway', roadBands.trail.zoom, isKind(onBasemap, 'cycleway')),
-    ...further,
+    ...furtherOut(closeTiles),
     layout: { 'line-join': 'round', 'line-cap': 'butt' },
     paint: { 'line-color': palette.bikeLane, 'line-width': widthCurve(bikeLaneWidth), 'line-dasharray': [2, 1.8], 'line-opacity': 0.78 },
   };
@@ -687,24 +706,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // Crosswalks draw over the road they cross, with the lane lines and turn arrows, above every road at ground level.
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
-  // Dedicated bike lanes draw as subtle dashed stripes above close-in streets and sidewalks, under crosswalks and lane lines.
-  const bikeLanes: LayerSpecification = {
-    id: 'roads_other_cycleway', type: 'line', source: 'basemap', 'source-layer': 'roads',
-    minzoom: roadBands.trail.zoom,
-    ...(lazyDetails ? { maxzoom: streetTilesZoom } : {}),
-    filter: ['all', ['==', ['get', 'kind'], 'path'], ['==', ['get', 'kind_detail'], 'cycleway'], ['!', ['has', 'is_bridge']], ['!', ['has', 'is_tunnel']]],
-    layout: { 'line-join': 'round', 'line-cap': 'butt' },
-    paint: {
-      'line-color': palette.bikeLane,
-      'line-width': widthCurve(bikeLaneWidth),
-      'line-dasharray': [2, 1.8],
-      'line-opacity': 0.78,
-    },
-  };
   const surfaceMarkings = [
     ...(lazyDetails ? streetGroundLayers(palette) : []),
-    bikeLanes,
-    ...(lazyDetails ? [cycleLineLayer('street_cycle_line', palette, 'ground')] : []),
+    ...bikeLaneLayers(palette, lazyDetails),
     ...(lazyDetails ? [] : [surfaceCrossing(crossing)]),
     ...streetMarkingLayers(theme, crossing, lazyDetails),
   ];
@@ -718,8 +722,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const mapped = sidewalkLine as LineLayerSpecification;
   // Pull green park trails below pedestrian fills so trails never poke into the middle of a footpath.
   const trailIndex = styled.findIndex((layer) => layer.id === 'roads_other_path');
-  const parkTrails = trailIndex >= 0 ? styled.splice(trailIndex, 1) : [];
-  if (lazyDetails) for (const layer of parkTrails) layer.maxzoom = streetTilesZoom;
+  const parkTrails = (trailIndex >= 0 ? styled.splice(trailIndex, 1) : [])
+    .map((layer) => ({ ...layer, ...furtherOut(lazyDetails) }) as LayerSpecification);
   // Streets whose sidewalks are only a tag have them as lines beside the road in the street markings.
   const tagged: LineLayerSpecification = { id: 'street_sidewalks', type: 'line', source: streetMarkingsSource,
     minzoom: roadBands.sidewalk.zoom, filter: ['==', ['get', 'marking'], 'sidewalk'] };

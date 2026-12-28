@@ -14,6 +14,7 @@ use crate::{
         intersection, length, line_length, nearest, ring_area, smooth, start, stroke, sub, union,
         unit,
     },
+    walkway::{WALKWAY, Walkway, paths, walkways_down},
 };
 
 /// No interchange has more bridges over each other than this.
@@ -34,8 +35,6 @@ pub(crate) const STEPS: u8 = 16;
 
 /// How wide the map draws a sidewalk on a bridge.
 const SIDEWALK_BAND: f64 = 2.8;
-/// How wide a footpath on a bridge is taken to be.
-const WALKWAY: f64 = 2.5;
 /// How far a bridge's outline can be from what it carries, and the share of it that has to be
 /// that near.
 const BESIDE: f64 = 6.0;
@@ -109,7 +108,7 @@ fn heading(step: &[Point]) -> f64 {
 }
 
 /// How far a point is from a line.
-fn apart(p: Point, line: &Line) -> f64 {
+pub(crate) fn apart(p: Point, line: &Line) -> f64 {
     let steps = line.windows(2).map(|s| nearest(p, s[0], s[1]).1);
     steps.fold(f64::MAX, f64::min)
 }
@@ -420,7 +419,7 @@ fn fade_in(line: Line, fade: f64, size: f64) -> (Vec<(Line, u8)>, Line) {
 
 /// The end of a whole bridge where `line`, which starts there, comes down: what is behind there
 /// and a little ahead, and so far to both sides.
-fn foot(line: &Line, wide: f64) -> Option<Shape> {
+pub(crate) fn foot(line: &Line, wide: f64) -> Option<Shape> {
     let way = unit(sub(line[1], line[0]))?;
     Some(boxed(line[0], way, [-wide, 3.0], [-wide, wide]))
 }
@@ -430,31 +429,6 @@ fn lap(street: &Street) -> Option<Shape> {
     let way = unit(sub(street.line[1], street.line[0]))?;
     let side = street.width / 2.0;
     Some(boxed(street.line[0], way, [-LAP, 0.5], [-side, side]))
-}
-
-/// Where paths on bridges come down: at the ends that no other line on a bridge goes on from.
-fn walkways_down(ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
-    let lines = || {
-        let paths = ways.walkways.iter().map(|path| &path.of);
-        decks.iter().map(|deck| &deck.street.line).chain(paths)
-    };
-    let mut out = Vec::new();
-    for line in ways.walkways.iter().map(|path| &path.of) {
-        if line.len() < 2 {
-            continue;
-        }
-        let back: Line = line.iter().rev().copied().collect();
-        for one in [line, &back] {
-            // One line can come twice, whole or in part, from two tiles.
-            let goes_on = lines().any(|other| {
-                apart(one[0], other) < WALKWAY && other.iter().any(|p| apart(*p, line) > WALKWAY)
-            });
-            if !goes_on {
-                out.extend(foot(one, WALKWAY * 2.0));
-            }
-        }
-    }
-    out
 }
 
 /// The edges round a whole bridge, fading out where it is `open`, though not at the gap for a path
@@ -473,7 +447,7 @@ fn around(ring: &Line, open: &Cutter, joins: &Cutter) -> Vec<Edge> {
 }
 
 /// How much of `line` is inside.
-fn share(line: &Line, inside: &Cutter) -> f64 {
+pub(crate) fn share(line: &Line, inside: &Cutter) -> f64 {
     let on: f64 = inside
         .clip(line, true)
         .iter()
@@ -573,71 +547,10 @@ fn carrying(outline: Shape, ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
         .walkways
         .iter()
         .filter(|path| path.style.as_deref() == Some("cycleway"));
-    for part in bikes.flat_map(|path| on_it.clip(&path.of, true)) {
-        if line_length(&part) > FOOT {
-            all.extend(stroke(&part, WALKWAY + 1.0));
-        }
-    }
+    let parts = bikes.flat_map(|path| on_it.clip(&path.of, true));
+    let long = parts.filter(|part| line_length(part) > FOOT);
+    all.extend(long.flat_map(|part| stroke(&part, WALKWAY + 1.0)));
     all
-}
-
-/// A path on a bridge, or a part of one.
-#[derive(Debug, Clone, Default)]
-pub struct Walkway {
-    /// Along the middle.
-    pub line: Line,
-    /// Its kind on the map.
-    pub kind: Option<String>,
-    /// Whether it is on a low bridge, under the others.
-    pub low: bool,
-}
-impl Walkway {
-    /// Whether it is for bikes.
-    pub(crate) fn is_cycleway(&self) -> bool {
-        self.kind.as_deref() == Some("cycleway")
-    }
-}
-
-/// Where paths on bridges go from the high bridges down to the low ones, and the paths, in parts
-/// where some of one is low.
-fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, Vec<Walkway>) {
-    let (below, above) = (Cutter::new(low), Cutter::new(high));
-    let (mut joins, mut out) = (Vec::new(), Vec::new());
-    for path in ways.walkways.iter().filter(|path| path.of.len() >= 2) {
-        let mut show = |line: Line, low: bool| {
-            out.push(Walkway {
-                line,
-                kind: path.style.clone(),
-                low,
-            });
-        };
-        if below.clip(&path.of, true).is_empty() {
-            show(path.of.clone(), false);
-            continue;
-        }
-        for part in above.clip(&path.of, false) {
-            let on_low = share(&part, &below) > 0.5;
-            show(part, on_low);
-        }
-        for part in above.clip(&path.of, true) {
-            let back: Line = part.iter().rev().copied().collect();
-            // Whether the path comes from a low bridge at each end of the part.
-            let ends = [&part, &back].map(|part| {
-                let way = unit(sub(part[1], part[0]))?;
-                let before = along(part[0], way, -1.5);
-                let goes_on = apart(before, &path.of) < 0.5;
-                (goes_on && below.holds(before)).then_some((part[0], way))
-            });
-            let under = ends.iter().all(Option::is_some);
-            if !under {
-                for (at, way) in ends.into_iter().flatten() {
-                    joins.push(boxed(at, way, [-3.0, 3.0], [-WALKWAY, WALKWAY]));
-                }
-            }
-            show(part, under);
-        }
-    }
-    (joins, out)
 }
 
 /// The bridges: whole ones, the paths on them, and the streets on bridges, the lowest first.

@@ -332,14 +332,15 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         }
     });
     tile.layer("cycle", |tile, layer| {
-        for line in &shapes.cycle {
-            tile.line(layer, line, &[]);
-        }
-        for (style, lines) in ["bridge", "low"].into_iter().zip(&shapes.bridge_cycle) {
+        let [bridge, low] = &shapes.bridge_cycle;
+        let mut of = |lines: &[Line], on: Option<&str>| {
             for line in lines {
-                tile.line(layer, line, &[("style", style)]);
+                tile.line(layer, line, &style(on));
             }
-        }
+        };
+        of(&shapes.cycle, None);
+        of(bridge, Some("bridge"));
+        of(low, Some("low"));
     });
     // Whole, so a crosswalk's stripes start from its curb in every tile that holds it.
     tile.layer("crossing", |tile, layer| {
