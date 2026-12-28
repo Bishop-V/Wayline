@@ -177,100 +177,120 @@ impl Stage for RoadAlerts {
     }
 }
 
-fn read_alerts(extract: &Path) -> anyhow::Result<Found> {
-    let open = || {
-        ElementReader::from_path(extract).with_context(|| format!("opening {}", extract.display()))
-    };
-    // Nodes come before ways in an extract, so the crossings are known when the railways are read.
-    let mut points: Vec<(i64, Vec<Alert>, Fixed)> = Vec::new();
-    let mut crossings: HashSet<i64> = HashSet::new();
-    let mut lines: Vec<(Vec<Alert>, Vec<i64>)> = Vec::new();
-    let (mut in_use, mut gone): (HashSet<i64>, HashSet<i64>) = Default::default();
-    let mut node = |crossings: &mut HashSet<i64>, id, at, tags: HashMap<&str, &str>| {
-        let alerts = alerts_of(&tags);
+/// What the extract's nodes and roads give, before the roads' positions are known.
+#[derive(Default)]
+struct Marked {
+    points: Vec<(i64, Vec<Alert>, Fixed)>,
+    lines: Vec<(Vec<Alert>, Vec<i64>)>,
+    /// The railway crossings, and those of them on a railway in use and on one that is gone.
+    crossings: HashSet<i64>,
+    in_use: HashSet<i64>,
+    gone: HashSet<i64>,
+}
+
+impl Marked {
+    fn node(&mut self, id: i64, at: Fixed, tags: &HashMap<&str, &str>) {
+        let alerts = alerts_of(tags);
         if alerts.contains(&Alert::RailCrossing) {
-            crossings.insert(id);
+            self.crossings.insert(id);
         }
         if !alerts.is_empty() {
-            points.push((id, alerts, at));
+            self.points.push((id, alerts, at));
         }
-    };
-    open()?
-        .for_each(|element| match element {
-            Element::Node(n) => node(
-                &mut crossings,
-                n.id(),
-                [n.decimicro_lon(), n.decimicro_lat()],
-                n.tags().collect(),
-            ),
-            Element::DenseNode(n) => node(
-                &mut crossings,
-                n.id(),
-                [n.decimicro_lon(), n.decimicro_lat()],
-                n.tags().collect(),
-            ),
-            Element::Way(way) => {
-                let tags: HashMap<&str, &str> = way.tags().collect();
-                if let Some(railway) = tags.get("railway") {
-                    let which = if GONE.contains(railway) {
-                        &mut gone
-                    } else {
-                        &mut in_use
-                    };
-                    which.extend(way.refs().filter(|id| crossings.contains(id)));
-                }
-                if tags.contains_key("highway") && tags.get("area") != Some(&"yes") {
-                    let mut alerts = alerts_of(&tags);
-                    alerts.retain(|alert| *alert != Alert::RailCrossing);
-                    if !alerts.is_empty() {
-                        lines.push((alerts, way.refs().collect()));
-                    }
-                }
+    }
+
+    /// Nodes come before ways in an extract, so the crossings are known by now.
+    fn way(&mut self, refs: &[i64], tags: &HashMap<&str, &str>) {
+        if let Some(railway) = tags.get("railway") {
+            let railways = if GONE.contains(railway) {
+                &mut self.gone
+            } else {
+                &mut self.in_use
+            };
+            railways.extend(refs.iter().filter(|id| self.crossings.contains(id)));
+        }
+        if !tags.contains_key("highway") || tags.get("area") == Some(&"yes") {
+            return;
+        }
+        let mut alerts = alerts_of(tags);
+        alerts.retain(|alert| *alert != Alert::RailCrossing);
+        if !alerts.is_empty() {
+            self.lines.push((alerts, refs.to_vec()));
+        }
+    }
+
+    /// Whether a point warns of something that is still there.
+    fn stands(&self, id: i64, alert: Alert) -> bool {
+        alert != Alert::RailCrossing || !self.gone.contains(&id) || self.in_use.contains(&id)
+    }
+}
+
+/// Calls `with` for each node, however the extract packs them.
+fn each_node(element: &Element<'_>, mut with: impl FnMut(i64, Fixed, HashMap<&str, &str>)) {
+    match element {
+        Element::Node(n) => with(
+            n.id(),
+            [n.decimicro_lon(), n.decimicro_lat()],
+            n.tags().collect(),
+        ),
+        Element::DenseNode(n) => with(
+            n.id(),
+            [n.decimicro_lon(), n.decimicro_lat()],
+            n.tags().collect(),
+        ),
+        _ => {}
+    }
+}
+
+fn open(extract: &Path) -> anyhow::Result<ElementReader<impl std::io::Read + Send>> {
+    ElementReader::from_path(extract).with_context(|| format!("opening {}", extract.display()))
+}
+
+fn read_alerts(extract: &Path) -> anyhow::Result<Found> {
+    let mut marked = Marked::default();
+    open(extract)?
+        .for_each(|element| {
+            each_node(&element, |id, at, tags| marked.node(id, at, &tags));
+            if let Element::Way(way) = element {
+                marked.way(&way.refs().collect::<Vec<_>>(), &way.tags().collect());
             }
-            Element::Relation(_) => {}
         })
         .context("reading the extract's nodes and roads")?;
-    points.retain_mut(|(id, alerts, _)| {
-        if gone.contains(id) && !in_use.contains(id) {
-            alerts.retain(|alert| *alert != Alert::RailCrossing);
-        }
-        !alerts.is_empty()
-    });
 
-    let needed: HashSet<i64> = lines.iter().flat_map(|(_, refs)| refs).copied().collect();
-    let mut positions: HashMap<i64, Fixed> = HashMap::with_capacity(needed.len());
+    let needed: HashSet<i64> = marked
+        .lines
+        .iter()
+        .flat_map(|(_, refs)| refs.iter().copied())
+        .collect();
+    let mut positions: HashMap<i64, [f64; 2]> = HashMap::with_capacity(needed.len());
     if !needed.is_empty() {
-        open()?
-            .for_each(|element| match element {
-                Element::Node(n) if needed.contains(&n.id()) => {
-                    positions.insert(n.id(), [n.decimicro_lon(), n.decimicro_lat()]);
-                }
-                Element::DenseNode(n) if needed.contains(&n.id()) => {
-                    positions.insert(n.id(), [n.decimicro_lon(), n.decimicro_lat()]);
-                }
-                _ => {}
+        open(extract)?
+            .for_each(|element| {
+                each_node(&element, |id, at, _| {
+                    if needed.contains(&id) {
+                        positions.insert(id, degrees(at));
+                    }
+                });
             })
             .context("reading the extract's road nodes")?;
     }
 
     let mut found = Found::default();
-    for (_, alerts, at) in points {
-        for alert in alerts {
-            found.add(alert, &[degrees(at)]);
+    for (id, alerts, at) in &marked.points {
+        for &alert in alerts.iter().filter(|alert| marked.stands(*id, **alert)) {
+            found.add(alert, &[degrees(*at)]);
         }
     }
-    for (alerts, refs) in lines {
+    for (alerts, refs) in &marked.lines {
         // An extract can cut a road short; the part inside it still counts.
         let mut line: Vec<[f64; 2]> = refs
             .iter()
             .filter_map(|id| positions.get(id))
-            .map(|at| degrees(*at))
+            .copied()
             .collect();
         line.dedup();
-        if line.len() >= 2 {
-            for alert in alerts {
-                found.add(alert, &line);
-            }
+        for &alert in alerts.iter().filter(|_| line.len() >= 2) {
+            found.add(alert, &line);
         }
     }
     Ok(found)
