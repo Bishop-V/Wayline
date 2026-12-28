@@ -101,3 +101,46 @@ fn parking_spots_and_squares_are_outlined_with_what_is_painted_on_them() {
     assert_eq!(signs[0]["properties"]["turn"], 0);
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn entrances_to_parking_garages_say_which_way_the_lane_goes() {
+    let folder = std::env::temp_dir().join(format!("wayline-garages-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("garages.osm.pbf");
+    let entrance = |parking| [("amenity", "parking_entrance"), ("parking", parking)];
+    let objects = [
+        node(1, -123.12, 49.28, &[]),
+        node(2, -123.12, 49.2802, &entrance("underground")),
+        node(3, -123.12, 49.2804, &[]),
+        node(4, -123.119, 49.28, &entrance("multi-storey")),
+        // A lot on the street's level has nothing to go under.
+        node(5, -123.118, 49.28, &entrance("surface")),
+        way(1, &[1, 2, 3], &[("highway", "service")]),
+        way(2, &[2, 4], &[("highway", "footway")]),
+    ];
+    support::write(&extract, &objects);
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let cell = context
+        .work_file(STREET_MARKINGS_FOLDER)
+        .join("-2463_985.json");
+    let cell: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(cell).expect("a cell")).expect("GeoJSON");
+    let garages: Vec<&serde_json::Value> = cell["features"]
+        .as_array()
+        .expect("features")
+        .iter()
+        .filter(|feature| feature["properties"]["marking"] == "garage")
+        .collect();
+    assert_eq!(garages.len(), 2);
+    assert_eq!(
+        garages[0]["properties"]["lane"],
+        serde_json::json!([[-123.12, 49.28], [-123.12, 49.2804]])
+    );
+    assert_eq!(garages[1]["properties"]["lane"], serde_json::json!([]));
+    let _ = fs::remove_dir_all(&folder);
+}

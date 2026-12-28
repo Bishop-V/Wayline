@@ -444,6 +444,10 @@ A new stage, `road-alerts`, gathers the railway crossings, speed bumps and schoo
 
 Until then guidance works as before, without these alerts.
 
+## Entrances to parking garages
+
+From December 28, 2026 on the `unstable` branch, the web map shows where a car goes into an underground or multi-storey car park: a small parking sign at the wall, and the driveway going on under the building, faint with a dashed line down each side. The `street-markings` stage reads the entrances from the extract, so run `wayline data sync` once after upgrading (on NixOS, `sudo wayline data sync`). Until then nothing changes.
+
 ## Parking spots and paved squares
 
 From December 28, 2026 on the `unstable` branch, the web map draws each parking spot that is mapped by itself, and squares by what they are paved with. The `street-markings` stage reads them from the extract, so run `wayline data sync` once after upgrading. Until then lots have their new colour, without spots, and squares stay plain.

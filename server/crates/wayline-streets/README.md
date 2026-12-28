@@ -25,6 +25,10 @@ Measured on Vancouver to New Westminster, 624 tiles over some 100 square kilomet
 
 The basemap says that a street is on a bridge, but not how high. What it keeps is where lines meet: two bridges that cross without a shared point are over each other. The one on top is the one with the higher `layer`, where that is known, and otherwise a ramp, then the higher class of road. Each bridge has an edge down both sides, open where another bridge joins it and fading out where it comes down to the ground. A footbridge the map has no outline for gets one as wide as its paths.
 
+### Entrances to parking garages
+
+The street markings give each entrance to an underground or multi-storey car park (`amenity=parking_entrance`) and the nodes next to it on the lane through it. The lane is followed up to 25 m past the wall, or 8 m is drawn where there is none, and only what is inside a building shows, in the `passage` layer with its sides in `garage_side`. The `garage` layer has a short line at each entrance, and the map puts its sign at the line's start. A car park with a name within 40 m has a sign of its own on the map, so no second one is drawn.
+
 ### Passages
 
 The map marks a way through a building as a tunnel. A tunnel of at most 60 metres that is mostly inside a building, with a way on the ground at both mouths, is drawn on the ground up to the walls and faintly over the building, bending into the way at each mouth, with the square ends of the map's own lines painted over. Other tunnels are left as they are.
@@ -43,6 +47,7 @@ The map marks a way through a building as a tunnel. A tunnel of at most 60 metre
 - `plane.rs`: polygons and lines in metres, on `i_overlay`
 - `tile.rs`: reading the basemap's tiles at zoom 15 and writing tiles at zoom 16
 - `markings.rs`: reading the street markings
+- `garage.rs`: the entrances to parking garages
 - `source.rs`: a tile from the files a server has, and the tiles kept
 - `mvt.rs`: the vector tile format
 

@@ -1,5 +1,6 @@
 import { addProtocol } from 'maplibre-gl';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, VectorSourceSpecification } from 'maplibre-gl';
+import { garageSignImage } from './ground-areas';
 import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
 import type { mapPalette } from './map-palette';
 import { asset, serverData } from './region';
@@ -145,7 +146,19 @@ export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] 
 export function streetPassageLayers(palette: Palette, closeTiles: boolean): LayerSpecification[] {
   if (!closeTiles) return [];
   const through = area('street_passage', 'passage', palette.streetClose);
-  return [{ ...through, paint: { 'fill-color': palette.streetClose, 'fill-opacity': 0.45 } } as LayerSpecification];
+  return [
+    { ...through, paint: { 'fill-color': palette.streetClose, 'fill-opacity': 0.45 } } as LayerSpecification,
+    // The sides of the driveway under a parking garage's entrance, dashed as what is out of sight.
+    {
+      id: 'street_garage_sides', type: 'line', source: streetTilesSource, 'source-layer': 'garage_side', minzoom: streetTilesZoom,
+      paint: { 'line-color': palette.streetGarageSide, 'line-width': 1.2, 'line-dasharray': [3, 2.5] },
+    },
+    // The sign at the entrance. It is below every name in the style, so names are placed first and it gives way to them.
+    {
+      id: 'street_garage_signs', type: 'symbol', source: streetTilesSource, 'source-layer': 'garage', minzoom: 17.5,
+      layout: { 'icon-image': garageSignImage, 'symbol-placement': 'point', 'icon-rotation-alignment': 'viewport' },
+    },
+  ];
 }
 
 /** The colour of what a sidewalk is made of (0), or of the lines on it (1). */
