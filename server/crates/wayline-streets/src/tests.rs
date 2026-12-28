@@ -408,6 +408,22 @@ fn a_sidewalk_behind_a_lawn_has_slabs_and_a_surface_too() {
 }
 
 #[test]
+fn a_lane_lowers_a_sidewalk_behind_a_lawn_too() {
+    let ways = Ways {
+        streets: vec![street(&[[-60.0, 0.0], [60.0, 0.0]])],
+        lanes: vec![Street {
+            line: vec![[0.0, 0.0], [0.0, 60.0]],
+            width: 4.0,
+        }],
+        sidewalks: vec![walk(&[[-60.0, 24.0], [60.0, 24.0]])],
+        ..Ways::default()
+    };
+    let drawn = shapes(&ways);
+    assert!((total(&drawn.kerb) - 4.0 * SIDEWALK).abs() < 0.1 && drawn.slope.is_empty());
+    assert!(!paved(&drawn, 0.0, 24.0) && paved(&drawn, 2.5, 24.0));
+}
+
+#[test]
 fn a_kerb_is_lowered_for_people_only_where_it_is_mapped() {
     let mut ways = crossroads(2.0);
     assert!(shapes(&ways).kerb.is_empty());

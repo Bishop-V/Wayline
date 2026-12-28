@@ -45,14 +45,15 @@ fn to_curb(curbs: &Curbs, p: Point) -> f64 {
 }
 
 /// A line over a sidewalk with its end at the curb first, when it does go from the curb straight
-/// through to the far side, not along the sidewalk or into it.
+/// through to the far side, not along the sidewalk or into it. Behind a lawn there is no curb, and
+/// either end may come first.
 fn through(part: &Line, curbs: &Curbs) -> Option<(Point, Point)> {
     let (first, last) = (*part.first()?, *part.last()?);
     let (from_first, from_last) = (to_curb(curbs, first), to_curb(curbs, last));
-    let is = from_first.min(from_last) <= 0.3
-        && from_first.max(from_last) >= SIDEWALK * 0.8
-        && line_length(part) <= SIDEWALK * 2.2;
-    is.then_some(if from_first < from_last {
+    let long = line_length(part);
+    let at_curb = from_first.min(from_last) <= 0.3 && from_first.max(from_last) >= SIDEWALK * 0.8;
+    let behind_lawn = from_first.min(from_last) > SIDEWALK && long >= SIDEWALK * 0.8;
+    ((at_curb || behind_lawn) && long <= SIDEWALK * 2.2).then_some(if from_first < from_last {
         (first, last)
     } else {
         (last, first)
