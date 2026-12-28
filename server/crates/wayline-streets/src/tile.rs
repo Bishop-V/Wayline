@@ -306,6 +306,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     let mut tile = Writer::new(frame);
     for (name, areas) in [
         ("road", &shapes.road),
+        ("lane", &shapes.lane),
         ("passage", &shapes.passage),
         ("mouth", &shapes.mouth),
         ("kerb", &shapes.kerb),

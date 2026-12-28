@@ -3,7 +3,8 @@
 use crate::{
     Area, Bridge, Crossing, Deck, Edge, Kerb, Line, Point, SIDEWALK, Shape, Shapes, Street, Styled,
     Walk, Ways,
-    plane::{Cutter, area, intersection, ring_area, sub},
+    bends::Bends,
+    plane::{Cutter, area, intersection, nearest, ring_area, sub},
     shapes,
 };
 
@@ -806,4 +807,140 @@ fn a_short_bridge_keeps_its_edges_over_the_street_it_crosses() {
         };
         assert!(edge.iter().any(over), "no edge at {y}: {edge:?}");
     }
+}
+
+/// A quarter turn of a ring, mapped with a point every `degrees`.
+fn arc(radius: f64, degrees: u32) -> Line {
+    (0..=90 / degrees)
+        .map(|i| {
+            let (sin, cos) = f64::from(i * degrees).to_radians().sin_cos();
+            [radius * cos, radius * sin]
+        })
+        .collect()
+}
+/// The sharpest turn from one step of a line to the next, in radians.
+fn sharpest(line: &[Point]) -> f64 {
+    line.windows(3)
+        .map(|s| crate::curb::turn(sub(s[1], s[0]), sub(s[2], s[1])).abs())
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn a_bend_mapped_with_few_points_is_a_curve() {
+    let line = arc(20.0, 30);
+    let bends = Bends::new(std::iter::once(&line));
+    let curve = bends.curved(&line);
+    assert!(sharpest(&curve) < 0.2, "{}", sharpest(&curve));
+    // It stays where it was mapped, give or take.
+    for p in &curve {
+        let from = line.windows(2).map(|s| nearest(*p, s[0], s[1]).1);
+        assert!(from.fold(f64::MAX, f64::min) <= 1.0);
+    }
+}
+
+#[test]
+fn a_right_angle_and_a_junction_stay_as_they_are() {
+    let corner = vec![[-30.0, 0.0], [0.0, 0.0], [0.0, 30.0]];
+    let through = vec![[-30.0, 50.0], [0.0, 50.0], [30.0, 60.0]];
+    let side = vec![[0.0, 50.0], [0.0, 80.0]];
+    let bends = Bends::new([&corner, &through, &side].into_iter());
+    assert_eq!(bends.curved(&corner), corner);
+    assert_eq!(bends.curved(&through), through);
+}
+
+#[test]
+fn a_curve_is_the_same_however_the_line_was_cut() {
+    let line = arc(20.0, 30);
+    // Cut at a mapped point, and again in the middle of a step as a tile's edge would.
+    let mid = [
+        (line[2][0] + line[3][0]) / 2.0,
+        (line[2][1] + line[3][1]) / 2.0,
+    ];
+    let pieces = [
+        line[..2].to_vec(),
+        vec![line[1], line[2], mid],
+        vec![line[1], line[2], line[3]],
+    ];
+    let whole = Bends::new(std::iter::once(&line)).curved(&line);
+    let bends = Bends::new(pieces.iter());
+    for piece in &pieces {
+        for p in bends.curved(piece) {
+            let from = whole.windows(2).map(|s| nearest(p, s[0], s[1]).1);
+            assert!(from.fold(f64::MAX, f64::min) < 0.05, "{p:?}");
+        }
+    }
+}
+
+#[test]
+fn there_is_no_sliver_of_ground_between_roads_side_by_side() {
+    let ways = Ways {
+        // Their edges are 1.2 metres apart, and they meet at one end.
+        streets: vec![
+            street(&[[0.0, 0.0], [60.0, 0.0], [70.0, 4.6]]),
+            street(&[[0.0, 9.2], [60.0, 9.2], [70.0, 4.6]]),
+        ],
+        ..Ways::default()
+    };
+    let road = shapes(&ways).road;
+    let road = Cutter::new(&road);
+    for x in [5.0, 30.0, 55.0] {
+        assert!(road.holds([x, 4.6]), "{x}");
+    }
+}
+
+#[test]
+fn a_medians_ends_are_round() {
+    // A median five metres wide, closed by a street at each end.
+    let ways = Ways {
+        streets: vec![
+            street(&[[-20.0, 0.0], [60.0, 0.0]]),
+            street(&[[-20.0, 13.0], [60.0, 13.0]]),
+            street(&[[0.0, -10.0], [0.0, 23.0]]),
+            street(&[[40.0, -10.0], [40.0, 23.0]]),
+        ],
+        ..Ways::default()
+    };
+    let road = shapes(&ways).road;
+    let road = Cutter::new(&road);
+    // The median is from 4 to 36 across and 4 to 9 up. It stays, and its corners are road.
+    assert!(!road.holds([20.0, 6.5]));
+    assert!(road.holds([4.3, 4.3]) && road.holds([35.7, 8.7]));
+}
+
+#[test]
+fn a_lane_has_its_own_curved_ground_outside_the_road() {
+    let mut ways = crossroads(2.0);
+    let line: Line = vec![[30.0, 0.0], [30.0, 30.0], [42.0, 50.0]];
+    ways.lanes.push(Street { line, width: 5.0 });
+    let drawn = shapes(&ways);
+    let lane = Cutter::new(&drawn.lane);
+    assert!(lane.holds([30.0, 20.0]));
+    assert!(total(&intersection(&drawn.lane, &drawn.road)) < 0.05);
+    assert!(total(&intersection(&drawn.lane, &walks(&drawn))) < 0.05);
+}
+
+#[test]
+fn a_sidewalk_goes_on_to_the_crosswalk_it_was_mapped_to() {
+    let mut ways = Ways {
+        streets: vec![street(&[[-60.0, 0.0], [60.0, 0.0]])],
+        // One stops short along the curb, and one comes from away to the crossing.
+        sidewalks: vec![
+            walk(&[[-60.0, -5.5], [-13.0, -5.5]]),
+            walk(&[[0.0, -24.0], [0.0, -6.0]]),
+        ],
+        ..Ways::default()
+    };
+    let curb = -WIDTH / 2.0;
+    assert!(!paved(&shapes(&ways), -5.0, curb - 1.0));
+    ways.crossings.push(Crossing {
+        line: vec![[0.0, -6.0], [0.0, 6.0]],
+        style: None,
+    });
+    let drawn = shapes(&ways);
+    for x in [-10.0, -5.0, -1.5] {
+        assert!(paved(&drawn, x, curb - 1.0), "{x}");
+    }
+    assert!(Cutter::new(&drawn.kerb).holds([0.0, curb - 0.5]));
+    // Nothing was mapped to the far side.
+    assert!(!paved(&drawn, -5.0, -curb + 1.0));
 }

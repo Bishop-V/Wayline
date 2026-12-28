@@ -15,6 +15,7 @@
 //! 4. **Only the ground is joined.** Bridges and tunnels open the curb where they leave the ground
 //!    and are no part of the roadbed, and two bridges that cross without meeting stay two.
 
+mod bends;
 mod crossing;
 mod curb;
 mod deck;
@@ -184,6 +185,8 @@ pub struct Shapes {
     pub passage: Vec<Shape>,
     /// Where a lane's square end would stick out of a passage's mouth, to paint as land.
     pub mouth: Vec<Shape>,
+    /// Lanes, driveways and other service roads, outside the roadbed and the sidewalks.
+    pub lane: Vec<Shape>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// Squares, by what they are paved with.
@@ -383,8 +386,41 @@ fn with_passages(road: Vec<Shape>, passages: &Vec<Shape>, paved: &Vec<Shape>) ->
     union(&all)
 }
 
+/// A lane ends square, half its width past its line, as the basemap draws it.
+fn ended(lane: &Street) -> Line {
+    let mut line = lane.line.clone();
+    for _ in 0..2 {
+        line.reverse();
+        let n = line.len();
+        if let Some(way) = unit(sub(line[n - 1], line[n - 2])) {
+            line[n - 1] = along(line[n - 1], way, lane.width / 2.0);
+        }
+    }
+    line
+}
+
+/// The lanes where nothing else is on the ground, without slivers between those side by side.
+fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape> {
+    let drawn: Vec<Shape> = ways
+        .lanes
+        .iter()
+        .filter(|lane| lane.line.len() >= 2)
+        .flat_map(|lane| stroke(&ended(lane), lane.width))
+        .collect();
+    let mut all = road.clone();
+    all.extend(drawn);
+    let mut all = union(&all);
+    let closed = grow(&grow(&all, roadbed::SLIVER), -roadbed::SLIVER);
+    all.extend(grow(&difference(&closed, &all), 0.03));
+    difference(&difference(&union(&all), road), paved)
+        .into_iter()
+        .filter(|shape| area(shape) > 1.0)
+        .collect()
+}
+
 /// Works out the shapes.
 pub fn shapes(ways: &Ways) -> Shapes {
+    let ways = &bends::curved(ways);
     let roadbed::Roadbed {
         road,
         solid,
@@ -392,12 +428,21 @@ pub fn shapes(ways: &Ways) -> Shapes {
     } = roadbed::roadbed(ways);
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
-    let curbs = Curbs::new(ways, &solid, &walks, &openings);
+    let crossing = crossing::crossings(ways, &Cutter::new(&road));
+    let ends = crossing::walked_to(ways, &crossing);
+    let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
+    let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
     let paved = paving(&curbs, &solid);
 
-    let crossing = crossing::crossings(ways, &Cutter::new(&road));
     let passages = passage::passages(ways);
-    let lowered = kerb::lowered(ways, &paved, &curbs, &crossing, &passages.ground);
+    // A crosswalk that a sidewalk was carried to has a ramp at both its ends.
+    let ramps: Vec<Kerb> = ends
+        .iter()
+        .filter(|(at, _)| curbs.carried.contains(at))
+        .flat_map(|(at, far)| [*at, *far])
+        .map(|at| Kerb { at, tactile: false })
+        .collect();
+    let lowered = kerb::lowered(ways, &ramps, &paved, &curbs, &crossing, &passages.ground);
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
     let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk, &lowered.kerb);
@@ -436,6 +481,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         edge: edges(&paved, &solid),
         path,
         crossing,
+        lane: lane_ground(ways, &road, &paved),
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,

@@ -95,7 +95,8 @@ test('roads meet as one shape, and parking and traffic lights sit at the right d
 });
 
 test('service roads, driveways and parking aisles draw at one width, with no edge', () => {
-  const style = mapStyle('light');
+  // Without the streets' own tiles, under which the service roads' line is narrower.
+  const style = mapStyle('light', { lazyDetails: false });
   const layer = (id: string) => style.layers.find((item) => item.id === id);
   const service = layer('roads_minor_service');
   const aisles = layer('parking_aisles');
@@ -219,7 +220,8 @@ test('benches get an icon only when they have a name', () => {
 });
 
 test('buildings first show at the zoom Google Maps shows them, and main roads stay wider than local streets', () => {
-  const style = mapStyle('light');
+  // Without the streets' own tiles, which narrow the lines under them.
+  const style = mapStyle('light', { lazyDetails: false });
   const buildings = style.layers.find(({ id }) => id === 'buildings');
   // MapLibre zoom 16 is Google Maps zoom 17, the first level where Google draws building outlines.
   assert.equal(buildings?.minzoom, 16);
@@ -242,7 +244,8 @@ test('buildings first show at the zoom Google Maps shows them, and main roads st
 
 test('close in, every street keeps to its place on the ground, at every zoom between two stops too', async () => {
   const { roadWidth, widthAt } = await server.ssrLoadModule('/src/map-detail.ts') as typeof import('../src/map-detail.ts');
-  const style = mapStyle('light');
+  // The basemap's lines where they are the streets. Under the streets' tiles they are narrower, tested below.
+  const style = mapStyle('light', { lazyDetails: false });
   const drawn = (id: string, zoom: number, properties: Record<string, string>) => {
     const paint = style.layers.find((layer) => layer.id === id)!.paint as Record<string, unknown>;
     const parsed = createExpression(paint['line-width'] as never, 'line-width');
@@ -719,4 +722,20 @@ test('a square shows what it is paved with, over the paths across it and under s
   const shown = (surface: string) => String((color.value as { evaluate: (...args: unknown[]) => unknown })
     .evaluate({ zoom: 18 }, { type: 3, properties: { style: surface } }));
   assert.notEqual(shown('brick'), shown('stone'));
+});
+
+test("the basemap's lines stay inside the streets' tiles, which curve where they have corners", () => {
+  const widthOf = (lazyDetails: boolean, id: string, zoom: number) => {
+    const layer = mapStyle('light', { lazyDetails }).layers.find((item) => item.id === id)!;
+    const parsed = createExpression((layer.paint as Record<string, unknown>)['line-width'] as never, 'line-width');
+    assert.equal(parsed.result, 'success', id);
+    return (parsed.value as { evaluate: (globals: object, feature: object) => number })
+      .evaluate({ zoom }, { type: 2, properties: { kind_detail: 'secondary' } });
+  };
+  for (const id of ['roads_minor', 'roads_link', 'roads_major', 'roads_highway', 'roads_other', 'roads_minor_service',
+    'roads_bridges_minor', 'roads_bridges_major']) {
+    for (const [zoom, share] of [[16, 1], [16.9, 1], [17, 0.7], [18.5, 0.7], [20, 0.7]]) {
+      assert.ok(Math.abs(widthOf(true, id, zoom) / widthOf(false, id, zoom) - share) < 0.01, `${id} at ${zoom}`);
+    }
+  }
 });

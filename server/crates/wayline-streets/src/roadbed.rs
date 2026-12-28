@@ -12,6 +12,12 @@ use crate::{
 const CORNER: f64 = 5.0;
 /// Rounding fills a corner of at most this many square metres; more is a median or a yard.
 const LARGEST_CORNER: f64 = 22.0;
+/// Ground narrower than twice this between two roads is road.
+pub(crate) const SLIVER: f64 = 1.0;
+/// The radii a median's end is rounded with, the widest that leaves most of the median there.
+const MEDIAN_ENDS: [f64; 2] = [2.5, 1.5];
+/// Land inside the roadbed smaller than this may be a median.
+const MEDIAN: f64 = 1500.0;
 /// Land inside the roadbed smaller than this is a traffic island, with no sidewalk of its own.
 const ISLAND: f64 = 80.0;
 /// How much of a bridge or tunnel counts as road where it leaves the ground, so the corners and
@@ -74,9 +80,33 @@ fn islands(whole: &mut [Shape]) -> Vec<Shape> {
     found
 }
 
+/// What rounding the ends of the medians takes off them.
+fn median_ends(whole: &[Shape]) -> Vec<Shape> {
+    let holes = whole.iter().flat_map(|shape| shape.iter().skip(1));
+    holes
+        .filter(|ring| ring_area(ring).abs() < MEDIAN)
+        .flat_map(|ring| {
+            let land = vec![vec![ring.iter().rev().copied().collect::<Line>()]];
+            let size: f64 = land.iter().map(area).sum();
+            let rounded = MEDIAN_ENDS
+                .iter()
+                .map(|radius| grow(&grow(&land, -radius), *radius))
+                .find(|rounded| rounded.iter().map(area).sum::<f64>() > size * 0.85);
+            rounded.map_or_else(Vec::new, |rounded| difference(&land, &rounded))
+        })
+        .filter(|shape| area(shape) > 0.02)
+        .collect()
+}
+
 /// Rounds every inner corner. Growing and shrinking back would also fill the median of a divided
 /// road, so only the small pieces that adds are kept.
-fn rounded(whole: Vec<Shape>) -> Vec<Shape> {
+fn rounded(mut whole: Vec<Shape>) -> Vec<Shape> {
+    let closed = grow(&grow(&whole, SLIVER), -SLIVER);
+    whole.extend(grow(&difference(&closed, &whole), 0.03));
+    let mut whole = union(&whole);
+    let ends = median_ends(&whole);
+    whole.extend(grow(&ends, 0.03));
+    let whole = union(&whole);
     let all = grow(&grow(&whole, CORNER), -CORNER);
     let corners: Vec<Shape> = difference(&all, &whole)
         .into_iter()
