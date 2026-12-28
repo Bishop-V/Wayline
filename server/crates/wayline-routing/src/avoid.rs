@@ -17,13 +17,27 @@ const FIELD: &str = "avoid_unmet";
 /// destination or a crossing isn't what someone asked to avoid.
 const SHORT_STRETCH_M: f64 = 100.0;
 
+/// How many more times a ride is planned to get it off busy roads. Going round one often meets
+/// the next.
+const QUIETER_TRIES: usize = 4;
+/// How much longer than the first ride a quieter one may be.
+const QUIETER_DETOUR: f64 = 1.5;
+/// How near a stop a busy road is left alone, in metres, as the stop may be on it.
+const NEAR_STOP_M: f64 = 150.0;
+/// A shorter piece of busy road is a crossing, in metres.
+const CROSSING_M: f64 = 20.0;
+/// The most places Valhalla leaves out of a route, unless it's set up otherwise.
+const MOST_LEFT_OUT: usize = 50;
+/// The most routes in an answer: the best one and two alternatives.
+const MOST_ROUTES: usize = 3;
+
 /// Asks the engine for routes, marking each with what it was to keep away from and couldn't.
 pub(crate) async fn plan(
     engine: &impl RoutingEngine,
     request: &RouteRequest,
     body: Value,
 ) -> Result<Osrm, ApiProblem> {
-    let (mut answer, unpaved_needed) = routes(engine, request, body).await?;
+    let (mut answer, unpaved_needed) = routes(engine, request, body.clone()).await?;
     let checked: Vec<RouteAvoid> = [
         RouteAvoid::Stairs,
         RouteAvoid::BusyRoads,
@@ -35,8 +49,30 @@ pub(crate) async fn plan(
     if checked.is_empty() {
         return Ok(answer);
     }
+    if checked.contains(&RouteAvoid::BusyRoads)
+        && let Some(quieter) = quieter(engine, request, body, &answer).await
+    {
+        // It may be one of the alternatives already.
+        answer
+            .routes
+            .retain(|route| route.get("distance") != quieter.get("distance"));
+        answer.routes.insert(0, quieter);
+        answer.routes.truncate(MOST_ROUTES);
+    }
+    mark(engine, request.mode, &checked, unpaved_needed, &mut answer).await;
+    Ok(answer)
+}
+
+/// Lists on each route what it still has of what was to be avoided.
+async fn mark(
+    engine: &impl RoutingEngine,
+    mode: StreetMode,
+    checked: &[RouteAvoid],
+    unpaved_needed: bool,
+    answer: &mut Osrm,
+) {
     for route in answer.routes.iter_mut().filter_map(Value::as_object_mut) {
-        let unmet = match ways(engine, route, request.mode).await {
+        let unmet = match ways(engine, route, mode).await {
             Some(ways) => checked
                 .iter()
                 .copied()
@@ -51,7 +87,88 @@ pub(crate) async fn plan(
             route.insert(FIELD.to_owned(), json!(unmet));
         }
     }
-    Ok(answer)
+}
+
+/// A ride that goes round the busy roads the first one takes, if there is one that isn't much
+/// longer. Valhalla only weighs roads by how busy they are, and on real streets that seldom moves
+/// a ride off one, so the stretches it took are left out and the ride is planned again.
+async fn quieter(
+    engine: &impl RoutingEngine,
+    request: &RouteRequest,
+    mut body: Value,
+    answer: &Osrm,
+) -> Option<Value> {
+    let first = answer.routes.first()?.as_object()?;
+    let longest = distance(first)? * QUIETER_DETOUR;
+    let mut taken = ways(engine, first, request.mode).await?;
+    let before = busy_m(&taken);
+    let mut left_out: Vec<[f64; 2]> = Vec::new();
+    let mut best: Option<(f64, Value)> = None;
+    body.as_object_mut()?.remove("alternates");
+    for _ in 0..QUIETER_TRIES {
+        let more = to_leave_out(&taken, &request.stops);
+        if more.is_empty() || left_out.len() + more.len() > MOST_LEFT_OUT {
+            break;
+        }
+        left_out.extend(more);
+        request::leave_out(&mut body, &left_out);
+        let Some((route, ways)) = shorter_than(longest, engine, request, &body).await else {
+            break;
+        };
+        let busy = busy_m(&ways);
+        taken = ways;
+        if best.as_ref().is_none_or(|(least, _)| busy < *least) {
+            best = Some((busy, route));
+        }
+    }
+    // A longer ride has to be worth it.
+    best.filter(|(busy, _)| *busy <= SHORT_STRETCH_M || *busy < before / 2.0)
+        .map(|(_, route)| route)
+}
+
+/// The engine's best route and the ways it follows, unless it is longer than wanted.
+async fn shorter_than(
+    longest: f64,
+    engine: &impl RoutingEngine,
+    request: &RouteRequest,
+    body: &Value,
+) -> Option<(Value, Vec<Way>)> {
+    let route = engine.routes(body).await.ok()?.routes.into_iter().next()?;
+    let found = route.as_object()?;
+    if distance(found)? > longest {
+        return None;
+    }
+    let ways = ways(engine, found, request.mode).await?;
+    Some((route, ways))
+}
+
+/// The length of an OSRM route, in metres.
+fn distance(route: &Map<String, Value>) -> Option<f64> {
+    route.get("distance")?.as_f64()
+}
+
+/// A position on each busy stretch, other than crossings and those next to a stop. None when the
+/// ride has too little busy road to matter.
+fn to_leave_out(ways: &[Way], stops: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    if busy_m(ways) <= SHORT_STRETCH_M {
+        return Vec::new();
+    }
+    ways.iter()
+        .filter(|way| is_busy(way) && way.length_m > CROSSING_M)
+        .filter_map(|way| way.middle)
+        .filter(|middle| {
+            stops
+                .iter()
+                .all(|stop| metres(*stop, *middle) > NEAR_STOP_M)
+        })
+        .collect()
+}
+
+/// The distance between two positions near each other, in metres.
+fn metres([lon, lat]: [f64; 2], [lon2, lat2]: [f64; 2]) -> f64 {
+    const METRES_PER_DEGREE: f64 = 111_195.0;
+    let east = (lon2 - lon) * f64::midpoint(lat, lat2).to_radians().cos();
+    east.hypot(lat2 - lat) * METRES_PER_DEGREE
 }
 
 /// The engine's routes, and whether they had to take unpaved roads against the request. Leaving
@@ -97,18 +214,29 @@ async fn ways(
     Some(ways)
 }
 
+/// The length of the ways of one sort, in metres.
+fn length(ways: &[Way], wanted: impl Fn(&Way) -> bool) -> f64 {
+    ways.iter()
+        .filter(|way| wanted(way))
+        .map(|way| way.length_m)
+        .sum()
+}
+
+/// A main road with no lane for bicycles.
+fn is_busy(way: &Way) -> bool {
+    way.main_road && !way.cycle_lane
+}
+
+fn busy_m(ways: &[Way]) -> f64 {
+    length(ways, is_busy)
+}
+
 /// Whether the ways a route follows include what was to be avoided.
 fn has(ways: &[Way], avoid: RouteAvoid) -> bool {
-    let length = |wanted: fn(&Way) -> bool| -> f64 {
-        ways.iter()
-            .filter(|way| wanted(way))
-            .map(|way| way.length_m)
-            .sum()
-    };
     match avoid {
         RouteAvoid::Stairs => ways.iter().any(|way| way.stairs),
-        RouteAvoid::BusyRoads => length(|way| way.main_road && !way.cycle_lane) > SHORT_STRETCH_M,
-        RouteAvoid::Unpaved => length(|way| way.unpaved) > SHORT_STRETCH_M,
+        RouteAvoid::BusyRoads => busy_m(ways) > SHORT_STRETCH_M,
+        RouteAvoid::Unpaved => length(ways, |way| way.unpaved) > SHORT_STRETCH_M,
         RouteAvoid::Tolls | RouteAvoid::Highways | RouteAvoid::Ferries => false,
     }
 }
@@ -116,6 +244,26 @@ fn has(ways: &[Way], avoid: RouteAvoid) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaves_out_busy_stretches_but_not_crossings_or_those_at_a_stop() {
+        let busy = |length_m, lon| Way {
+            length_m,
+            main_road: true,
+            middle: Some([lon, 0.0]),
+            ..Way::default()
+        };
+        let quiet = Way {
+            main_road: false,
+            ..busy(300.0, 0.02)
+        };
+        // A thousandth of a degree is about 111 m.
+        let ways = [busy(80.0, 0.001), busy(15.0, 0.01), quiet, busy(80.0, 0.03)];
+        assert_eq!(
+            to_leave_out(&ways, &[[0.0, 0.0], [0.05, 0.0]]),
+            [[0.03, 0.0]]
+        );
+    }
 
     #[test]
     fn short_stretches_do_not_count_but_any_stairs_do() {

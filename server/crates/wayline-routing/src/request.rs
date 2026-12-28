@@ -185,6 +185,14 @@ pub(crate) fn allow_unpaved(body: &mut Value) {
     }
 }
 
+/// Leaves the roads at these positions out of a route altogether.
+pub(crate) fn leave_out(body: &mut Value, positions: &[[f64; 2]]) {
+    body["exclude_locations"] = positions
+        .iter()
+        .map(|[lon, lat]| json!({ "lat": lat, "lon": lon }))
+        .collect();
+}
+
 /// How many seconds of extra walking a flight of stairs is worth avoiding: an hour, so stairs are
 /// left only where the way round is no use to anyone.
 const STAIRS_PENALTY_S: u32 = 3600;

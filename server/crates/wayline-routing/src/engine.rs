@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use wayline_kit::{ApiProblem, Readiness, Upstream, UpstreamError};
 use wayline_model::{Problem, ProblemKind, Provider};
 
+use crate::polyline;
+
 /// What the module needs from a street routing engine. Valhalla is the one engine today; an
 /// engine is chosen in the settings, and a new one implements this trait.
 pub trait RoutingEngine: Send + Sync + 'static {
@@ -58,6 +60,8 @@ pub struct Way {
     pub main_road: bool,
     /// Whether it has a lane for bicycles.
     pub cycle_lane: bool,
+    /// A position on it away from its ends, `[longitude, latitude]`.
+    pub middle: Option<[f64; 2]>,
 }
 
 /// One edge of Valhalla's `/trace_attributes` answer.
@@ -73,11 +77,17 @@ struct Edge {
     unpaved: bool,
     #[serde(default)]
     cycle_lane: String,
+    /// Where it starts and ends along the traced line.
+    begin_shape_index: Option<usize>,
+    end_shape_index: Option<usize>,
 }
 
-impl From<Edge> for Way {
-    fn from(edge: Edge) -> Self {
-        Self {
+impl Edge {
+    /// The road or path it is, on the line that was traced.
+    fn way(self, line: &[[f64; 2]]) -> Way {
+        let edge = self;
+        Way {
+            middle: middle(line, edge.begin_shape_index, edge.end_shape_index),
             length_m: edge.length * 1000.0,
             stairs: edge.r#use == "steps",
             unpaved: edge.unpaved,
@@ -88,6 +98,18 @@ impl From<Edge> for Way {
             // `shared` is a lane shared with the traffic.
             cycle_lane: matches!(edge.cycle_lane.as_str(), "dedicated" | "separated"),
         }
+    }
+}
+
+/// A position halfway along part of a line, never one of that part's ends.
+fn middle(line: &[[f64; 2]], begin: Option<usize>, end: Option<usize>) -> Option<[f64; 2]> {
+    let part = line.get(begin?..=end?)?;
+    match part {
+        [] | [_] => None,
+        [[west, south], [east, north]] => {
+            Some([f64::midpoint(*west, *east), f64::midpoint(*south, *north)])
+        }
+        _ => part.get(part.len() / 2).copied(),
     }
 }
 
@@ -166,6 +188,8 @@ impl RoutingEngine for Valhalla {
         #[derive(Deserialize)]
         struct Trace {
             edges: Vec<Edge>,
+            #[serde(default)]
+            shape: String,
         }
         // The line is the engine's own, so it can be walked edge by edge with no guessing.
         let body = json!({
@@ -178,12 +202,18 @@ impl RoutingEngine for Valhalla {
                 "action": "include",
                 "attributes": [
                     "edge.length", "edge.use", "edge.road_class", "edge.unpaved", "edge.cycle_lane",
+                    "edge.begin_shape_index", "edge.end_shape_index", "shape",
                 ],
             },
         });
         let value = self.post("/trace_attributes", &body).await?;
         let trace = Trace::deserialize(value).map_err(|_| UpstreamError::Decode)?;
-        Ok(trace.edges.into_iter().map(Way::from).collect())
+        let line = polyline::decode(&trace.shape);
+        Ok(trace
+            .edges
+            .into_iter()
+            .map(|edge| edge.way(&line))
+            .collect())
     }
 
     async fn isochrones(&self, body: &Value) -> Result<Vec<Value>, ApiProblem> {
