@@ -6,7 +6,6 @@ import { notesEnabled } from './osm-api';
 import type { RenderTime, TimeZones } from './trip-clock';
 import { action, element, externalLink, icon, iconAction, websiteUrl } from './ui';
 
-
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60)) + ' min';
 export const formatDistance = (metres: number) => formatDistanceValue(metres);
 const legName: Record<string, string> = { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive', TRAM: 'Light rail', BUS: 'Bus', RAIL: 'Train' };
@@ -17,16 +16,32 @@ const modeIcon: Record<string, string> = {
 const legIcon = (mode: string) => modeIcon[mode] ?? 'train-front';
 const routeChoiceDistance = (journey: Journey) => formatDistance(routeDistance(journey));
 
-function routeName(journey: Journey, currentMode: Mode) {
+/** How far a route goes along each street it names. */
+function streetDistances(journey: Journey) {
   const streets = new Map<string, number>();
-  for (const leg of journey.legs) {
-    for (const step of leg.steps ?? []) {
-      const name = step.streetName?.trim();
-      if (name) streets.set(name, (streets.get(name) ?? 0) + step.distance);
-    }
+  for (const step of journey.legs.flatMap((leg) => leg.steps ?? [])) {
+    const name = step.streetName?.trim();
+    if (name) streets.set(name, (streets.get(name) ?? 0) + step.distance);
   }
-  const street = [...streets].sort((a, b) => b[1] - a[1])[0]?.[0];
-  return street ? 'Via ' + street : (legName[currentMode] ?? currentMode) + ' route';
+  return streets;
+}
+
+/**
+ * Names each route after the street it follows longest. Routes that share that street also name the longest one they
+ * don't share, so no two choices read the same: "Via Harbour Road and Mill Lane".
+ */
+export function routeNames(journeys: Journey[], currentMode: Mode) {
+  const streets = journeys.map(streetDistances);
+  const longest = streets.map((route) => [...route].sort((a, b) => b[1] - a[1]).map(([name]) => name));
+  return journeys.map((_, index) => {
+    const [main, ...rest] = longest[index];
+    if (!main) return (legName[currentMode] ?? currentMode) + ' route';
+    const alike = streets.filter((_, other) => other !== index && longest[other][0] === main);
+    const second = alike.length ? rest.find((name) => !alike.some((route) => route.has(name))) ?? rest[0] : undefined;
+    // In the order they're travelled.
+    const named = second ? [...streets[index].keys()].filter((name) => name === main || name === second) : [main];
+    return 'Via ' + named.join(' and ');
+  });
 }
 
 function routeLegSequence(journey: Journey) {
@@ -44,13 +59,13 @@ function routeLegSequence(journey: Journey) {
 /** The zones a trip starts and ends in, so a trip that crosses zones shows both clocks. */
 const tripZones = ({ legs }: Journey): TimeZones => [legs[0]?.from.timeZone, legs.at(-1)?.to.timeZone];
 
-function routeSummary(journey: Journey, currentMode: Mode, scheduled: boolean, routeTime: RenderTime) {
+function routeSummary(journey: Journey, currentMode: Mode, name: string, scheduled: boolean, routeTime: RenderTime) {
   const summary = element('span', 'journey-summary');
   if (currentMode === 'TRANSIT') {
     summary.append(routeTime(journey.startTime, journey.endTime, '', tripZones(journey)));
     summary.append(routeLegSequence(journey));
   } else {
-    summary.append(element('strong', '', routeName(journey, currentMode)));
+    summary.append(element('strong', '', name));
     if (scheduled) summary.append(routeTime(journey.startTime, journey.endTime));
   }
   return summary;
@@ -58,6 +73,8 @@ function routeSummary(journey: Journey, currentMode: Mode, scheduled: boolean, r
 
 type JourneyCardOptions = {
   currentMode: Mode;
+  /** What tells the route apart from the other choices, from `routeNames`. */
+  name: string;
   scheduled: boolean;
   number: number;
   routeTime: RenderTime;
@@ -66,7 +83,7 @@ type JourneyCardOptions = {
   start?: () => void;
 };
 
-export function createJourneyCard(journey: Journey, { currentMode, scheduled, number, routeTime, choose, start }: JourneyCardOptions) {
+export function createJourneyCard(journey: Journey, { currentMode, name, scheduled, number, routeTime, choose, start }: JourneyCardOptions) {
   const card = element('li', 'journey-card');
   const button = element('button', 'journey');
   button.type = 'button';
@@ -74,7 +91,7 @@ export function createJourneyCard(journey: Journey, { currentMode, scheduled, nu
   const metric = element('span', 'journey-metric');
   metric.append(element('strong', '', minutes(journey.duration)));
   if (currentMode !== 'TRANSIT') metric.append(element('span', '', routeChoiceDistance(journey)));
-  button.append(label, icon(legIcon(currentMode)), routeSummary(journey, currentMode, scheduled, routeTime), metric);
+  button.append(label, icon(legIcon(currentMode)), routeSummary(journey, currentMode, name, scheduled, routeTime), metric);
   button.addEventListener('click', () => choose(false));
   const preview = element('div', 'journey-preview');
   if (currentMode === 'TRANSIT') {
@@ -113,6 +130,27 @@ function reportButton(point: [number, number], instruction: string, mode: Mode) 
   }, 'step-report', 'Report this turn');
 }
 
+const stepIcons: Record<string, string> = {
+  LEFT: 'corner-up-left', HARD_LEFT: 'corner-up-left', SLIGHTLY_LEFT: 'arrow-up-left', UTURN_LEFT: 'undo-2',
+  RIGHT: 'corner-up-right', HARD_RIGHT: 'corner-up-right', SLIGHTLY_RIGHT: 'arrow-up-right', UTURN_RIGHT: 'undo-2',
+  CIRCLE_CLOCKWISE: 'rotate-ccw', CIRCLE_COUNTERCLOCKWISE: 'rotate-ccw',
+};
+
+/** The turns of a leg, each with its arrow and how far to go after it. */
+function stepList(steps: Step[], mode: Mode) {
+  const list = element('ol', 'steps');
+  list.append(...mergeRouteSteps(steps).map((step) => {
+    let direction = step.instruction ?? step.relativeDirection.toLowerCase().replaceAll('_', ' ');
+    if (step.streetName && !step.instruction) direction += (direction === 'continue' ? ' on ' : ' onto ') + step.streetName;
+    const item = element('li');
+    item.append(icon(stepIcons[step.relativeDirection] ?? 'arrow-up'), element('span', 'step-text', direction));
+    if (step.turnAt && step.instruction && notesEnabled) item.append(reportButton(step.turnAt, step.instruction, mode));
+    if (step.distance) item.append(element('small', 'step-distance', formatDistance(step.distance)));
+    return item;
+  }));
+  return list;
+}
+
 /** Says which exit to leave the last station by, once the map details around it have loaded. */
 async function addStationExit(item: HTMLElement, { legs }: Journey) {
   const [{ exitWords, walksFromStation }, { mapDetailsAround }] = await Promise.all([
@@ -132,6 +170,7 @@ async function addStationExit(item: HTMLElement, { legs }: Journey) {
 
 type JourneyDetailOptions = {
   currentMode: Mode;
+  name: string;
   scheduled: boolean;
   origin: string;
   destination: string;
@@ -143,7 +182,7 @@ type JourneyDetailOptions = {
 };
 
 export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
-  currentMode, scheduled, origin, destination, routeTime, back, download, share, start,
+  currentMode, name, scheduled, origin, destination, routeTime, back, download, share, start,
 }: JourneyDetailOptions) {
   const title = element('header', 'journey-detail-header');
   const backButton = iconAction('arrow-left', 'Back to route choices', back, 'icon-button');
@@ -152,16 +191,20 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
     element('strong', '', 'To ' + destination));
   title.append(backButton, endpointsLabel);
   const overview = element('section', 'journey-overview');
-  overview.append(routeSummary(journey, currentMode, scheduled, routeTime), element('strong', 'journey-duration', minutes(journey.duration)));
-  if (currentMode !== 'TRANSIT') overview.append(element('span', 'muted', routeChoiceDistance(journey)));
-  if (start) overview.append(action('Start', 'navigation', start, 'journey-export journey-start'));
+  const street = currentMode !== 'TRANSIT';
+  const total = element('p', 'journey-total');
+  total.append(element('strong', 'journey-duration', minutes(journey.duration)));
+  if (street) total.append(' ', element('span', 'muted', '(' + routeChoiceDistance(journey) + ')'));
+  const tools = element('div', 'journey-tools');
   if (share) {
     const copyLink = share;
-    const shareButton: HTMLButtonElement = action('Share', 'share-2', () => copyLink(shareButton), 'journey-export');
-    overview.append(shareButton);
+    const shareButton: HTMLButtonElement = iconAction('share-2', 'Share', () => copyLink(shareButton), 'icon-button');
+    tools.append(shareButton);
   }
-  overview.append(action('Download GPX', 'download', download, 'journey-export'));
-  const list = element('ol', 'route-legs');
+  tools.append(iconAction('download', 'Download GPX', download, 'icon-button'));
+  overview.append(total, tools, routeSummary(journey, currentMode, name, scheduled, routeTime));
+  if (start) overview.append(action('Start', 'navigation', start, 'journey-export journey-start'));
+  const list = element('ol', street ? 'route-legs route-legs-street' : 'route-legs');
   const addPoint = (label: string, datetime: string, kind = '', zone?: string) => {
     const point = element('li', 'route-timeline-point ' + kind);
     if (datetime) point.append(routeTime(datetime, undefined, '', [zone]));
@@ -172,45 +215,40 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
   addPoint(origin, journey.startTime, 'route-timeline-start', startZone ?? undefined);
   journey.legs.forEach((leg, index) => {
     const item = element('li', 'route-leg');
-    const transit = leg.mode !== 'WALK' && currentMode === 'TRANSIT';
-    item.classList.toggle('route-leg-transit', transit);
-    const headline = element('div', 'route-leg-title');
-    headline.append(icon(legIcon(leg.mode)));
-    if (leg.routeShortName) headline.append(element('span', 'journey-service', leg.routeShortName));
-    headline.append(element('strong', '', leg.headsign || legName[leg.mode] || leg.mode));
-    item.append(headline);
+    const transit = leg.mode !== 'WALK' && !street;
     const meta = [minutes(leg.duration)];
     if (leg.distance) meta.push(formatDistance(leg.distance));
-    if (transit && leg.from.stopCode) meta.push('Stop ' + leg.from.stopCode);
-    if (transit) meta.push((leg.intermediateStops?.length ?? 0) + 1 + ' stops');
-    if (leg.steps?.length || leg.intermediateStops?.length) {
-      const details = element('details', 'route-leg-more');
-      if (!transit) details.open = true;
-      details.append(element('summary', '', meta.join(' · ')));
-      if (leg.steps?.length) {
-        const steps = element('ol', 'steps');
-        for (const step of mergeRouteSteps(leg.steps)) {
-          let direction = step.instruction ?? step.relativeDirection.toLowerCase().replaceAll('_', ' ');
-          if (step.streetName && !step.instruction) direction += (direction === 'continue' ? ' on ' : ' onto ') + step.streetName;
-          const item = element('li', '', direction + (step.distance ? ' · ' + formatDistance(step.distance) : ''));
-          if (step.turnAt && step.instruction && notesEnabled) item.append(reportButton(step.turnAt, step.instruction, currentMode));
-          steps.append(item);
+    if (street) {
+      // The whole trip's time and distance are at the top, so a leg gives its own only when there are several.
+      if (journey.legs.length > 1) item.append(element('p', 'muted', meta.join(' · ')));
+      if (leg.steps?.length) item.append(stepList(leg.steps, currentMode));
+    } else {
+      item.classList.toggle('route-leg-transit', transit);
+      const headline = element('div', 'route-leg-title');
+      headline.append(icon(legIcon(leg.mode)));
+      if (leg.routeShortName) headline.append(element('span', 'journey-service', leg.routeShortName));
+      headline.append(element('strong', '', leg.headsign || legName[leg.mode] || leg.mode));
+      item.append(headline);
+      if (transit && leg.from.stopCode) meta.push('Stop ' + leg.from.stopCode);
+      if (transit) meta.push((leg.intermediateStops?.length ?? 0) + 1 + ' stops');
+      if (leg.steps?.length || leg.intermediateStops?.length) {
+        const details = element('details', 'route-leg-more');
+        details.append(element('summary', '', meta.join(' · ')));
+        if (leg.steps?.length) details.append(stepList(leg.steps, currentMode));
+        if (leg.intermediateStops?.length) {
+          const stops = element('ol', 'route-service-stops');
+          for (const stop of leg.intermediateStops) {
+            const row = element('li');
+            const when = stop.departure ?? stop.arrival;
+            if (when) row.append(routeTime(when, undefined, '', [stop.timeZone]));
+            row.append(element('span', '', stop.name));
+            stops.append(row);
+          }
+          details.append(stops);
         }
-        details.append(steps);
-      }
-      if (leg.intermediateStops?.length) {
-        const stops = element('ol', 'route-service-stops');
-        for (const stop of leg.intermediateStops) {
-          const row = element('li');
-          const when = stop.departure ?? stop.arrival;
-          if (when) row.append(routeTime(when, undefined, '', [stop.timeZone]));
-          row.append(element('span', '', stop.name));
-          stops.append(row);
-        }
-        details.append(stops);
-      }
-      item.append(details);
-    } else item.append(element('p', 'muted', meta.join(' · ')));
+        item.append(details);
+      } else item.append(element('p', 'muted', meta.join(' · ')));
+    }
     if (transit && leg.agencyName) {
       const service = element('p', 'muted');
       const href = websiteUrl(leg.agencyUrl);

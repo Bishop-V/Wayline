@@ -35,7 +35,7 @@ function openDetails() {
   document.body.append(panel);
   const routeTime = () => document.createElement('time');
   presentation.renderJourneyDetail(panel, journey, {
-    currentMode: 'CAR', scheduled: false, origin: 'My house', destination: 'My work', routeTime: routeTime as never,
+    currentMode: 'CAR', name: 'Via Quay Road', scheduled: false, origin: 'My house', destination: 'My work', routeTime: routeTime as never,
     back: () => undefined, download: () => undefined,
   });
   return [...panel.querySelectorAll<HTMLButtonElement>('.step-report')];
