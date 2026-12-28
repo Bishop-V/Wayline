@@ -38,6 +38,8 @@ struct Fake {
     only_unpaved: bool,
     /// The answer for `/trace_attributes`, or nothing for one that fails.
     ways: Option<Value>,
+    /// The same once a route has been asked to leave places out.
+    ways_around: Option<Value>,
 }
 
 type Shared_ = Arc<Mutex<Fake>>;
@@ -86,14 +88,21 @@ async fn trace(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
+    let line = body["encoded_polyline"].clone();
     record(&fake, "/trace_attributes", headers, body);
-    let ways = fake
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .ways
-        .clone();
+    let ways = {
+        let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+        let around = fake
+            .bodies
+            .iter()
+            .rev()
+            .find(|body| body.get("locations").is_some())
+            .is_some_and(|body| body.get("exclude_locations").is_some());
+        let around = fake.ways_around.clone().filter(|_| around);
+        around.or_else(|| fake.ways.clone())
+    };
     match ways {
-        Some(edges) => Json(json!({ "edges": edges })).into_response(),
+        Some(edges) => Json(json!({ "edges": edges, "shape": line })).into_response(),
         None => (StatusCode::BAD_REQUEST, r#"{"error_code":443}"#).into_response(),
     }
 }
@@ -319,6 +328,67 @@ async fn a_drive_takes_an_unpaved_road_when_nothing_else_leads_there_and_says_so
         fake.bodies[1]["costing_options"]["auto"],
         json!({ "use_tolls": 0 })
     );
+}
+
+#[tokio::test]
+async fn a_ride_goes_round_the_busy_road_the_first_one_takes() {
+    let (address, fake) = fake_valhalla().await;
+    let ways = |class: &str| {
+        Some(json!([
+            { "length": 0.2, "road_class": "residential", "begin_shape_index": 0, "end_shape_index": 1 },
+            { "length": 0.9, "road_class": class, "begin_shape_index": 1, "end_shape_index": 2 },
+        ]))
+    };
+    {
+        let mut fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+        fake.ways = ways("primary");
+        fake.ways_around = ways("residential");
+    }
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut ride = lisbon_trip();
+    ride["mode"] = json!("bike");
+    ride["avoid"] = json!(["busy-roads"]);
+    let (status, _, body) = post_json(&app, "/routes", &ride).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["routes"].as_array().map(Vec::len),
+        Some(2),
+        "a way round found before isn't listed twice"
+    );
+    assert!(body["routes"][0].get("avoid_unmet").is_none());
+    let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    let asked: Vec<&Value> = fake
+        .bodies
+        .iter()
+        .filter(|body| body.get("locations").is_some())
+        .collect();
+    assert_eq!(asked.len(), 2, "one way round is enough");
+    assert_eq!(
+        asked[1]["exclude_locations"].as_array().map(Vec::len),
+        Some(1),
+        "only the busy stretch is left out"
+    );
+    assert!(asked[1].get("alternates").is_none());
+}
+
+#[tokio::test]
+async fn a_ride_with_no_way_round_a_busy_road_says_so() {
+    let (address, fake) = fake_valhalla().await;
+    fake.lock().unwrap_or_else(PoisonError::into_inner).ways = Some(json!([
+        { "length": 0.9, "road_class": "primary", "begin_shape_index": 0, "end_shape_index": 2 },
+    ]));
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut ride = lisbon_trip();
+    ride["mode"] = json!("bike");
+    ride["avoid"] = json!(["busy-roads"]);
+    let (status, _, body) = post_json(&app, "/routes", &ride).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["routes"].as_array().map(Vec::len),
+        Some(2),
+        "a way that is no quieter isn't offered"
+    );
+    assert_eq!(body["routes"][0]["avoid_unmet"], json!(["busy-roads"]));
 }
 
 #[tokio::test]

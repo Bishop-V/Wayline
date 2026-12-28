@@ -159,7 +159,7 @@ function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPal
       return [{
         ...access,
         layout: { ...access.layout, 'line-join': 'round', 'line-cap': 'butt' },
-        paint: { ...paint, 'line-width': widthCurve(roadWidth.service), 'line-color': stepToClose(palette.other, palette.streetCloseBridge) },
+        paint: { ...paint, 'line-width': widthCurve(roadWidth.service), 'line-color': stepToClose(palette.other, palette.streetClose) },
       }];
     }
     if (id.startsWith('roads_tunnels_other')) {
@@ -300,13 +300,13 @@ const roadWidths: [RegExp, ExpressionSpecification][] = [
 ];
 /** Ground-level road layers that turn one flat blue-grey close in, casings included, so they have no outline there. */
 const closeStreets = /^roads_(?:minor|minor_service|major|highway|link|other)(?:_casing(?:_early|_late)?)?$/;
-/** Elevated bridge decks keep a slightly lifted fill and butt-capped ends close in. */
+/** Bridge decks take the streets' own colour close in, with butt-capped ends. */
 const closeBridgeFills = /^roads_bridges_(?:other|minor|minor_access|link|major|highway)$/;
-/** Elevated bridge casings stay visible at all zooms as crisp butt-capped parapet edges. */
+/** Bridge casings stay visible at all zooms as a clear butt-capped edge along each side. */
 const closeBridgeCasings = /^roads_bridges_(?:other|minor|link|major|highway)_casing$/;
 /** Tunnel layers styled close in as subtle recessed underground passages in the same slate family. */
 const closeTunnels = /^roads_tunnels_(?:minor|major|highway|link)(?:_casing)?$/;
-const bridgeParapetWidth: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.8, 14, 1.1, 16, 1.5, 17, 2.0, 18, 2.5, 20, 4.5];
+const bridgeEdgeWidth: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.7, 16, 1.2, 17, 1.6, 20, 2.8];
 function stepToClose(color: unknown, close: string): ExpressionSpecification {
   if (Array.isArray(color) && (color[0] === 'step' || color[0] === 'interpolate')) {
     return [...color, closeColorZooms[1], close] as ExpressionSpecification;
@@ -336,7 +336,7 @@ function bridgeShadowLayer(casing: LineLayerSpecification, palette: ReturnType<t
       'line-color': palette.bridgeShadow,
       'line-gap-width': casing.paint?.['line-gap-width'],
       'line-width': ['interpolate', ['linear'], ['zoom'], 14, 2, 16, 4, 17, 6, 18, 9, 20, 16],
-      'line-blur': ['interpolate', ['linear'], ['zoom'], 14, 1.5, 16, 2.5, 17, 4, 18, 5.5, 20, 9],
+      'line-blur': ['interpolate', ['linear'], ['zoom'], 14, 2, 16, 3.5, 17, 5.5, 18, 8, 20, 14],
     },
   };
 }
@@ -436,21 +436,21 @@ function startRoadsPastWorldView(styled: LayerSpecification[]) {
   }
 }
 
-/** Turns a street's layer the close-in colour, lifts bridges with parapet casings, and styles tunnels as recessed passages. */
+/** Turns a street's layer the close-in colour, edges bridges with a clear casing, and styles tunnels as recessed passages. */
 function closeColor(layer: LayerSpecification, palette: ReturnType<typeof mapPalette>): void {
   if (layer.type !== 'line') return;
   if (closeStreets.test(layer.id)) {
     layer.paint = { ...layer.paint, 'line-color': toCloseColor(layer.paint?.['line-color'], palette) };
   } else if (closeBridgeFills.test(layer.id)) {
     layer.layout = { ...layer.layout, 'line-cap': 'butt', 'line-join': 'round' };
-    layer.paint = { ...layer.paint, 'line-color': stepToClose(layer.paint?.['line-color'], palette.streetCloseBridge) };
+    layer.paint = { ...layer.paint, 'line-color': stepToClose(layer.paint?.['line-color'], palette.streetClose) };
   } else if (closeBridgeCasings.test(layer.id)) {
     layer.layout = { ...layer.layout, 'line-cap': 'butt', 'line-join': 'round' };
     layer.paint = {
       ...layer.paint,
       'line-color': stepToClose(layer.paint?.['line-color'], palette.streetCloseBridgeCasing),
       'line-opacity': 1,
-      'line-width': bridgeParapetWidth,
+      'line-width': bridgeEdgeWidth,
     };
   } else if (closeTunnels.test(layer.id)) {
     const isCasing = layer.id.endsWith('_casing');
