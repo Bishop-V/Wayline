@@ -46,9 +46,17 @@ test('streets, land and parking machines get no pin, and station entrances get a
     assert.equal(symbols.isPinnedKind(kind), false, kind);
     assert.notEqual(symbols.poiSymbol(kind).glyph, Store, kind);
   }
+  // Stretches of shops, offices or industry are no one place.
+  for (const kind of ['retail', 'commercial', 'industrial']) assert.equal(symbols.isPinnedKind(kind), false, kind);
   for (const kind of ['restaurant', 'subway_entrance', 'parcel_locker', 'something_new']) assert.equal(symbols.isPinnedKind(kind), true, kind);
   assert.ok(symbols.isBadgeKind('subway_entrance'));
   assert.equal(symbols.poiSymbol('subway_entrance').glyph, symbols.poiSymbol('station').glyph);
+});
+
+test('every shop is blue but for food, health and repairs, also one with no sign of its own', () => {
+  const blue = symbols.poiSymbol('mall').color;
+  for (const kind of ['honey', 'antiques', 'vacuum_cleaner', 'car', 'tyres', 'pawnbroker']) assert.equal(symbols.poiSymbol(kind).color, blue, kind);
+  for (const kind of ['bakery', 'chemist', 'car_repair', 'vacant', 'something_new']) assert.notEqual(symbols.poiSymbol(kind).color, blue, kind);
 });
 
 test('unknown kinds fall back to a shopfront, never an empty circle', () => {

@@ -10,6 +10,7 @@ import {
   Umbrella, Utensils, Warehouse, WashingMachine, Watch, Waves, Wheat, Wine, Wrench, createElement,
 } from 'lucide';
 import type { IconNode } from 'lucide';
+import placeSubtitles from './place-subtitles.json';
 import type { Place } from './places';
 
 type SymbolStyle = { glyph: IconNode; color: string; zoom: number; landmarkZoom?: number };
@@ -124,8 +125,10 @@ category(Smartphone, colors.shopping, 17.5, ['mobile_phone', 'electronics']);
 category(Hammer, colors.shopping, 17.5, ['hardware', 'doityourself']);
 category(WashingMachine, colors.shopping, 17.5, ['laundry', 'dry_cleaning']);
 category(Fuel, colors.services, 17.5, ['fuel']);
-category(CarFront, colors.services, 17.5, ['car', 'car_rental']);
-category(Wrench, colors.services, 17.5, ['car_repair', 'car_parts', 'tyres']);
+category(CarFront, colors.shopping, 17.5, ['car']);
+category(CarFront, colors.services, 17.5, ['car_rental']);
+category(Wrench, colors.shopping, 17.5, ['car_parts', 'tyres']);
+category(Wrench, colors.services, 17.5, ['car_repair']);
 category(Droplets, colors.services, 17.5, ['car_wash']);
 category(hospitalSign, colors.hospital, 12.5, ['hospital'], 11.5);
 category(Plus, colors.health, 14.5, ['clinic']);
@@ -228,7 +231,8 @@ category(Baby, colors.shopping, 17.5, ['baby_goods']);
 category(Backpack, colors.shopping, 17.5, ['bag', 'leather', 'fashion_accessories']);
 category(Tent, colors.shopping, 17.5, ['outdoor']);
 category(Waves, colors.shopping, 17.5, ['water_sports', 'scuba_diving', 'swimming_pool']);
-category(HandCoins, colors.services, 17.5, ['pawnbroker', 'money_lender', 'gold_buyer', 'money_transfer', 'bureau_de_change']);
+category(HandCoins, colors.shopping, 17.5, ['pawnbroker', 'gold_buyer']);
+category(HandCoins, colors.services, 17.5, ['money_lender', 'money_transfer', 'bureau_de_change']);
 category(Gift, colors.shopping, 17.5, ['party']);
 category(Trophy, colors.shopping, 17.5, ['trophy']);
 category(Smartphone, colors.shopping, 17.5, ['mobile_phone_accessories', 'telecommunication']);
@@ -239,7 +243,7 @@ category(Hammer, colors.shopping, 17.5, ['tool_hire']);
 category(Package, colors.shopping, 17.5, ['rental']);
 category(Tractor, colors.shopping, 17.5, ['groundskeeping']);
 category(Sprout, colors.shopping, 17.5, ['garden_furniture']);
-category(Caravan, colors.services, 17.5, ['caravan']);
+category(Caravan, colors.shopping, 17.5, ['caravan']);
 category(Flower, colors.services, 17.5, ['funeral_directors']);
 category(Target, colors.shopping, 17.5, ['hunting', 'weapons']);
 category(Martini, colors.food, 15, ['nightclub']);
@@ -266,14 +270,17 @@ category(Package, colors.services, 17.5, ['parcel_locker']);
 category(BookOpen, colors.services, 17.5, ['public_bookcase']);
 category(TramFront, colors.stop, 17.5, ['subway_entrance', 'train_station_entrance']);
 category(Trees, colors.nature, 15, ['recreation_ground', 'pitch', 'allotments']);
+// Every other kind of shop is a shopfront in the shops' blue. An empty unit is no shop.
+category(Store, colors.shopping, 17.5, placeSubtitles.shops.filter((kind) => !styles.has(kind) && kind !== 'vacant'));
 
 /**
- * Kinds with a name to search for but nothing to pin: streets, land and water, whose names the map writes itself, and
+ * Kinds with a name to search for but nothing to pin: streets, land and water, whose names the map writes itself,
+ * stretches of shops, offices or industry, which are no one place, and
  * parking machines and phone boxes, of which one street can hold a dozen.
  */
 const unpinnedKinds = new Set(['residential', 'pedestrian', 'living_street', 'service', 'unclassified', 'tertiary', 'secondary',
   'primary', 'trunk', 'motorway', 'footway', 'path', 'cycleway', 'steps', 'track', 'water', 'grass', 'peninsula', 'island', 'islet',
-  'construction', 'vending_machine', 'telephone']);
+  'construction', 'retail', 'commercial', 'industrial', 'vending_machine', 'telephone']);
 
 /** Whether a place of this kind gets a pin on the map by itself. Selected places and search results always have one. */
 export const isPinnedKind = (kind: string) => !unpinnedKinds.has(kind);

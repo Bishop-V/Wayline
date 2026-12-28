@@ -184,6 +184,16 @@ test('everything you board or ride from is a square badge, and other places keep
   for (const kind of ['cafe', 'bicycle', 'fitness_centre', 'marina']) assert.equal(shape(kind), 'pin', kind);
 });
 
+test('stops and stations are smaller while the map is not showing transit', () => {
+  const icon = (kind: string, small: boolean, selected = false) =>
+    pins.pinImageId({ kind }, 'light', selected, false, false, undefined, small);
+  assert.match(icon('station', true), /:badge:station:.*:small$/);
+  assert.doesNotMatch(icon('station', false), /:small$/);
+  assert.match(icon('station', true, true), /:selected:station:.*:small$/);
+  // Other places keep the one size.
+  assert.equal(icon('cafe', true), icon('cafe', false));
+});
+
 test('an information point is a small round badge centred on its place, and a red pin when selected', () => {
   const post = { id: 'pois:4', name: 'Heritage House', point: [-114.08, 51.03] as [number, number], kind: 'information' };
   const only = frame({ pins: [{ id: 'd', place: post, x: 20, y: 20, label: { side: '', text: post.name } }] });
