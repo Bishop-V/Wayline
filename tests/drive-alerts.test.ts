@@ -53,7 +53,7 @@ function driven(trip: ReturnType<typeof road>, speed: (along: number) => number 
   const said: string[] = [];
   for (let along = 0; along < until; along += speed(along) ?? 14) {
     const now = alerts.at(along, speed(along));
-    if (now?.fresh) said.push(core.alertWords(now.alert) + ' at ' + Math.round(now.alert.at) + ' from ' + Math.round((now.alert.at - along) / 10) * 10);
+    for (const alert of now?.say ?? []) said.push(core.alertWords(alert) + ' at ' + Math.round(alert.at) + ' from ' + Math.round((alert.at - along) / 10) * 10);
   }
   return said;
 }
@@ -72,10 +72,10 @@ test('the alert stays, with the distance, until the lower limit starts', () => {
   const alerts = new core.DriveAlerts();
   alerts.start(road([[depart, [1000, 80], [1000, 50]]]));
   assert.equal(alerts.at(500, kmh(80)), undefined);
-  assert.equal(alerts.at(800, kmh(80))?.fresh, true);
+  assert.equal(alerts.at(800, kmh(80))?.say.length, 1);
   // Already slower than the new limit: still there, and not said again.
   const now = alerts.at(950, kmh(45))!;
-  assert.deepEqual([now.fresh, Math.round(now.metres)], [false, 50]);
+  assert.deepEqual([now.say.length, Math.round(now.metres)], [0, 50]);
   assert.equal(alerts.at(1001, kmh(50)), undefined);
 });
 
@@ -132,13 +132,13 @@ test('a new route does not say it again, but a later one does', () => {
   assert.equal(driven(road([[depart, [2000, 80], [1000, 50]]]), () => kmh(80), alerts, 1850).length, 1);
   const again = road([[depart, [150, 80], [1000, 50]]], { from: 1850 });
   assert.deepEqual(driven(again, () => kmh(80), alerts, 100), []);
-  assert.equal(alerts.at(120, kmh(80))?.fresh, false, 'it still shows');
+  assert.equal(alerts.at(120, kmh(80))?.say.length, 0, 'it still shows');
   // The same place on a much longer way there is news again.
   alerts.start(road([[depart, [1850, 80], [1000, 50]]], { from: 150 }));
-  assert.equal(alerts.at(1700, kmh(80))?.fresh, true);
+  assert.equal(alerts.at(1700, kmh(80))?.say.length, 1);
   // Nor does one lower limit count for another.
   alerts.start(road([[depart, [100, 80], [1000, 60]]], { from: 1900 }));
-  assert.equal(alerts.at(10, kmh(80))?.fresh, true);
+  assert.equal(alerts.at(10, kmh(80))?.say.length, 1);
 });
 
 test('limits keep the unit of the country, and two units for one speed are the same limit', () => {

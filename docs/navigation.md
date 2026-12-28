@@ -58,15 +58,25 @@ The logic is in [`drive-guidance.ts`](../src/drive-guidance.ts), [`DriveGuidance
 
 ### Alerts while driving
 
-In the web app, a line under the next turn warns of a lower speed limit ahead, such as "Speed limit 50 ahead", with the distance to it. The voice says it once, also when it is set to alerts only. The limits are the ones that came with the route, so nothing is looked up during the drive.
+In the web app, a line under the next turn warns of what is ahead, with the distance to it. The voice says it once, also when it is set to alerts only.
 
-- **When.** Far enough ahead to hear it and slow down gently: about 320 m from 100 to 60 km/h, and 120 m from 50 to 30. When the device gives no speed, the road's usual pace stands in for it.
-- **Only when it helps.** There is no alert for someone already driving slower than the new limit, or for a limit that starts right after a turn, where everyone slows down anyway. One further along the new road is said after the turn.
-- **Drops close together.** Limits that drop again within a few seconds are one alert, for the last of them. After a new route, an alert already given isn't said again.
-- **Unmapped roads.** A stretch without a limit in OpenStreetMap is skipped. After one with nothing known before it, only a driver above the next limit is warned.
-- **No alert isn't an all-clear.** OpenStreetMap doesn't have every sign, and the app never says that nothing is ahead.
+| Alert | From |
+| --- | --- |
+| "Speed limit 50 ahead", when it's lower than the one before | The limits that come with the route |
+| "Railway crossing ahead" | `railway=level_crossing` |
+| "Speed bump ahead", or "Speed bumps ahead" for a row of them | `traffic_calming` that a car goes over: bumps, humps, tables, cushions |
+| "School zone ahead" | `hazard=school_zone`. It gives no hours, so the signs say when the zone applies |
 
-**Settings**, **Alerts while driving**, switches them off. The choice stays on the device. The rules are in [`drive-alerts.ts`](../src/drive-alerts.ts); the Android and iOS apps don't have them yet.
+- **When.** Far enough ahead to hear it and slow down gently: about 320 m from 100 to 60 km/h, 120 m from 50 to 30, and 420 m at 100 km/h for a crossing, where the driver may have to stop. When the device gives no speed, the road's usual pace stands in for it.
+- **Lower limits only when it helps.** There is no alert for someone already driving slower than the new limit, or for a limit that starts right after a turn, where everyone slows down anyway. One further along the new road is said after the turn. Limits that drop again within a few seconds are one alert, for the last of them.
+- **Unmapped limits.** A stretch without a limit in OpenStreetMap is skipped. After one with nothing known before it, only a driver above the next limit is warned.
+- **Only what is on the route.** A route goes through the very points of the roads it follows, so a crossing or bump counts only when it lies on one of them. That leaves out side roads, the other side of a divided road and roads under a bridge.
+- **Once each.** The tracks of one crossing, the bumps along a street and the pieces of one zone are one alert. After a new route, an alert already given isn't said again.
+- **No alert isn't an all-clear.** OpenStreetMap doesn't have everything, and the app never says that nothing is ahead.
+
+Crossings, bumps and school zones need the files of the [`road-alerts` stage](data.md) on the server; without them those alerts are left out. The app matches them to the route on the device. It asks the server for whole cells of the map, about 25 km across, as the drive gets there, so this tells the server less than the map tiles do.
+
+**Settings**, **Alerts while driving**, has a switch for each kind. The choices stay on the device. The rules are in [`drive-alerts.ts`](../src/drive-alerts.ts) and [`road-alerts.ts`](../src/road-alerts.ts); the Android and iOS apps don't have them yet.
 
 ### Landmarks at turns
 
