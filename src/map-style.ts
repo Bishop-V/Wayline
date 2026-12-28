@@ -521,6 +521,8 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: bo
       stepsFilter: ['all', close.of, isKind(close, 'steps')],
     },
   );
+  // On the web map no end of its edge shows where a footpath goes on along the ground.
+  if (closeTiles) (bridgeFootpath[0] as LineLayerSpecification).layout = { 'line-join': 'round', 'line-cap': 'butt' };
   return [bridgeWalkwayFar, bridgeTrails, ...strips, ...bridgeSidewalk, ...bridgeFootpath, bridgeCycleway, ...lines];
 }
 
@@ -806,7 +808,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       const { minzoom: _, ...overview } = layer;
       return [{ ...overview, id: layer.id + '_overview', source: mainRoadsSource, maxzoom: overviewHighwayZoom }, basemap];
     }
-    if (layer.id === 'roads_minor_service') return [...roadLayers(layer, palette), parkingAisleLayer(theme)];
+    if (layer.id === 'roads_minor_service') return [...roadLayers(layer, palette), parkingAisleLayer(theme, lazyDetails)];
     if (layer.id === 'roads_rail' && layer.type === 'line') return [layer, {
       ...layer, id: 'roads_rail_ticks', minzoom: railTicks.zoom,
       filter: ['all', layer.filter as ExpressionSpecification, ['!', ['has', 'is_tunnel']]],

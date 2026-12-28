@@ -75,9 +75,10 @@ const slim = 0.62;
 export function wheeledPathLayers(
   id: string, layer: string, palette: Palette, cycle: ExpressionSpecification, trail: ExpressionSpecification,
 ): LayerSpecification[] {
-  const round = { 'line-join': 'round', 'line-cap': 'round' };
+  // An edge has no end, so none shows across a path that goes on in another line.
   const strip = (part: string, color: string, filter: ExpressionSpecification, width: ExpressionSpecification) =>
-    line(`${id}_${part}`, layer, { 'line-color': color, 'line-width': width }, { layout: round, filter });
+    line(`${id}_${part}`, layer, { 'line-color': color, 'line-width': width },
+      { layout: { 'line-join': 'round', 'line-cap': part.endsWith('_edge') ? 'butt' : 'round' }, filter });
   return [
     strip('trail_edge', palette.trailEdge, trail, pathWidth((value) => value * slim + 1.2)),
     strip('cycle_edge', palette.cyclePathEdge, cycle, pathWidth((value) => value + 1.2)),
@@ -114,7 +115,8 @@ export function streetPathLayers(palette: Palette): LayerSpecification[] {
   const round = { layout: { 'line-join': 'round', 'line-cap': 'round' } };
   return [
     ...wheeledPathLayers('street_paths', 'path', palette, is('cycle'), is('trail')),
-    line('street_paths_edge', 'path', { 'line-color': palette.sidewalkEdge, 'line-width': pathWidth((value) => value + 1.2) }, { ...round, filter: foot }),
+    line('street_paths_edge', 'path', { 'line-color': palette.sidewalkEdge, 'line-width': pathWidth((value) => value + 1.2) },
+      { layout: { 'line-join': 'round', 'line-cap': 'butt' }, filter: foot }),
     line('street_paths', 'path', { 'line-color': palette.footpathBand, 'line-width': pathWidth((value) => value) }, { ...round, filter: foot }),
     line('street_paths_dots', 'path', { 'line-color': palette.sidewalkDot, 'line-width': pathWidth((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
       { ...round, minzoom: 17.5, filter: ['all', foot, ['!', steps]] }),

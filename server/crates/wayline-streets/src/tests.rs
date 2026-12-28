@@ -715,6 +715,25 @@ fn a_short_bridge_keeps_its_edges_over_the_street_it_crosses() {
 }
 
 #[test]
+fn a_bike_path_mapped_in_parts_has_one_line_but_for_where_three_meet() {
+    let part = |line: [Point; 2]| Path {
+        line: line.to_vec(),
+        footing: Footing::Cycle,
+    };
+    let mut ways = Ways {
+        // The second part runs the other way.
+        paths: vec![
+            part([[0.0, 0.0], [20.0, 0.0]]),
+            part([[40.0, 2.0], [20.0, 0.0]]),
+        ],
+        ..Ways::default()
+    };
+    assert_eq!(shapes(&ways).cycle.len(), 1);
+    ways.paths.push(part([[20.0, 0.0], [20.0, 30.0]]));
+    assert!(shapes(&ways).cycle.len() >= 3);
+}
+
+#[test]
 fn bike_paths_side_by_side_have_one_line_and_those_that_cross_keep_theirs() {
     let path = |line: &[Point]| Path {
         line: line.to_vec(),

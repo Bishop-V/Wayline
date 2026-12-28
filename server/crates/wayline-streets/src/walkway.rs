@@ -9,6 +9,9 @@ use crate::{
 /// How wide a footpath on a bridge is taken to be.
 pub(crate) const WALKWAY: f64 = 2.5;
 
+/// Two bridges are one this far around the place where a path goes from one to the other.
+const NEARBY: f64 = 5.0;
+
 /// A path on a bridge, or a part of one.
 #[derive(Debug, Clone, Default)]
 pub struct Walkway {
@@ -18,6 +21,8 @@ pub struct Walkway {
     pub kind: Option<String>,
     /// Whether it is on a low bridge, under the others.
     pub low: bool,
+    /// Whether it is out of sight, with another bridge over it.
+    pub covered: bool,
 }
 impl Walkway {
     /// Whether it is for bikes.
@@ -32,20 +37,21 @@ pub(crate) fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, 
     let (below, above) = (Cutter::new(low), Cutter::new(high));
     let (mut joins, mut out) = (Vec::new(), Vec::new());
     for path in ways.walkways.iter().filter(|path| path.of.len() >= 2) {
-        let mut show = |line: Line, low: bool| {
+        let mut show = |line: Line, [low, covered]: [bool; 2]| {
             out.push(Walkway {
                 line,
                 kind: path.style.clone(),
                 low,
+                covered,
             });
         };
         if below.clip(&path.of, true).is_empty() {
-            show(path.of.clone(), false);
+            show(path.of.clone(), [false; 2]);
             continue;
         }
         for part in above.clip(&path.of, false) {
             let on_low = share(&part, &below) > 0.5;
-            show(part, on_low);
+            show(part, [on_low, false]);
         }
         for part in above.clip(&path.of, true) {
             let back: Line = part.iter().rev().copied().collect();
@@ -59,10 +65,10 @@ pub(crate) fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, 
             let under = ends.iter().all(Option::is_some);
             if !under {
                 for (at, way) in ends.into_iter().flatten() {
-                    joins.push(boxed(at, way, [-3.0, 3.0], [-WALKWAY, WALKWAY]));
+                    joins.push(boxed(at, way, [-NEARBY, NEARBY], [-NEARBY, NEARBY]));
                 }
             }
-            show(part, under);
+            show(part, [under; 2]);
         }
     }
     (joins, out)
