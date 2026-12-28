@@ -97,6 +97,17 @@ test('a town called exactly what was typed is suggested before the businesses na
   assert.equal(order([...shops, town('town', 'Lunde', [0.1, 0])])[0], '1');
 });
 
+test('a station is suggested before the bus stops named after it', () => {
+  const station = (id: string, name: string, point: [number, number]) => ({ ...suggested(id, name, 'station', point), source: 'world' as const });
+  const bays = [1, 2, 3].map((bay) => suggested('bay ' + bay, `Harbour Station Bay ${bay}`, 'bus_stop', [0, 0.001 * bay]));
+  const order = (typed: string, places: import('../src/places.ts').Place[]) => search.orderSuggestions(typed, places, 4).map(({ id }) => id);
+  // Often mapped without the word "station", so the name alone doesn't begin with what was typed.
+  assert.deepEqual(order('harbour station', [...bays, station('rail', 'Harbour', [0.002, 0])]), ['rail', 'bay 1', 'bay 2', 'bay 3']);
+  assert.equal(order('harbour station', [...bays, station('far', 'Harbour', [80, 0])])[0], 'bay 1');
+  // The whole of what was typed also comes before names that only begin with it.
+  assert.equal(order('harbour station', [...bays, suggested('loop', 'Harbour Station', 'bus_station')])[0], 'loop');
+});
+
 test('typing a kind of place offers it as a search', () => {
   const terms = new Map(Object.entries({
     coffee: { category: 'coffee' as const }, 'coffee shop': { category: 'coffee' as const },
