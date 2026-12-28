@@ -9,7 +9,7 @@ import { canNavigate, startNavigation, stopNavigation } from './navigation-start
 import { parseCoordinates } from './places';
 import type { Place } from './places';
 import type { RenderTime } from './trip-clock';
-import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
+import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, routeNames, transitCredit } from './route-presentation';
 import type { Endpoint } from './route-stops';
 import { action, element, message } from './ui';
 import { valhallaServes as defaultValhallaServes } from './valhalla';
@@ -208,6 +208,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     const credit = transitCredit(journeys);
     if (credit) results.append(credit);
     const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
+    const names = routeNames(journeys, currentMode);
     let resultsScroll = 0;
 
     returnToJourneys = () => {
@@ -225,7 +226,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
       form.hidden = results.hidden = along.hidden = true;
       detail.hidden = false;
       renderJourneyDetail(detail, journey, {
-        currentMode, scheduled, routeTime: host.routeTime,
+        currentMode, name: names[journeys.indexOf(journey)], scheduled, routeTime: host.routeTime,
         origin: host.inputs.from.value,
         destination: host.inputs[host.destination()].value,
         back: () => returnToJourneys?.(),
@@ -260,7 +261,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     };
     journeys.forEach((journey, index) => {
       const { card, button, preview } = createJourneyCard(journey, {
-        currentMode, scheduled, number: index + 1, routeTime: host.routeTime,
+        currentMode, name: names[index], scheduled, number: index + 1, routeTime: host.routeTime,
         choose: (showDetails) => chooseJourney?.(journey, showDetails),
         start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
       });
