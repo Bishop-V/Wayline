@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
@@ -57,6 +58,9 @@ test('every shop is blue but for food, health and repairs, also one with no sign
   const blue = symbols.poiSymbol('mall').color;
   for (const kind of ['honey', 'antiques', 'vacuum_cleaner', 'car', 'tyres', 'pawnbroker']) assert.equal(symbols.poiSymbol(kind).color, blue, kind);
   for (const kind of ['bakery', 'chemist', 'car_repair', 'vacant', 'something_new']) assert.notEqual(symbols.poiSymbol(kind).color, blue, kind);
+  // No kind of shop is left without a colour of its own.
+  const { shops } = JSON.parse(readFileSync(new URL('../src/place-subtitles.json', import.meta.url), 'utf8')) as { shops: string[] };
+  for (const kind of shops) if (kind !== 'vacant') assert.ok(symbols.poiCategoryColor(kind), kind);
 });
 
 test('unknown kinds fall back to a shopfront, never an empty circle', () => {

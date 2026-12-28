@@ -10,7 +10,6 @@ import {
   Umbrella, Utensils, Warehouse, WashingMachine, Watch, Waves, Wheat, Wine, Wrench, createElement,
 } from 'lucide';
 import type { IconNode } from 'lucide';
-import placeSubtitles from './place-subtitles.json';
 import type { Place } from './places';
 
 type SymbolStyle = { glyph: IconNode; color: string; zoom: number; landmarkZoom?: number };
@@ -270,8 +269,10 @@ category(Package, colors.services, 17.5, ['parcel_locker']);
 category(BookOpen, colors.services, 17.5, ['public_bookcase']);
 category(TramFront, colors.stop, 17.5, ['subway_entrance', 'train_station_entrance']);
 category(Trees, colors.nature, 15, ['recreation_ground', 'pitch', 'allotments']);
-// Every other kind of shop is a shopfront in the shops' blue. An empty unit is no shop.
-category(Store, colors.shopping, 17.5, placeSubtitles.shops.filter((kind) => !styles.has(kind) && kind !== 'vacant'));
+// The other kinds of shop are a shopfront in the shops' blue. A test holds this against all of them, since the list with
+// every kind's name is too big to load before the app starts. An empty unit is no shop.
+category(Store, colors.shopping, 17.5, ['antiques', 'bbq', 'boat', 'brewing_supplies', 'catalogue', 'erotic', 'esoteric', 'gas', 'honey',
+  'military_surplus', 'pasta', 'pottery', 'psychic', 'pyrotechnics', 'religion', 'rice', 'vacuum_cleaner', 'wine']);
 
 /**
  * Kinds with a name to search for but nothing to pin: streets, land and water, whose names the map writes itself,
