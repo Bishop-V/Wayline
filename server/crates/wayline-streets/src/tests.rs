@@ -1,8 +1,8 @@
 //! Each test is a fault that was seen on a real street, drawn as simply as it can be.
 
 use crate::{
-    Area, Bridge, Crossing, Deck, Edge, Kerb, Line, Point, SIDEWALK, Shape, Shapes, Street, Styled,
-    Walk, Ways,
+    Area, Bridge, Crossing, Deck, Edge, Footing, Kerb, Line, Path, Point, SIDEWALK, Shape, Shapes,
+    Street, Styled, Walk, Ways,
     plane::{Cutter, area, intersection, ring_area, sub},
     shapes,
 };
@@ -468,13 +468,16 @@ fn a_path_bridge_passes_under_a_street_bridge_and_joins_it_further_on() {
         panic!("two bridges");
     };
     assert!(low.low && !high.low);
-    // The path is hidden where it is under the other, and nowhere else.
-    let shows = |p: Point| {
-        let mut paths = drawn.walkway.iter().flat_map(|path| path.of.windows(2));
+    // The path is on the lower one until it is on the side of the other, also where that covers it.
+    let shows = |p: Point, low: bool| {
+        let on_top = drawn.walkway.iter().filter(|path| path.low == low);
+        let mut paths = on_top.flat_map(|path| path.line.windows(2));
         paths.any(|s| crate::plane::nearest(p, s[0], s[1]).1 < 0.1)
     };
-    assert!(shows([20.0, -20.0]) && shows([20.0, 20.0]) && shows([40.0, 8.0]));
-    assert!(!shows([20.0, -4.0]) && !shows([20.0, 2.0]) && !shows([20.0, 8.0]));
+    for p in [[20.0, -20.0], [20.0, 2.0], [20.0, 20.0], [40.0, 20.0]] {
+        assert!(shows(p, true) && !shows(p, false), "{p:?}");
+    }
+    assert!(shows([40.0, 8.0], false) && !shows([40.0, 8.0], true));
     // The upper one has its edge over the path, and is open where the path joins it.
     let edge = |p: Point| {
         let mut edges = high.edge.iter().flat_map(|edge| edge.line.windows(2));
@@ -636,6 +639,26 @@ fn a_kerb_is_lowered_for_people_only_where_it_is_mapped() {
 }
 
 #[test]
+fn a_kerb_for_people_is_in_the_middle_of_the_crosswalk_it_is_for() {
+    let mut ways = crossroads(2.0);
+    ways.crossings.push(Crossing {
+        line: vec![[30.0, -6.0], [30.0, 6.0]],
+        style: Some("zebra".to_owned()),
+    });
+    // One mapped two metres to the side, and one for nobody.
+    for x in [32.0, 40.0] {
+        ways.kerbs.push(Kerb {
+            at: [x, 5.2],
+            tactile: true,
+        });
+    }
+    let drawn = shapes(&ways);
+    let kerb = Cutter::new(&drawn.kerb);
+    assert!(kerb.holds([30.3, 4.5]) && kerb.holds([29.7, 4.5]));
+    assert!(!kerb.holds([32.0, 4.5]) && kerb.holds([40.0, 4.5]));
+}
+
+#[test]
 fn a_lane_under_a_building_has_no_lowered_kerb() {
     let mut ways = crossroads(2.0);
     ways.lanes.push(Street {
@@ -689,4 +712,27 @@ fn a_short_bridge_keeps_its_edges_over_the_street_it_crosses() {
         };
         assert!(edge.iter().any(over), "no edge at {y}: {edge:?}");
     }
+}
+
+#[test]
+fn bike_paths_side_by_side_have_one_line_and_those_that_cross_keep_theirs() {
+    let path = |line: &[Point]| Path {
+        line: line.to_vec(),
+        footing: Footing::Cycle,
+    };
+    let drawn = shapes(&Ways {
+        paths: vec![
+            path(&[[-60.0, 0.0], [60.0, 0.0]]),
+            path(&[[50.0, 2.0], [-50.0, 2.0]]),
+            path(&[[0.0, -30.0], [0.0, 40.0]]),
+        ],
+        ..Ways::default()
+    });
+    assert_eq!(drawn.path.len(), 3);
+    let along: f64 = drawn
+        .cycle
+        .iter()
+        .map(|line| crate::plane::line_length(line))
+        .sum();
+    assert!((along - 190.0).abs() < 1.0, "{along}");
 }

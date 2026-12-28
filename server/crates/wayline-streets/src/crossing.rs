@@ -1,14 +1,14 @@
 //! Crosswalks, from curb to curb.
 
 use crate::{
-    Crossing, Line, Point, Ways,
+    Crossing, Footing, Line, Point, Ways,
     plane::{
         Cutter, Near, along, cross, crossing_at, dot, length, line_length, nearest, sub, unit,
     },
 };
 
 /// Crosswalks stop this far from the curb.
-const GUTTER: f64 = 0.45;
+pub(crate) const GUTTER: f64 = 0.45;
 /// The curb is looked for this far each way from a street's middle.
 const REACH: f64 = 45.0;
 /// Two crosswalks whose middles are this close are one, mapped twice.
@@ -98,7 +98,11 @@ pub(crate) fn crossings(ways: &Ways, road: &Cutter) -> Vec<Crossing> {
         (&crossing.line, rank, crossing.style.clone())
     });
     let sidewalks = ways.sidewalks.iter().map(|walk| &walk.line);
-    let walked = sidewalks.chain(ways.paths.iter().map(|path| &path.line));
+    let on_foot = ways.paths.iter().filter(|path| {
+        // Bike paths go over streets with their own line.
+        !matches!(path.footing, Footing::Cycle | Footing::Trail)
+    });
+    let walked = sidewalks.chain(on_foot.map(|path| &path.line));
     let mut found: Vec<Found> = Vec::new();
     for (line, rank, style) in mapped.chain(walked.map(|line| (line, 3, None))) {
         for part in road.clip(line, true) {

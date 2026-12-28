@@ -63,18 +63,62 @@ const area = (id: string, layer: string, color: string | ExpressionSpecification
   id, type: 'fill', source: streetTilesSource, 'source-layer': layer, minzoom: streetTilesZoom, paint: { 'fill-color': color },
 }) as LayerSpecification;
 
-/** Footpaths, which lie under the streets and sidewalks they lead to. */
+const pathWidth = (size: (width: number) => number): ExpressionSpecification =>
+  ['interpolate', ['exponential', 2], ['zoom'], ...footpathWidthBand.flatMap(([zoom, value]) => [zoom, size(value)])] as ExpressionSpecification;
+/** A trail's share of a footpath's width. */
+const slim = 0.62;
+
+/**
+ * Bike paths and trails as bands with a thin edge, all edges first, so paths that meet or run side by side are one
+ * surface. `cycle` and `trail` say which lines of the layer those are.
+ */
+export function wheeledPathLayers(
+  id: string, layer: string, palette: Palette, cycle: ExpressionSpecification, trail: ExpressionSpecification,
+): LayerSpecification[] {
+  const round = { 'line-join': 'round', 'line-cap': 'round' };
+  const strip = (part: string, color: string, filter: ExpressionSpecification, width: ExpressionSpecification) =>
+    line(`${id}_${part}`, layer, { 'line-color': color, 'line-width': width }, { layout: round, filter });
+  return [
+    strip('trail_edge', palette.trailEdge, trail, pathWidth((value) => value * slim + 1.2)),
+    strip('cycle_edge', palette.cyclePathEdge, cycle, pathWidth((value) => value + 1.2)),
+    strip('trail', palette.trailBand, trail, pathWidth((value) => value * slim)),
+    strip('cycle', palette.cyclePath, cycle, pathWidth((value) => value)),
+  ];
+}
+
+/** The line down the middle of bike paths, which also shows the way over a street. */
+export function cycleLineLayer(id: string, palette: Palette, on: 'ground' | 'bridge' | 'low'): LayerSpecification {
+  return line(id, 'cycle', {
+    'line-color': palette.bikeLane, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 1.1, 18, 1.6, 20, 4.4], 'line-dasharray': [4, 3], 'line-opacity': 0.8,
+  }, { layout: { 'line-join': 'round', 'line-cap': 'butt' }, filter: on === 'ground' ? ['!', ['has', 'style']] : ['==', ['get', 'style'], on] });
+}
+
+/** The paths on low bridges, which the bridges above them cover. */
+function lowPathLayers(palette: Palette): LayerSpecification[] {
+  const low = (...kinds: string[]): ExpressionSpecification =>
+    ['all', ['==', ['get', 'level'], 'low'], ['in', ['get', 'style'], ['literal', kinds]]];
+  const foot = { filter: low('footway', 'pedestrian', 'steps', 'sidewalk'), layout: { 'line-join': 'round', 'line-cap': 'butt' } };
+  return [
+    ...wheeledPathLayers('low_paths', 'walkway', palette, low('cycleway'), low('bridleway', 'path')),
+    line('low_paths_edge', 'walkway', { 'line-color': palette.sidewalkEdge, 'line-width': pathWidth((value) => value + 1.2) }, foot),
+    line('low_paths', 'walkway', { 'line-color': palette.footpathBand, 'line-width': pathWidth((value) => value) }, foot),
+    cycleLineLayer('low_cycle_line', palette, 'low'),
+  ];
+}
+
+/** Paths, which lie under the streets and sidewalks they lead to. */
 export function streetPathLayers(palette: Palette): LayerSpecification[] {
-  const width = (size: (width: number) => number): ExpressionSpecification =>
-    ['interpolate', ['exponential', 2], ['zoom'], ...footpathWidthBand.flatMap(([zoom, value]) => [zoom, size(value)])] as ExpressionSpecification;
-  const steps: ExpressionSpecification = ['==', ['get', 'style'], 'steps'];
+  const is = (...styles: string[]): ExpressionSpecification => ['in', ['get', 'style'], ['literal', styles]];
+  const steps = is('steps');
+  const foot: ExpressionSpecification = ['!', is('cycle', 'trail')];
   const round = { layout: { 'line-join': 'round', 'line-cap': 'round' } };
   return [
-    line('street_paths_edge', 'path', { 'line-color': palette.sidewalkEdge, 'line-width': width((value) => value + 1.2) }, round),
-    line('street_paths', 'path', { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, round),
-    line('street_paths_dots', 'path', { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
-      { ...round, minzoom: 17.5, filter: ['!', steps] }),
-    line('street_paths_treads', 'path', { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value * 0.85), 'line-dasharray': [0.09, 0.21] },
+    ...wheeledPathLayers('street_paths', 'path', palette, is('cycle'), is('trail')),
+    line('street_paths_edge', 'path', { 'line-color': palette.sidewalkEdge, 'line-width': pathWidth((value) => value + 1.2) }, { ...round, filter: foot }),
+    line('street_paths', 'path', { 'line-color': palette.footpathBand, 'line-width': pathWidth((value) => value) }, { ...round, filter: foot }),
+    line('street_paths_dots', 'path', { 'line-color': palette.sidewalkDot, 'line-width': pathWidth((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
+      { ...round, minzoom: 17.5, filter: ['all', foot, ['!', steps]] }),
+    line('street_paths_treads', 'path', { 'line-color': palette.sidewalkDot, 'line-width': pathWidth((value) => value * 0.85), 'line-dasharray': [0.09, 0.21] },
       { minzoom: 17.5, filter: steps }),
   ];
 }
@@ -122,7 +166,7 @@ export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecificat
       line(`street_bridge_shadow_${level}`, 'deck_edge', { ...shadow, 'line-width': wide, 'line-opacity': faded }, only),
       // A whole bridge, where its outline is mapped, lies under all the streets on it. A low one has only paths, and goes under those.
       ...(level === 'low' || level === '0' ? [{ ...area(`street_span_${level}`, 'span', palette.pedestrian), filter: only.filter } as LayerSpecification] : []),
-      ...(level === 'low' ? [] : [{ ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification]),
+      ...(level === 'low' ? lowPathLayers(palette) : [{ ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification]),
       line(`street_bridge_edge_${level}`, 'deck_edge', {
         'line-color': palette.streetCloseBridgeCasing, 'line-width': bridgeEdgeWidth, 'line-opacity': faded,
       }, only),
