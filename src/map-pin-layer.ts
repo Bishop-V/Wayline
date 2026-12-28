@@ -27,6 +27,8 @@ const topPinLayerId = 'place-pins-top';
 export const pinLayerIds = [topPinLayerId, pinLayerId];
 const imagePrefix = 'wayline-pin:';
 const labelLineHeight = 16;
+/** Each pin is drawn once and read straight back, so its canvas stays off the GPU, where every read holds up the page. */
+const readBack: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
 type Glyph = Pick<Place, 'kind' | 'campus' | 'religion'>;
 /** `dot` is a result's small red dot, `red` a result's red pin with its category's icon, `mark` a saved list's pin. */
@@ -207,7 +209,7 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
     // The same badge as an information desk inside a building.
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = Math.ceil(facilityBadgeSize * pixelRatio);
-    const context = canvas.getContext('2d')!;
+    const context = canvas.getContext('2d', readBack)!;
     context.scale(pixelRatio, pixelRatio);
     drawFacility(context, 'information', theme);
     return context.getImageData(0, 0, canvas.width, canvas.height);
@@ -221,7 +223,7 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(30 * scale);
   canvas.height = Math.ceil((36 + lift) * scale);
-  const context = canvas.getContext('2d')!;
+  const context = canvas.getContext('2d', readBack)!;
   context.scale(scale, scale);
   context.lineJoin = 'round';
   if (shape === 'pin' || shape === 'result-pin' || shape === 'selected') {
