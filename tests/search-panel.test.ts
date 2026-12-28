@@ -42,6 +42,7 @@ function setup(options: {
   onMap?: (point: Point) => boolean;
   searchPlaces?: () => Promise<Place[]>;
   geocodeAll?: () => Promise<Place[]>;
+  worldwide?: Place[];
   area?: { name: string; what: string; point: Point; bounds: [Point, Point]; places: Place[] };
   terms?: never;
   framed?: Point[][];
@@ -143,7 +144,7 @@ function setup(options: {
     rememberSearch: (query) => { remembered.push(query); },
     areaAt: async () => undefined,
     firstPhoneNumber: () => undefined,
-    placesWorldwide: async () => [],
+    placesWorldwide: async () => options.worldwide ?? [],
     geocodeEverywhere: () => ({
       local: Promise.resolve([]),
       all: options.geocodeAll ? options.geocodeAll() : Promise.resolve([]),
@@ -340,4 +341,18 @@ test('the map stays by the best result instead of zooming out to namesakes in ot
   // What was already in view stays in view, and a best result far away is where the map goes.
   assert.deepEqual(goesTo([near, faraway], [[-10, -10], [10, 10]]), [near.point, faraway.point]);
   assert.deepEqual(goesTo([faraway, near]), [faraway.point, near.point]);
+});
+
+test('a place called what was typed is searched for, not a kind of place spelled almost like it', async () => {
+  const terms = new Map([['parks', { category: 'parks' }]]) as never;
+  const search = async (typed: string, worldwide: Place[]) => {
+    const { searchPanel, searchInput, browse } = setup({ terms, worldwide });
+    searchInput.value = typed;
+    await searchPanel.run(true, false, false, true);
+    return browse()?.category;
+  };
+  assert.equal(await search('paris', [place('1', 'Paris', 'world')]), undefined);
+  // With nothing called that, it was a slip, and a word spelled right needs no asking.
+  assert.equal(await search('parkz', [place('1', 'Parkz Cafe')]), 'parks');
+  assert.equal(await search('parks', [place('1', 'Parks')]), 'parks');
 });

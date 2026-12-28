@@ -93,6 +93,12 @@ function similarTerm(query: string, terms: Map<string, BrowseTerm>) {
   return match;
 }
 
+/** Whether the words only name a kind of place with a letter put right, as "resturants" does, and "paris" (parks). */
+export function isCorrectedTerm(input: string, terms: Map<string, BrowseTerm>) {
+  const name = normalize(input);
+  return !terms.has(name) && Boolean(similarTerm(name, terms));
+}
+
 /** "24 hour pharmacy", "gas open 24 hours", "24/7 gym". */
 const allDayWords = /\b(?:open\s+)?24(?:[\s-]*(?:h|hrs?|hours?)|\/7)\b/i;
 
