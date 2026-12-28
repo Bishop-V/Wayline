@@ -48,12 +48,12 @@ const JUNCTION_METRES: f64 = 35.0;
 const METRES_PER_DEGREE: f64 = 111_195.0;
 
 /// A point as the extract stores it, in ten-millionths of a degree.
-type Fixed = [i32; 2];
-type Ring = Vec<[f64; 2]>;
+pub(super) type Fixed = [i32; 2];
+pub(super) type Ring = Vec<[f64; 2]>;
 /// A polygon: its outer ring, then its holes.
-type Polygon = Vec<Ring>;
+pub(super) type Polygon = Vec<Ring>;
 
-fn degrees([lon, lat]: Fixed) -> [f64; 2] {
+pub(super) fn degrees([lon, lat]: Fixed) -> [f64; 2] {
     [f64::from(lon) / 1e7, f64::from(lat) / 1e7]
 }
 
@@ -134,7 +134,7 @@ pub fn signal_junctions(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
 }
 
 /// The middle of a ring: the mean of its points, the closing point left out.
-fn middle(ring: &[[f64; 2]]) -> Option<[f64; 2]> {
+pub(super) fn middle(ring: &[[f64; 2]]) -> Option<[f64; 2]> {
     let points = if ring.len() > 1 {
         &ring[..ring.len() - 1]
     } else {
@@ -303,7 +303,7 @@ fn kind_of(tags: &BTreeMap<&str, &str>, area: bool) -> Option<Kind> {
 }
 
 /// A multipolygon's member way, and whether it is an inner ring.
-type Member = (i64, bool);
+pub(super) type Member = (i64, bool);
 
 /// What the stage needs from the extract before it has the node positions.
 #[derive(Default)]
@@ -482,7 +482,7 @@ fn read_details(extract: &Path) -> anyhow::Result<BTreeMap<String, Cell>> {
 
 /// A way's points, with repeated points dropped; nothing when a node is missing or fewer than
 /// two points are left.
-fn line_of(refs: &[i64], positions: &HashMap<i64, Fixed>) -> Option<Ring> {
+pub(super) fn line_of(refs: &[i64], positions: &HashMap<i64, Fixed>) -> Option<Ring> {
     let mut line: Ring = Vec::with_capacity(refs.len());
     for id in refs {
         let point = degrees(*positions.get(id)?);
@@ -495,7 +495,7 @@ fn line_of(refs: &[i64], positions: &HashMap<i64, Fixed>) -> Option<Ring> {
 
 /// Joins a multipolygon's member ways into closed rings, and puts each inner ring in the outer
 /// ring that holds it. Nothing when a ring can't be closed or there is no outer ring.
-fn assemble(
+pub(super) fn assemble(
     members: &[Member],
     ways: &HashMap<i64, Vec<i64>>,
     positions: &HashMap<i64, Fixed>,

@@ -10,6 +10,7 @@ pub mod indoor;
 pub mod main_roads;
 pub mod map_assets;
 pub mod map_details;
+pub mod micro_details;
 pub mod packs;
 mod place_overviews;
 mod place_reviews;
@@ -33,6 +34,7 @@ pub use indoor::{INDOOR_FILE, Indoor};
 pub use main_roads::{MAIN_ROADS_FILE, MainRoads};
 pub use map_assets::{FONTS_FOLDER, MapAssets, SPRITES_FOLDER};
 pub use map_details::{MAP_DETAILS_FOLDER, MapDetails};
+pub use micro_details::{MICRO_DETAILS_FOLDER, MicroDetails};
 pub use packs::{PackPlan, Packs, PacksPlan};
 pub use place_overviews::{PLACE_OVERVIEWS_FILE, PlaceOverviews};
 pub use place_reviews::{PLACE_REVIEWS_FILE, PlaceReviews};
@@ -61,6 +63,7 @@ pub fn all() -> Vec<&'static dyn Stage> {
         &MainRoads::FROM_EXTRACT,
         &StreetMarkings,
         &MapDetails,
+        &MicroDetails,
         &RoadAlerts,
         &Indoor,
         &RailLines,

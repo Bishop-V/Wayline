@@ -13,6 +13,7 @@ import {
 } from './street-tiles';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
+import { microDetailGroundLayers, microDetailsSource, microDetailsSourceSpec, microDetailSymbolLayers } from './micro-details';
 import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
 import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
@@ -205,6 +206,11 @@ const symbolPriority: Record<string, number> = {
   traffic_signals: -1,
   // Restroom signs give way to street and place names, like other small places.
   restrooms: labelPriority.landmark,
+  // Ground-level micro-details are placed last so they never displace labels or pins.
+  micro_manholes: labelPriority.micro,
+  micro_planters: labelPriority.micro,
+  micro_fountains: labelPriority.micro,
+  micro_bike_parking: labelPriority.micro,
 };
 
 
@@ -759,11 +765,12 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...bikeLaneLayers(palette, lazyDetails),
     ...(lazyDetails ? [] : [surfaceCrossing(crossing)]),
     ...streetMarkingLayers(theme, crossing, lazyDetails),
+    ...(lazyDetails ? microDetailGroundLayers(theme) : []),
   ];
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
-  }).concat(trafficSignalLayer(), restroomLayer(webPins), ferryNames);
+  }).concat(trafficSignalLayer(), restroomLayer(webPins), ...(lazyDetails ? microDetailSymbolLayers(theme) : []), ferryNames);
   // Sidewalks and footpaths lie under the buildings as well as the roads, so neither is ever covered by them.
   const sidewalkIndex = styled.findIndex((layer) => layer.id === 'roads_other_sidewalk');
   const [sidewalkLine] = styled.splice(sidewalkIndex, 1);
@@ -885,6 +892,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       ...(mainRoadsArchive ? { [mainRoadsSource]: { type: 'vector', url: 'pmtiles://' + mainRoadsArchive } as const } : {}),
       ...(sideStreetsArchive ? { [sideStreetsSource]: { type: 'vector', url: 'pmtiles://' + sideStreetsArchive } as const } : {}),
       [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
+      ...(lazyDetails ? { [microDetailsSource]: microDetailsSourceSpec({ type: 'FeatureCollection', features: [] }) } : {}),
       ...(lazyDetails ? { [streetTilesSource]: streetTilesSpec() } : {}),
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
