@@ -66,6 +66,23 @@
   font-size: 0.95rem;
   width: min(30rem, calc(100% - 2rem));
 }
+.nav-alert {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: min(32rem, 100%);
+  margin-inline: auto;
+  padding: 0.6rem 1rem;
+  border-radius: var(--card-radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-size: 1.1rem;
+}
+.nav-alert[hidden] { display: none; }
+.nav-alert .lucide { flex: none; width: 1.5rem; height: 1.5rem; }
+.nav-alert strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nav-alert span { font-variant-numeric: tabular-nums; }
 .nav-notice {
   padding: 0.5rem 0.85rem;
   border-radius: 999px;

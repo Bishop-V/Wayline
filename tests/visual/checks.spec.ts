@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mapPalette } from '../../src/map-palette';
 import { poiSymbol } from '../../src/poi-symbols';
 import { encodePolyline } from '../../src/navigation-core';
-import { cafe, openCafe, openTown, openTownWithoutMap, signUp } from './town';
+import { cafe, driver, openCafe, openTown, openTownWithoutMap, signUp, slowerMainStreet, startDrive } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
 // size. They check what shows and where it sits, never pixels.
@@ -661,29 +661,14 @@ test('a transit trip to another time zone shows each end on its own clock', asyn
 });
 
 test('driving guidance shows the lanes before a turn, the speed limit and your speed', async ({ page }, testInfo) => {
-  // A location source the test moves by hand, since a browser's own stand-in has no speed.
-  await page.addInitScript(() => {
-    let tell: PositionCallback | undefined;
-    Object.defineProperty(navigator, 'geolocation', { value: {
-      watchPosition: (callback: PositionCallback) => { tell = callback; return 1; },
-      getCurrentPosition: () => undefined,
-      clearWatch: () => { tell = undefined; },
-    } });
-    (window as unknown as { drive: (at: number[], speed: number) => void }).drive = ([longitude, latitude], speed) =>
-      tell?.({ coords: { longitude, latitude, speed, accuracy: 5, heading: null }, timestamp: Date.now() } as unknown as GeolocationPosition);
-  });
-  const drive = (at: number[], speed: number) => page.evaluate(([to, pace]) =>
-    (window as unknown as { drive: (at: number[], speed: number) => void }).drive(to as number[], pace as number), [at, speed] as const);
+  const drive = await driver(page);
   // One set of lights where the route turns.
   await page.route('**/map-details/*.json', (route) => route.fulfill({ json: route.request().url().endsWith('cells.json')
     ? { size: 0.25, cells: ['0_0'] }
     : { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { detail: 'traffic_signals' },
       geometry: { type: 'Point', coordinates: [0.028983, 0.02] } }] } }));
   await openTown(page);
-  const stops = ['0.020000,0.020898||Main Street', '0.014610,0.037966||Harbour Road'];
-  await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'car']]).toString());
-  await page.getByRole('button', { name: 'Start', exact: true }).first().click();
-  const guidance = page.getByRole('region', { name: 'Turn-by-turn guidance' });
+  const guidance = await startDrive(page);
   const strip = guidance.locator('.nav-lanes');
   await drive([0.0209, 0.02], 13.5);
   await expect(guidance.getByRole('img', { name: 'Speed limit 50 km/h' })).toBeVisible();
@@ -707,6 +692,38 @@ test('driving guidance shows the lanes before a turn, the speed limit and your s
   await page.screenshot({ path: testInfo.outputPath('driving-landmark.png') });
   await guidance.getByRole('button', { name: 'Sound: All directions' }).click();
   await expect(guidance.getByRole('button', { name: 'Sound: Alerts only' })).toBeVisible();
+});
+
+test('driving guidance warns once of a lower speed limit ahead, unless that is switched off', async ({ page }, testInfo) => {
+  const drive = await driver(page);
+  await slowerMainStreet(page);
+  await openTown(page);
+  let guidance = await startDrive(page);
+  const alert = guidance.locator('.nav-alert');
+  const spoken = guidance.locator('[aria-live]');
+  await drive([0.0215, 0.02], 13.5);
+  await expect(guidance.getByRole('img', { name: 'Speed limit 50 km/h' })).toBeVisible();
+  await expect(alert).toBeHidden();
+  await drive([0.0236, 0.02], 13.5);
+  await onScreen(page, alert);
+  await expect(alert).toHaveText('Speed limit 30 ahead100 m');
+  await expect(spoken).toHaveText('Speed limit 30 ahead.');
+  await page.screenshot({ path: testInfo.outputPath('driving-alert.png') });
+  await drive([0.0246, 0.02], 8);
+  await expect(alert).toBeHidden();
+  await expect(guidance.getByRole('img', { name: 'Speed limit 30 km/h' })).toBeVisible();
+  await guidance.getByRole('button', { name: 'Exit' }).click();
+
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>('#settings')?.showModal());
+  const choice = page.getByRole('group', { name: 'Alerts while driving' }).getByRole('switch', { name: 'Lower speed limits' });
+  await expect(choice).toBeChecked();
+  await page.screenshot({ path: testInfo.outputPath('driving-alert-settings.png') });
+  await choice.uncheck();
+  await page.reload();
+  guidance = await startDrive(page);
+  await drive([0.0236, 0.02], 13.5);
+  await expect(guidance.getByRole('img', { name: 'Speed limit 50 km/h' })).toBeVisible();
+  await expect(guidance.locator('.nav-alert')).toBeHidden();
 });
 
 test('live vehicles show on the map with their agency credited', async ({ page, isMobile }, testInfo) => {

@@ -54,6 +54,18 @@ Valhalla has two sources for speeds. Wayline uses `legs[].annotation.maxspeed`, 
 
 The logic is in [`drive-guidance.ts`](../src/drive-guidance.ts), [`DriveGuidance.kt`](../android/core/src/main/kotlin/io/github/bishop_v/wayline/core/DriveGuidance.kt) and [`DriveGuidance.swift`](../ios/Core/Sources/WaylineCore/DriveGuidance.swift), which share their test cases and one [set of recorded routes](../server/crates/wayline-routing/tests/fixtures/navigation-lanes.json).
 
+### Alerts while driving
+
+In the web app, a line under the next turn warns of a lower speed limit ahead, such as "Speed limit 50 ahead", with the distance to it. The voice says it once, also when it is set to alerts only. The limits are the ones that came with the route, so nothing is looked up during the drive.
+
+- **When.** Far enough ahead to hear it and slow down gently: about 320 m from 100 to 60 km/h, and 120 m from 50 to 30. When the device gives no speed, the road's usual pace stands in for it.
+- **Only when it helps.** There is no alert for someone already driving slower than the new limit, or for a limit that starts right after a turn, where everyone slows down anyway. One further along the new road is said after the turn.
+- **Drops close together.** Limits that drop again within a few seconds are one alert, for the last of them. After a new route, an alert already given isn't said again.
+- **Unmapped roads.** A stretch without a limit in OpenStreetMap is skipped. After one with nothing known before it, only a driver above the next limit is warned.
+- **No alert isn't an all-clear.** OpenStreetMap doesn't have every sign, and the app never says that nothing is ahead.
+
+**Settings**, **Alerts while driving**, switches them off. The choice stays on the device. The rules are in [`drive-alerts.ts`](../src/drive-alerts.ts); the Android and iOS apps don't have them yet.
+
 ### Landmarks at turns
 
 In the web app, a turn to the left or right can be named by something visible there: "turn left at the lights", or "turn right at" a fuel station, shop, café or bank on the corner. The banner shows it under the instruction and the voice says it. It works wherever OpenStreetMap has the data.

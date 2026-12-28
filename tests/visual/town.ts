@@ -62,3 +62,37 @@ export async function openTownWithoutMap(page: Page) {
   await openTown(page);
   await expect(page.locator('#map[data-renderer="none"]')).toBeAttached();
 }
+
+/** A location source the test moves by hand, since a browser's own stand-in has no speed. */
+export async function driver(page: Page) {
+  await page.addInitScript(() => {
+    let tell: PositionCallback | undefined;
+    Object.defineProperty(navigator, 'geolocation', { value: {
+      watchPosition: (callback: PositionCallback) => { tell = callback; return 1; },
+      getCurrentPosition: () => undefined,
+      clearWatch: () => { tell = undefined; },
+    } });
+    (window as unknown as { drive: (at: number[], speed: number) => void }).drive = ([longitude, latitude], speed) =>
+      tell?.({ coords: { longitude, latitude, speed, accuracy: 5, heading: null }, timestamp: Date.now() } as unknown as GeolocationPosition);
+  });
+  return (at: number[], speed: number) => page.evaluate(([to, pace]) =>
+    (window as unknown as { drive: (at: number[], speed: number) => void }).drive(to as number[], pace as number), [at, speed] as const);
+}
+
+/** Plans the drive along Main Street to Harbour Road and starts guidance. */
+export async function startDrive(page: Page) {
+  const stops = ['0.020000,0.020898||Main Street', '0.014610,0.037966||Harbour Road'];
+  await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'car']]).toString());
+  await page.getByRole('button', { name: 'Start', exact: true }).first().click();
+  return page.getByRole('region', { name: 'Turn-by-turn guidance' });
+}
+
+/** Makes the limit on Main Street drop to 30 half way along, at 0.024492 east. */
+export async function slowerMainStreet(page: Page) {
+  await page.route('**/api/wayline/v1/routes/navigation', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json() as { routes: { legs: { annotation: { maxspeed: object[] } }[] }[] };
+    body.routes[0].legs[0].annotation.maxspeed[1] = { speed: 30, unit: 'km/h' };
+    await route.fulfill({ response, json: body });
+  });
+}
