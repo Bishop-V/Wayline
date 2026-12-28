@@ -6,7 +6,7 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web (checked live 2026-12-14): Best travel modes (selected by default), Driving, Transit, Walking, Cycling and Flights; the help also mentions ride services and motorcycles. | [Directions help (computer)][hc-dir], [Observations](observations.md) | **Partly.** Driving, transit, walking and cycling in a row of icons ([index.html](../../index.html)), each showing its travel time once a trip is planned, as Google's do ([Observations](observations/directions.md)). No Best overview tab or flights. |
+| Web (checked live 2026-12-14): Best travel modes (selected by default), Driving, Transit, Walking, Cycling and Flights; the help also mentions ride services and motorcycles. | [Directions help (computer)][hc-dir], [Observations](observations.md) | **Partly.** Best, driving, transit, walking and cycling in a row of icons ([index.html](../../index.html)), each mode showing its travel time once a trip is planned, as Google's do ([Observations](observations/directions.md)). Best is picked the first time. No flights. |
 | Android: Driving, Transit, Walking, Ride, Cycling and Motorcycle (which covers scooters too). Riders of small motorbikes are told to avoid tolls and highways. | [Directions help (Android)][hc-dir-android], [Directions help][hc-dir-na] | **Doesn't match.** No motorcycle or ride-service mode. |
 
 ## Stops and route choices

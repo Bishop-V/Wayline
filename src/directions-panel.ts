@@ -1,8 +1,8 @@
 // The directions panel: planning a trip across modes, caching mode tab times, listing route choices,
 // showing step-by-step details and starting navigation.
 import type { MapView } from './map-renderer';
-import { createModeTimes, noTripReason, showModeTime, travelModes } from './mode-times';
-import { geocodeTrip, hasRouteElevation, PlannerUnavailable } from './motis';
+import { bestTrips, createModeTimes, noTripReason, showModeTime, travelModes } from './mode-times';
+import { geocodeTrip, hasRouteElevation, journeyMode, PlannerUnavailable } from './motis';
 import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
 import { canNavigate, startNavigation, stopNavigation } from './navigation-start';
 import { parseCoordinates } from './places';
@@ -15,6 +15,9 @@ import { savedTurnsButton } from './saved-turns';
 import { action, element, message } from './ui';
 import { valhallaServes as defaultValhallaServes } from './valhalla';
 
+/** How long the Best list waits for a slow planner once it has been asked, in milliseconds. */
+const bestWait = 5000;
+
 export type DirectionsPanelHost = {
   /** The sidebar's scrollable body that wraps the directions view. */
   scrollContainer: HTMLElement;
@@ -22,8 +25,10 @@ export type DirectionsPanelHost = {
   map: () => MapView | undefined;
   /** True when the directions view is currently open. */
   isRouteView: () => boolean;
-  /** The active travel mode. */
+  /** The active travel mode, or while Best is chosen, that of the chosen trip. */
   mode: () => Mode;
+  /** Whether Best is chosen, which lists the best trip of each mode. */
+  best?: () => boolean;
   /** The stops manager's inputs, endpoints, list and update helpers. */
   inputs: Record<Endpoint, HTMLInputElement>;
   endpoints: Partial<Record<Endpoint, Place>>;
@@ -86,7 +91,7 @@ export type DirectionsPanel = {
   reset(): void;
   planSelectedEndpoints(): boolean;
   run(): Promise<void>;
-  renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean): void;
+  renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean, best?: boolean): void;
 };
 
 /** Runs the directions panel inside #view-route in index.html. */
@@ -184,7 +189,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   function fillModeTimes(key: string, places: Place[], schedule: RouteTiming) {
     // Transit plans one destination, so its tab stays empty for trips with stops.
     const modes = travelModes.filter((travelMode) => travelMode !== 'TRANSIT' || places.length === 2);
-    void modeTimes.fill(key, modes, (travelMode, signal) =>
+    return modeTimes.fill(key, modes, (travelMode, signal) =>
       planTrip(places, travelMode, schedule, routeOptionsFor(travelMode), signal)
         .then((trips) => {
           if (!trips.length) throw new Error(noTripReason(travelMode));
@@ -192,7 +197,24 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
         }));
   }
 
-  function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean) {
+  /** The best trip of each mode, from what the planners answer in good time. */
+  async function planBest(key: string, places: Place[], schedule: RouteTiming, signal: AbortSignal) {
+    const answers = fillModeTimes(key, places, schedule);
+    const list = () => bestTrips<Journey>(Object.fromEntries(travelModes.map((travelMode) =>
+      [travelMode, modeTimes.cached(key, travelMode) ?? []])), schedule.kind === 'arrive').map(({ trip }) => trip);
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([answers, new Promise((resolve) => { wait = setTimeout(resolve, bestWait); })]);
+    clearTimeout(wait);
+    signal.throwIfAborted();
+    if (!list().length) await answers;
+    signal.throwIfAborted();
+    const failure = travelModes.map(modeTimes.failure).find((error) => error instanceof PlannerUnavailable);
+    if (!list().length && failure) throw failure;
+    if (!list().length) throw host.coverageProblem(places.map((place) => place.point), 'CAR') ?? new Error('No route found between these points.');
+    return list();
+  }
+
+  function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean, best = false) {
     results.replaceChildren();
     if (!journeys.length) {
       status.textContent = currentMode === 'TRANSIT'
@@ -213,16 +235,17 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     const credit = transitCredit(journeys);
     if (credit) results.append(credit);
     const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
-    const names = routeNames(journeys, currentMode);
+    const modeOf = (journey: Journey) => best ? journeyMode(journey) : currentMode;
+    const names = best ? journeys.flatMap((journey) => routeNames([journey], modeOf(journey))) : routeNames(journeys, currentMode);
     let resultsScroll = 0;
 
     returnToJourneys = () => {
       detail.hidden = true;
       detail.replaceChildren();
       form.hidden = results.hidden = false;
-      along.hidden = currentMode === 'TRANSIT' || !host.activeJourney();
-      host.scrollContainer.scrollTop = resultsScroll;
       const active = host.activeJourney();
+      along.hidden = !active || modeOf(active) === 'TRANSIT';
+      host.scrollContainer.scrollTop = resultsScroll;
       if (active) cards.get(active)?.button.focus({ preventScroll: true });
     };
     const showDetails = (journey: Journey) => {
@@ -231,11 +254,11 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
       form.hidden = results.hidden = along.hidden = true;
       detail.hidden = false;
       renderJourneyDetail(detail, journey, {
-        currentMode, name: names[journeys.indexOf(journey)], scheduled, routeTime: host.routeTime,
+        currentMode: modeOf(journey), name: names[journeys.indexOf(journey)], scheduled, routeTime: host.routeTime,
         origin: host.inputs.from.value,
         destination: host.inputs[host.destination()].value,
         back: () => returnToJourneys?.(),
-        download: () => host.saveJourney(journey, currentMode),
+        download: () => host.saveJourney(journey, modeOf(journey)),
         share: (button) => void host.share(button),
         start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
       });
@@ -253,10 +276,11 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
       }
       host.setActiveJourney(journey);
       host.clearSelectedPlace();
-      if (currentMode === 'BIKE') renderCyclingElevation(elevation, journey);
+      if (modeOf(journey) === 'BIKE') renderCyclingElevation(elevation, journey);
+      else elevation.replaceChildren();
       if (details) showDetails(journey);
       else {
-        along.hidden = currentMode === 'TRANSIT';
+        along.hidden = modeOf(journey) === 'TRANSIT';
         host.refreshAlong();
         if (results.getBoundingClientRect().top > host.scrollContainer.getBoundingClientRect().bottom - 105) {
           host.scrollContainer.scrollTop += results.getBoundingClientRect().top - host.scrollContainer.getBoundingClientRect().top - 84;
@@ -266,7 +290,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     };
     journeys.forEach((journey, index) => {
       const { card, button, preview } = createJourneyCard(journey, {
-        currentMode, name: names[index], scheduled, number: index + 1, routeTime: host.routeTime,
+        currentMode: modeOf(journey), best, name: names[index], scheduled, number: index + 1, routeTime: host.routeTime,
         choose: (showDetails) => chooseJourney?.(journey, showDetails),
         start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
       });
@@ -326,6 +350,12 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
       // Trips that leave now are only reused for a short while, because departures move on.
       modeTimes.keep(key, schedule.kind === 'now' ? 90_000 : Infinity);
       trip = { key, places, schedule };
+      if (host.best?.()) {
+        const trips = await planBest(key, places, schedule, controller.signal);
+        status.textContent = '';
+        renderJourneys(trips, 'CAR', schedule.kind !== 'now', true);
+        return;
+      }
       const reusable = preference === 'recommended';
       let result = reusable ? modeTimes.cached(key, currentMode) : undefined;
       if (!result) {
@@ -353,7 +383,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     } finally {
       if (currentRoute === controller) currentRoute = undefined;
       // Only once the chosen mode has its answer, so the other tabs never hold it up.
-      if (trip) fillModeTimes(trip.key, trip.places, trip.schedule);
+      if (trip) void fillModeTimes(trip.key, trip.places, trip.schedule);
     }
   }
 

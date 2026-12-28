@@ -1,6 +1,6 @@
 // The directions form's starting point and destinations: adding, removing, reordering and reversing stops,
 // keeping the mode-specific options and transit restrictions in step.
-import type { Mode } from './motis';
+import type { Mode, ModeChoice } from './motis';
 import type { Place } from './places';
 import { setControlLabel } from './ui';
 
@@ -15,8 +15,8 @@ export type RouteStopsHost = {
   inputs: Record<Endpoint, HTMLInputElement>;
   /** The chosen place for each stop, kept in sync as stops are moved or removed. */
   endpoints: Partial<Record<Endpoint, Place>>;
-  /** The currently selected travel mode. */
-  mode: () => Mode;
+  /** The currently selected travel mode, or Best for the best of them all. */
+  mode: () => ModeChoice;
   /** Whether biking hill-avoidance preferences are available. */
   cyclingElevation: () => boolean;
   /** Closes the directions search suggestions dropdown. */
@@ -114,12 +114,13 @@ export function createRouteStops(form: HTMLFormElement, host: RouteStopsHost): R
       removeButton.hidden = !multiple;
     });
     transitOptions.hidden = currentMode !== 'TRANSIT';
-    avoidGroup.hidden = currentMode === 'TRANSIT';
+    avoidGroup.hidden = currentMode === 'TRANSIT' || currentMode === 'BEST';
     for (const label of avoidGroup.querySelectorAll<HTMLLabelElement>('[data-avoid-mode]')) {
       label.hidden = label.dataset.avoidMode !== currentMode;
       label.querySelector('input')!.disabled = label.hidden;
     }
-    const preferenceModes: [string, Mode[]][] = [
+    part('route-preferences').hidden = currentMode === 'BEST';
+    const preferenceModes: [string, ModeChoice[]][] = [
       ['transit', ['TRANSIT']], ['accessible', ['TRANSIT', 'WALK']], ['bike', host.cyclingElevation() ? ['BIKE'] : []], ['drive', ['CAR']],
     ];
     for (const [preference, modes] of preferenceModes) {

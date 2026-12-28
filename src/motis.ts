@@ -7,6 +7,8 @@ import { serverStops } from './server-geocode';
 import { unanswered, worldSearch } from './world-search';
 
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
+/** What the directions tabs offer: a mode, or the best trip of each. */
+export type ModeChoice = Mode | 'BEST';
 export type RouteTiming = { kind: 'now' } | { kind: 'depart' | 'arrive'; time: string };
 export type RouteOptions = {
   transitServices: string[];
@@ -57,6 +59,12 @@ export type Journey = {
   /** What the trip was to keep away from and has all the same. */
   avoidUnmet?: AvoidOption[];
 };
+/** How a trip is made as a whole: transit when any of it is by bus, train or the like. */
+export function journeyMode({ legs }: Journey): Mode {
+  const modes = new Set(legs.map((leg) => leg.mode));
+  const [only] = modes;
+  return modes.size === 1 && (only === 'WALK' || only === 'BIKE' || only === 'CAR') ? only : 'TRANSIT';
+}
 export type NavigableRoute = { route: OsrmRoute; mode: Mode; destinations: Point[]; options?: RouteOptions };
 /** The planner itself couldn't answer, so the same trip may well work on another try. */
 export class PlannerUnavailable extends Error {

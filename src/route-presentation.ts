@@ -76,6 +76,8 @@ function routeSummary(journey: Journey, currentMode: Mode, name: string, schedul
 
 type JourneyCardOptions = {
   currentMode: Mode;
+  /** Whether the list holds trips by different modes, so each has to say its own. */
+  best?: boolean;
   /** What tells the route apart from the other choices, from `routeNames`. */
   name: string;
   scheduled: boolean;
@@ -86,11 +88,11 @@ type JourneyCardOptions = {
   start?: () => void;
 };
 
-export function createJourneyCard(journey: Journey, { currentMode, name, scheduled, number, routeTime, choose, start }: JourneyCardOptions) {
+export function createJourneyCard(journey: Journey, { currentMode, best, name, scheduled, number, routeTime, choose, start }: JourneyCardOptions) {
   const card = element('li', 'journey-card');
   const button = element('button', 'journey');
   button.type = 'button';
-  const label = element('span', 'sr-only', 'Route ' + number + '. ');
+  const label = element('span', 'sr-only', 'Route ' + number + (best ? ', ' + (legName[currentMode] ?? 'Transit') : '') + '. ');
   const metric = element('span', 'journey-metric');
   metric.append(element('strong', '', minutes(journey.duration)));
   if (currentMode !== 'TRANSIT') metric.append(element('span', '', routeChoiceDistance(journey)));

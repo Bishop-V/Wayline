@@ -11,7 +11,7 @@ export type ModeTime =
   | { state: 'none'; reason: string };
 
 type Trip = { duration: number };
-type Entry<T extends Trip> = { trips?: T[]; reason?: string; at: number; reusable: boolean };
+type Entry<T extends Trip> = { trips?: T[]; error?: unknown; at: number; reusable: boolean };
 export type PlanTrips<T extends Trip> = (mode: TravelMode, signal: AbortSignal) => Promise<T[]>;
 
 const modeNames: Record<TravelMode, string> = { WALK: 'walking', BIKE: 'biking', TRANSIT: 'transit', CAR: 'driving' };
@@ -38,6 +38,26 @@ export function noTripReason(mode: TravelMode) {
   return mode === 'TRANSIT' ? 'No transit found' : 'No ' + modeNames[mode] + ' route found';
 }
 
+/** Seconds a trip takes beyond its travel time: getting a bicycle out and locking it, or getting to a car and parking it. */
+const gettingGoing: Record<TravelMode, number> = { WALK: 0, BIKE: 2 * 60, TRANSIT: 0, CAR: 5 * 60 };
+/** Seconds beyond which few would walk or cycle when there's another way. */
+const farthest: Partial<Record<TravelMode, number>> = { WALK: 60 * 60, BIKE: 90 * 60 };
+
+/**
+ * The best trip of each mode, the one that gets there first in front, or for a trip with an arrival time the one that can
+ * leave last.
+ */
+export function bestTrips<T extends Trip & { startTime: string; endTime: string }>(
+  found: Partial<Record<TravelMode, readonly T[]>>, arriveBy = false,
+): { mode: TravelMode; trip: T }[] {
+  const best = travelModes.flatMap((mode) => (found[mode] ?? []).map((trip) => ({
+    mode, trip,
+    rank: (arriveBy ? -Date.parse(trip.startTime) : Date.parse(trip.endTime)) / 1000 + gettingGoing[mode],
+  })).sort((a, b) => a.rank - b.rank).slice(0, 1));
+  const near = best.filter(({ mode, trip }) => trip.duration <= (farthest[mode] ?? Infinity));
+  return (near.length ? near : best).sort((a, b) => a.rank - b.rank).map(({ mode, trip }) => ({ mode, trip }));
+}
+
 const isAbort = (error: unknown) => error instanceof Error && error.name === 'AbortError';
 const reasonOf = (error: unknown) => error instanceof Error && error.message ? error.message : 'Not available';
 
@@ -55,7 +75,7 @@ export function createModeTimes<T extends Trip>({ onChange, now = Date.now }: Mo
   let maxAge = Infinity;
   let controller = new AbortController();
   const entries = new Map<TravelMode, Entry<T>>();
-  const running = new Set<TravelMode>();
+  const running = new Map<TravelMode, Promise<void>>();
   const shown = new Map<TravelMode, ModeTime>();
 
   function show(mode: TravelMode, time: ModeTime) {
@@ -73,7 +93,7 @@ export function createModeTimes<T extends Trip>({ onChange, now = Date.now }: Mo
     }
     const seconds = entry.trips && fastestSeconds(entry.trips);
     show(mode, seconds === undefined
-      ? { state: 'none', reason: entry.reason ?? noTripReason(mode) }
+      ? { state: 'none', reason: entry.error === undefined ? noTripReason(mode) : reasonOf(entry.error) }
       : { state: 'ready', seconds });
   }
 
@@ -112,23 +132,23 @@ export function createModeTimes<T extends Trip>({ onChange, now = Date.now }: Mo
       if (result) {
         entries.set(mode, 'trips' in result
           ? { trips: result.trips, at: now(), reusable }
-          : { reason: reasonOf(result.error), at: now(), reusable: false });
+          : { error: result.error, at: now(), reusable: false });
       }
       showEntry(mode);
     },
+    /** Why a mode has no trips, when asking for them failed. */
+    failure: (mode: TravelMode) => entries.get(mode)?.error,
     /** Trips already found for this mode with its default options, if still fresh. */
     cached(key: string | undefined, mode: TravelMode) {
       if (key === undefined || key !== currentKey) return;
       const entry = entries.get(mode);
       return fresh(entry) && entry!.reusable && entry!.trips?.length ? entry!.trips : undefined;
     },
-    /** Ask for the modes that have no fresh result yet, without repeating requests in flight. */
+    /** Ask for the modes that have no fresh result yet, without repeating requests in flight. Done once each has an answer. */
     fill(key: string, modes: readonly TravelMode[], plan: PlanTrips<T>) {
       if (key !== currentKey) return Promise.resolve();
       const signal = controller.signal;
-      const wanted = modes.filter((mode) => !running.has(mode) && !fresh(entries.get(mode)));
-      return Promise.all(wanted.map(async (mode) => {
-        running.add(mode);
+      const ask = async (mode: TravelMode) => {
         show(mode, { state: 'loading' });
         let result: { trips: T[] } | { error: unknown } | undefined;
         try {
@@ -140,9 +160,11 @@ export function createModeTimes<T extends Trip>({ onChange, now = Date.now }: Mo
         running.delete(mode);
         if (result) entries.set(mode, 'trips' in result
           ? { trips: result.trips, at: now(), reusable: true }
-          : { reason: reasonOf(result.error), at: now(), reusable: false });
+          : { error: result.error, at: now(), reusable: false });
         showEntry(mode);
-      })).then(() => undefined);
+      };
+      for (const mode of modes) if (!running.has(mode) && !fresh(entries.get(mode))) running.set(mode, ask(mode));
+      return Promise.all(modes.map((mode) => running.get(mode))).then(() => undefined);
     },
     /** Forget every result, cancelling requests still running. */
     clear: () => keep(undefined),

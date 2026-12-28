@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createModeTimes, fastestSeconds, formatModeTime, noTripReason, showModeTime } from '../src/mode-times.ts';
+import { bestTrips, createModeTimes, fastestSeconds, formatModeTime, noTripReason, showModeTime } from '../src/mode-times.ts';
 import type { ModeTime, TravelMode } from '../src/mode-times.ts';
 
 type Trip = { duration: number };
@@ -78,15 +78,41 @@ test('requests in flight are not repeated, and results that leave now go stale',
   let calls = 0;
   let finish!: (trips: Trip[]) => void;
   const first = times.fill('a', ['WALK'], () => { calls++; return new Promise<Trip[]>((resolve) => { finish = resolve; }); });
-  await times.fill('a', ['WALK'], async () => { calls++; return []; });
+  // Asking again waits for the answer that's already on its way.
+  let answered = false;
+  const second = times.fill('a', ['WALK'], async () => { calls++; return []; }).then(() => { answered = true; });
+  await Promise.resolve();
+  assert.equal(answered, false);
   finish([{ duration: 600 }]);
-  await first;
+  await Promise.all([first, second]);
   assert.equal(calls, 1);
   assert.ok(times.cached('a', 'WALK'));
   tick(120_000);
   assert.equal(times.cached('a', 'WALK'), undefined);
   await times.fill('a', ['WALK'], async () => { calls++; return [{ duration: 660 }]; });
   assert.equal(calls, 2);
+});
+
+const timed = (start: number, minutes: number) => ({
+  duration: minutes * 60, startTime: new Date(start * 60_000).toISOString(), endTime: new Date((start + minutes) * 60_000).toISOString(),
+});
+
+test('Best lists one trip of each mode, the first to get there in front', () => {
+  const list = (found: Parameters<typeof bestTrips>[0], arriveBy = false) => bestTrips(found, arriveBy).map(({ mode, trip }) => [mode, trip.duration / 60]);
+  // A quick bus that leaves later gets there after a slower one that leaves now, and neither beats the bicycle.
+  assert.deepEqual(list({ CAR: [timed(0, 14), timed(0, 12)], BIKE: [timed(0, 18)], TRANSIT: [timed(30, 10), timed(2, 26)], WALK: [timed(0, 50)] }),
+    [['CAR', 12], ['BIKE', 18], ['TRANSIT', 26], ['WALK', 50]]);
+  // Around the corner, getting to the car and parking takes longer than walking.
+  assert.deepEqual(list({ CAR: [timed(0, 3)], WALK: [timed(0, 6)] }), [['WALK', 6], ['CAR', 3]]);
+  // To arrive by a time, the trip that can leave last comes first.
+  assert.deepEqual(list({ CAR: [timed(40, 20)], TRANSIT: [timed(20, 38)] }, true), [['CAR', 20], ['TRANSIT', 38]]);
+});
+
+test('Best leaves out a long walk or ride only when there is another way', () => {
+  const long = { WALK: [timed(0, 200)], BIKE: [timed(0, 95)] };
+  assert.deepEqual(bestTrips({ ...long, CAR: [timed(0, 30)] }).map(({ mode }) => mode), ['CAR']);
+  assert.deepEqual(bestTrips(long).map(({ mode }) => mode), ['BIKE', 'WALK']);
+  assert.deepEqual(bestTrips({}), []);
 });
 
 let domWindow: Window | undefined;
