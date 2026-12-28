@@ -1,8 +1,8 @@
 //! Each test is a fault that was seen on a real street, drawn as simply as it can be.
 
 use crate::{
-    Bridge, Crossing, Deck, Kerb, Line, SIDEWALK, Shape, Shapes, Street, Walk, Ways,
-    plane::{Cutter, area, intersection},
+    Bridge, Crossing, Deck, Kerb, Line, Point, SIDEWALK, Shape, Shapes, Street, Walk, Ways,
+    plane::{Cutter, area, intersection, ring_area},
     shapes,
 };
 
@@ -421,6 +421,30 @@ fn a_lane_lowers_a_sidewalk_behind_a_lawn_too() {
     let drawn = shapes(&ways);
     assert!((total(&drawn.kerb) - 4.0 * SIDEWALK).abs() < 0.1 && drawn.slope.is_empty());
     assert!(!paved(&drawn, 0.0, 24.0) && paved(&drawn, 2.5, 24.0));
+}
+
+#[test]
+fn a_lane_opens_the_sidewalk_round_a_block() {
+    let around = |corners: [Point; 4]| [&corners[..], &corners[..1]].concat();
+    let block = around([[0.0, 0.0], [100.0, 7.0], [96.0, 70.0], [-5.0, 60.0]]);
+    let inside = around([[7.0, 6.5], [93.0, 12.5], [90.0, 63.0], [2.0, 54.0]]);
+    for step in 0..40 {
+        // The lane comes in somewhere else each time, at another angle.
+        let (at, lean) = (20.0 + f64::from(step) * 1.37, f64::from(step % 9) - 4.0);
+        let ways = Ways {
+            streets: vec![street(&block)],
+            lanes: vec![Street {
+                line: vec![[at, at * 0.07], [at + lean, 40.0]],
+                width: 4.0,
+            }],
+            sidewalks: vec![walk(&inside)],
+            ..Ways::default()
+        };
+        let drawn = shapes(&ways);
+        assert!(!drawn.kerb.is_empty());
+        let closed = |shape: &Shape| shape[1..].iter().any(|hole| ring_area(hole).abs() > 100.0);
+        assert!(!walks(&drawn).iter().any(closed), "closed at {at}");
+    }
 }
 
 #[test]

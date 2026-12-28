@@ -24,6 +24,9 @@ pub(crate) struct Lowered {
     pub(crate) kerb: Vec<Shape>,
     pub(crate) slope: Vec<Shape>,
     pub(crate) tactile: Vec<Shape>,
+    /// What the sidewalk makes way for. It goes past the sidewalk's edges, since a cut that ends
+    /// right on one can leave a hair of it, which closes the ring round a block and fills it.
+    pub(crate) cut: Vec<Shape>,
     /// The lines down the sides.
     pub(crate) seams: Vec<Line>,
     /// Where the slopes meet the curb.
@@ -159,6 +162,7 @@ pub(crate) fn lowered(ways: &Ways, paved: &Vec<Shape>, curbs: &Curbs) -> Lowered
     for kerb in &ways.kerbs {
         lower_for_people(&mut out, *kerb, &lanes, curbs);
     }
+    out.cut = out.kerb.iter().chain(&out.slope).cloned().collect();
     out.kerb = intersection(&union(&out.kerb), paved);
     out.slope = difference(&intersection(&union(&out.slope), paved), &out.kerb);
     out.tactile = intersection(&union(&out.tactile), &out.kerb);
