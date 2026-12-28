@@ -139,3 +139,6 @@ export function syncZoomButtons(
   zoomIn.disabled = !canZoomIn;
   zoomOut.disabled = !canZoomOut;
 }
+
+/** How wide the edge along each side of a bridge is. */
+export const bridgeEdgeWidth: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.7, 16, 1.2, 17, 1.6, 20, 2.8];

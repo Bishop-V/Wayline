@@ -1,5 +1,5 @@
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, VectorSourceSpecification } from 'maplibre-gl';
-import { footpathWidthBand } from './map-detail';
+import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
 import type { mapPalette } from './map-palette';
 import { asset } from './region';
 
@@ -80,7 +80,7 @@ export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecificat
       line(`street_bridge_shadow_${level}`, 'deck_edge', { ...shadow, 'line-width': wide, 'line-opacity': faded }, only),
       { ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification,
       line(`street_bridge_edge_${level}`, 'deck_edge', {
-        'line-color': palette.streetCloseBridgeCasing, 'line-width': ['interpolate', ['linear'], ['zoom'], 17, 1.6, 20, 2.8], 'line-opacity': faded,
+        'line-color': palette.streetCloseBridgeCasing, 'line-width': bridgeEdgeWidth, 'line-opacity': faded,
       }, only),
     ];
   });

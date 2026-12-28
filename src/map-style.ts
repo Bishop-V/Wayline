@@ -1,7 +1,7 @@
 import { language_script_pairs, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { bikeLaneWidth, closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadCap, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, worldView } from './map-detail';
+import { bikeLaneWidth, bridgeEdgeWidth, closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadCap, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, worldView } from './map-detail';
 import type { WidthStops } from './map-detail';
 import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './region';
 import { sideStreetsLayer, sideStreetsSource } from './side-streets';
@@ -306,7 +306,6 @@ const closeBridgeFills = /^roads_bridges_(?:other|minor|minor_access|link|major|
 const closeBridgeCasings = /^roads_bridges_(?:other|minor|link|major|highway)_casing$/;
 /** Tunnel layers styled close in as subtle recessed underground passages in the same slate family. */
 const closeTunnels = /^roads_tunnels_(?:minor|major|highway|link)(?:_casing)?$/;
-const bridgeEdgeWidth: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.7, 16, 1.2, 17, 1.6, 20, 2.8];
 function stepToClose(color: unknown, close: string): ExpressionSpecification {
   if (Array.isArray(color) && (color[0] === 'step' || color[0] === 'interpolate')) {
     return [...color, closeColorZooms[1], close] as ExpressionSpecification;

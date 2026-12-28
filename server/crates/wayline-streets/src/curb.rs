@@ -4,7 +4,8 @@
 use crate::{
     Ways,
     plane::{
-        Cutter, Line, Near, Point, Shape, along, dot, length, line_length, nearest, sub, unit,
+        Cutter, Line, Near, Point, Shape, along, dot, length, line_length, nearest, sub, thinned,
+        unit,
     },
 };
 
@@ -107,12 +108,12 @@ impl Curbs {
         walks: &Walks,
         openings: &[(Line, f64)],
     ) -> Self {
-        let rings: Vec<Line> = road.iter().flatten().map(|ring| steps(ring)).collect();
         let mut near = Near::default();
-        for (at, ring) in rings.iter().enumerate() {
+        for (at, ring) in road.iter().flatten().enumerate() {
             near.add_line(ring, at);
             near.add(ring[ring.len() - 1], ring[0], at);
         }
+        let rings: Vec<Line> = road.iter().flatten().map(|ring| steps(ring)).collect();
         let rings: Vec<Ring<'_>> = rings.iter().map(|ring| Ring::new(ring, openings)).collect();
         let mut marks: Vec<Marks> = rings
             .iter()
@@ -138,7 +139,7 @@ impl Curbs {
         let runs: Vec<Run> = each.flat_map(|(ring, has)| ring.runs(has)).collect();
         let mut walked = Near::default();
         for (at, run) in runs.iter().enumerate() {
-            walked.add_line(&run.points, at);
+            walked.add_line(&thinned(&run.points, 0.001), at);
         }
         let mut curbs = Self {
             runs,
@@ -337,12 +338,12 @@ impl<'a> Ring<'a> {
                 continue;
             }
             let parallel = unit(sub(*b, *a)).is_some_and(|way| dot(way, heading).abs() >= 0.75);
+            if !(parallel || bends) {
+                continue;
+            }
             // A sidewalk belongs to the curb nearest to it, not to one across a narrow strip.
-            let others = out > 1.0
-                && curbs
-                    .nearest(at, WIDEST)
-                    .is_some_and(|(_, d, _)| d < distance - 1.5);
-            if !(parallel || bends) || others {
+            let reach = distance - 1.5;
+            if out > 1.0 && reach > 0.0 && curbs.nearest(at, reach).is_some() {
                 continue;
             }
             if parallel && distance <= USUAL {
