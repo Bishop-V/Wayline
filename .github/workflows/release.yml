@@ -222,6 +222,10 @@ jobs:
           install -m 0755 bins/x86_64/wayline context/amd64/wayline
           install -m 0755 bins/aarch64/wayline context/arm64/wayline
           cp LICENSE context/
+      # The image installs packages, which for ARM runs under emulation here.
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
       - uses: docker/setup-buildx-action@v3
       - name: Check the x86-64 image runs
         run: |

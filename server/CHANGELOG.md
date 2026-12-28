@@ -55,6 +55,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 - Search finds a postcode with or without its space: "t2p1j9" finds addresses in "T2P 1J9". The index is unchanged, so there is nothing to sync.
 - Search finds a numbered street however its number is written: "17th ave" finds "17 Avenue", and "5 st" or "fifth street" finds "5th Street". The index is unchanged, so there is nothing to sync.
+- The container image is built on Ubuntu and carries `osmium`, so `wayline data sync` can join several areas or cut out a city in a container. The image is larger, about 180 MB unpacked.
 - Search finds a name whether or not its apostrophe is typed: "joes diner" finds "Joe's Diner", and "sam's club" finds "Sams Club".
 - Search finds names written out when a short form is typed, such as "40 main st" for "40 Main Street" or "n birch ave" for "North Birch Avenue". The index is unchanged, so there is nothing to sync.
 - `wayline init` switches the `search` and `places` modules on when it is given areas or a map extract, and says to run `wayline data sync` next. A server that starts before that says which data is missing. An existing settings file is unchanged.
