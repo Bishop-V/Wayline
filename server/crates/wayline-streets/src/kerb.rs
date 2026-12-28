@@ -183,6 +183,7 @@ pub(crate) fn lowered(
     paved: &Vec<Shape>,
     curbs: &Curbs,
     crosswalks: &[Crossing],
+    passages: &Vec<Shape>,
 ) -> Lowered {
     let ground = Cutter::new(paved);
     let walls: Vec<Shape> = ways
@@ -190,7 +191,8 @@ pub(crate) fn lowered(
         .iter()
         .map(|ring| vec![ring.clone()])
         .collect();
-    let walls = Cutter::new(&walls);
+    // A lane does go on where a passage takes it through a building.
+    let walls = Cutter::new(&difference(&walls, passages));
     let mut out = Lowered::default();
     for Street { line, width } in &ways.lanes {
         for part in ground.clip(line, true) {

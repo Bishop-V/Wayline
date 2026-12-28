@@ -126,6 +126,7 @@ export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] 
   return [
     // Drawn by nobody: it only has the map ask for the tiles.
     { id: 'street_ready', type: 'fill', source: streetTilesSource, 'source-layer': 'road', minzoom: aheadZoom, maxzoom: streetTilesZoom, paint: { 'fill-opacity': 0 } },
+    area('street_mouth', 'mouth', palette.earth),
     area('street_road', 'road', palette.streetClose),
     ...lots,
     line('street_sidewalk_edge', 'edge', { 'line-color': palette.sidewalkEdge, 'line-width': 1.6 }),
@@ -138,6 +139,13 @@ export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] 
     joint('street_joint_wing', palette.kerbWing, ['==', ['get', 'style'], 'wing']),
     joint('street_joint_surface', surface(palette, 1, palette.sidewalkJoint), ['all', ['has', 'style'], ['!=', ['get', 'style'], 'wing']]),
   ];
+}
+
+/** A way through a building, faint over it: the ground under it is drawn with the streets. */
+export function streetPassageLayers(palette: Palette, closeTiles: boolean): LayerSpecification[] {
+  if (!closeTiles) return [];
+  const through = area('street_passage', 'passage', palette.streetClose);
+  return [{ ...through, paint: { 'fill-color': palette.streetClose, 'fill-opacity': 0.45 } } as LayerSpecification];
 }
 
 /** The colour of what a sidewalk is made of (0), or of the lines on it (1). */
