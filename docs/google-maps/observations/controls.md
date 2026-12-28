@@ -1,0 +1,54 @@
+# Menus, panels and keyboard: seen in Google Maps
+
+Part of the [observations](../observations.md), which say how to add one.
+
+## Map menu and measuring
+
+| Seen in Google Maps | Seen | Wayline today |
+|---|---|---|
+| Clicking "What's here?" in the right-click menu drops a pin and opens a compact bottom-centre card with a Street View thumbnail, neighbourhood/area name, clickable coordinates, circular Directions and Share buttons, and a Close (`×`) button. | 2026-12-14 | **Matches** the compact bottom-centre dropped-pin card with area name, nearby address, coordinates, Directions and Share ([index.html](../../../index.html)); no Street View thumbnail on the card. |
+| Right-clicking while measuring replaces "Measure distance" with "Distance to here" and "Clear measurement". Hovering a measured point shows "Drag to change, click to remove", and clicking a point removes it. Closing a polygon by clicking back on the first point shows "Total area" (metric and imperial) above "Total distance" in the bottom card. | 2026-12-14 | **Matches.** Right-clicking during measurement offers "Distance to here" and "Clear measurement", points show drag/remove/close tooltips, a running distance pill sits beside the last point, and clicking point 1 with 3+ points closes and shades the polygon with "Total area" above "Total distance" ([map-measure.ts](../../../src/map-measure.ts), [map-view.ts](../../../src/map-view.ts), [main.ts](../../../src/main.ts)). |
+
+## Layers and controls
+
+| Seen in Google Maps | Seen | Wayline today |
+|---|---|---|
+| The bottom-left Layers square (`75×75 px`) flips its label to "Satellite" on hover and opens a strip (Terrain, Traffic, Transit, Biking, More); Traffic and Biking disable at continent zoom (z4) and enable at city zoom (z10). Clicking switches to Satellite and renames the square "Map". | 2026-12-14 | **Matches** the hover strip and More panel (PR #42, [map-layers-ui.ts](../../../src/map-layers-ui.ts)); Traffic stays greyed out everywhere because there is no free worldwide source. |
+| On the bottom right, Show Your Location sits above Zoom +/− (hover tooltip "Zoom / Show slider"), with Pegman and a "Show imagery" chevron to their left. Clicking "Show imagery" opens an "Explore this area" strip; the chevron hides while a search results panel is open. Clicking Pegman highlights blue Street View lines and opens an Images legend. | 2026-12-14 | **Partly.** Locate and Zoom +/− sit at the bottom right; Street photos are toggled from Map details rather than a draggable figure, and there is no "Explore this area" photo strip. |
+| At world zoom with no traffic data in view, the "This area" card says "No traffic information to display" (Vancouver, signed-out desktop web, `1440×900`). | 2026-12-14 | **Won't match**: Wayline has no live traffic data; its This area card shows weather, and hides below MapLibre zoom 7, where one forecast can't stand for the whole view. |
+| The address bar follows what's on screen: `@lat,lng,zoom` updates as the map moves, and opening a place, a search or directions changes the path (`/place/…`, `/search/…`, `/dir/…`), so the browser's Back button steps back through them and any moment can be bookmarked (Vancouver, signed-out desktop web, `1440×900`). | 2026-12-14 | **Partly.** The address follows the screen in Wayline's own hash shape ([address.ts](../../../src/address.ts)): the open panel (`pin=…&place=…` for a place or dropped pin, `q=…` for a search, the `stop=…` directions link or `dir`, `list=saved` or `list=recents`), then `map=zoom/lat/lon`. Moving the map rewrites the current entry once it stops; opening a different place, search, directions or list adds an entry, so Back and Forward step through them and reloading or opening a copied address brings the same panel and view back. Changes inside one panel (the travel mode, a route option, the stops) rewrite the entry instead of adding one. Closing a panel also adds an entry, so Back reopens it; this is Wayline's choice, not checked against Google. Wayline doesn't match: Google's path-style addresses (Wayline keeps hash links so older share links still open), search filters and category options beyond the search words, and directions restored from the address are framed on the route instead of the saved map position. As in shared directions, a trip from your own location is written `here`, never as coordinates. The words of a search now show in the address and the browser's history. |
+
+## Recents
+
+| Seen in Google Maps | Seen | Wayline today |
+|---|---|---|
+| The left slim rail is `72 px` wide and holds the hamburger Menu button at the top (there is no Menu button inside the search box), followed by Saved, Recents (disabled until a place or route is viewed), recent shortcut items below Recents, and Get app at the bottom. Each recent item is `72 × 64 px` with a `32 × 32 px` photo thumbnail for a single place; two or more places in the same city collapse into a city group with two overlapping `28 × 28 px` thumbnails and a count badge. Labels sit in a `56 px` wide box clamped to 2 lines (or 1 on short labels) with ellipsis and `word-break: break-word` (so long words can split mid-word). | 2026-12-14 | **Partly.** Side bar is 56–72 px wide with Menu, Saved and Recents (PR #42, PR #64, [recents.ts](../../../src/recents.ts)), using 44 px tiles. Wayline deliberately avoids breaking mid-word (long single words clip with "…") and doesn't collapse places into city thumbnail stacks. |
+| "More" under recent history, or Recents in the side bar, opens a full Recents panel. Entries are grouped by day, each has a checkbox, and the panel offers Select all, Copy links and Directions for the selected places. | 2026-12-12 | **Matches** on the web (PR #52, [recents.ts](../../../src/recents.ts)): grouped by day, a checkbox and a remove button on each, Select all, copy links and directions. The Android app has no Recents. |
+| Recents shows each place with its category icon, the same icons the map uses. | 2026-12-12 | **Partly.** In the side bar and the Recents panel, a place with a category shows that category's map glyph in white on a tile of its pin colour; towns, areas and uncategorised places get a plain icon on a white tile (PR #64, [recents.ts](../../../src/recents.ts)). A place with a photo still shows the photo instead. |
+| A place's photo leads wherever the place is shown with a picture: at the top of its place page, in the card that opens over its pin, and in Recents. Ash reported The Columbia in New Westminster showing a photo under Photos but not in those places. | 2026-12-14 | **Matches** (PR #76). Outside the imported photo index (any city outside the region), the place's own Commons photos, found through its Wikidata item with its main image first, now fill the cover, the pin card, Recents and the cards on a town's page. A place page waits up to 1.2 s for them; a photo that arrives later still becomes the cover and the Recents picture ([commons-live.ts](../../../src/commons-live.ts)). Places with no Wikidata item and no indexed photo still have none. |
+
+## Saved lists
+
+| Seen in Google Maps | Seen | Wayline today |
+|---|---|---|
+| On the web, Save on a place page opens a small menu of your lists rather than saving straight away. Ash's screenshot shows Want to go, Favorites, Travel plans, Starred places and Saved places, each with its icon and the word Private under its name, a tick beside each list the place is on, and a New list row at the bottom. | 2026-12-14 | **Matches** ([saved-lists-ui.ts](../../../src/saved-lists-ui.ts)). Save opens a picker of every list with its icon, name, "Private" and how many places it holds, a tick box for each, and a New list box. Wayline's starter lists are Favourites, Want to go, Trips and Saved places. |
+
+## Account
+
+| Seen in Google Maps | Seen | Wayline today |
+|---|---|---|
+| Clicking the profile picture at the top right (desktop web, signed in) opens a dark rounded card under it, with a close button: a large picture with a pencil badge, the name and the account's address, a "Manage your … Account" button, "Add another account", "Sign out", an upgrade offer, and Privacy Policy and Terms of Service links at the bottom. Seen in Ash's screenshot. | 2026-12-21 | **Partly** ([account.ts](../../../src/account.ts)): picture with a pencil, name and `@username`, **Account settings**, **Sign out** and a **Privacy** link, in Wayline's own panel style. No second accounts, offers or terms. |
+
+## Keyboard
+
+| Seen in Google Maps | Seen | Wayline today |
+|---|---|---|
+| Pressing `Ctrl+/` or `?` (`Shift+/`) with the map focused opens the Keyboard Shortcuts dialog with two groups — **Everywhere**: arrow keys (move), `+`/`-` (zoom), `Esc` (close popup), `Ctrl+Shift+L` (Show Your Location), `Ctrl+Shift+H` (Get help), `Ctrl+Shift+F` (Send feedback), `Ctrl+Shift+E` (Share or embed map), `/` (jump to search box); **Map**: `.` (show/hide menu), `,` (show/hide side panel), `Ctrl+Shift+1`..`5` (toggle satellite, traffic, transit, bicycling, terrain), `Ctrl+Shift+D` (add destination). | 2026-12-14 | **Partly.** `Ctrl+/` and `?` open Wayline's Keyboard shortcuts dialog (also in the main menu), arrows pan, `+`/`-`/`=` zoom, `/` focuses search cleanly, `Escape` closes panels and popups, `.` toggles the menu, `,` toggles the side panel, `Ctrl+Shift+L` locates, `Ctrl+Shift+E` copies the current link, `Ctrl+Shift+D` opens Directions or adds a stop, and `Ctrl+Shift+1`/`3`/`4`/`5` toggle Satellite, Transit, Biking and Terrain ([keyboard-shortcuts.ts](../../../src/keyboard-shortcuts.ts), [main.ts](../../../src/main.ts), [map-layers-ui.ts](../../../src/map-layers-ui.ts)). Help/feedback and Traffic (`2`) aren't bound. |
+| `Escape` closes modal popups (such as Keyboard Shortcuts or Get app), but does not close the search suggestions dropdown, a place page, or the Directions panel. | 2026-12-14 | **Won't match** (goes further). Wayline closes the search dropdown, place page, directions, Recents and Saved panels on `Escape` regardless of focus (PR #85, PR #94) for smoother keyboard use. |
+| Pressing `Tab` onto the map canvas shows a centred teal outlined square, a bottom card listing numbered places (`1`–`5`) inside the square, and an ARIA alert announcing how to open each with a number key. | 2026-12-14 | **Doesn't match.** Focusing the map supports arrow panning and `+`/`-` zoom, without the numbered-square mode. |
+
+## OpenStreetMap conventions checked the same day
+
+Not a Google Maps observation, but settled while comparing: US and Canadian phone numbers are written `+1-NXX-NXX-NXXX`, with a hyphen after the +1, which is the form the OpenStreetMap wiki prefers ([Key:phone][osm-phone], checked 2026-12-12). Wayline saves numbers that way (PR #47, [phone.ts](../../../src/phone.ts)).
+
+[osm-phone]: https://wiki.openstreetmap.org/wiki/Key:phone
