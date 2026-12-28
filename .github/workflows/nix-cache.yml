@@ -57,6 +57,12 @@ jobs:
           # dependencies that no host downloads. The step below pushes only the packages and what
           # they need to run.
           skipPush: true
+      - uses: nix-community/cache-nix-action@v7
+        if: env.HAS_TOKEN == 'true'
+        with:
+          primary-key: nix-cache-${{ matrix.arch }}-${{ hashFiles('flake.lock', 'server/Cargo.lock', 'package-lock.json') }}
+          restore-prefixes-first-match: nix-cache-${{ matrix.arch }}-
+          gc-max-store-size: 4G
       - name: Build and push what a host downloads
         if: env.HAS_TOKEN == 'true'
         run: |
