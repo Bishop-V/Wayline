@@ -40,13 +40,13 @@ const place = (name: string, lon: number, lat: number): Place => ({
   source: 'osm',
 });
 
-const journey = (duration: number, name: string): Journey => ({
+const journey = (duration: number, name: string, mode: Mode = 'CAR'): Journey => ({
   duration,
   transfers: 0,
   startTime: '2026-01-01T12:00:00Z',
   endTime: new Date(Date.parse('2026-01-01T12:00:00Z') + duration * 1000).toISOString(),
   legs: [{
-    mode: 'CAR',
+    mode,
     duration,
     distance: 1200,
     startTime: '2026-01-01T12:00:00Z',
@@ -60,6 +60,7 @@ const journey = (duration: number, name: string): Journey => ({
 
 function setup(options: {
   mode?: Mode;
+  best?: boolean;
   routeView?: boolean;
   planRoute?: (places: Place[], travelMode: Mode, signal: AbortSignal) => Promise<Journey[]>;
   coverageProblem?: () => Error | undefined;
@@ -103,6 +104,7 @@ function setup(options: {
     map: () => ({ setRoute: () => { mapCleared.count++; } }) as unknown as import('../src/map-renderer.ts').MapView,
     isRouteView: () => routeView,
     mode: () => currentMode,
+    best: () => options.best ?? false,
     inputs,
     endpoints,
     sides: () => ['from', 'to'],
@@ -206,6 +208,30 @@ test('a planner that can’t be reached offers another try, and a trip with no r
   await directions.run();
   assert.match(win.document.getElementById('route-status')!.textContent!, /^No route found/);
   assert.equal(retry(), null);
+});
+
+test('Best lists the best trip of each mode, and says when nothing leads there', async () => {
+  const minutes: Partial<Record<Mode, number>> = { CAR: 10, BIKE: 25, WALK: 55 };
+  const { directions, endpoints, active, hidden, text } = setup({
+    best: true,
+    planRoute: async (_places, travelMode) => {
+      const duration = minutes[travelMode];
+      return duration ? [journey(duration * 60, 'End', travelMode), journey(duration * 60 + 300, 'End', travelMode)] : [];
+    },
+  });
+  endpoints.from = place('Start', 0, 0);
+  endpoints.to = place('End', 0.01, 0.01);
+  await directions.run();
+  const rows = () => [...win.document.querySelectorAll('.journey')].map((row) => row.querySelector('.sr-only')!.textContent);
+  assert.deepEqual(rows(), ['Route 1, Drive. ', 'Route 2, Cycle. ', 'Route 3, Walk. ']);
+  assert.equal(active()?.legs[0].mode, 'CAR');
+  assert.equal(hidden('route-along'), false);
+
+  for (const mode of ['CAR', 'BIKE', 'WALK'] as const) delete minutes[mode];
+  endpoints.to = place('End', 0.02, 0.02);
+  await directions.run();
+  assert.equal(text('route-status'), 'No route found between these points.');
+  assert.deepEqual(rows(), []);
 });
 
 test('renderJourneys shows empty-state copy for transit and street modes', () => {

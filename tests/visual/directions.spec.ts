@@ -24,3 +24,16 @@ test('places along a route are searched from a bar over the map, or under the ro
   await expect(routes).toBeVisible();
   await expect(field).toHaveValue('');
 });
+
+test('directions open on Best, which lists a trip of each mode', async ({ page }, testInfo) => {
+  await openTown(page);
+  await page.getByRole('button', { name: 'Directions', exact: true }).first().click();
+  await expect(page.getByRole('radio', { name: 'Best' })).toBeChecked();
+  await page.locator('#route-from').fill('0.020000, 0.020898');
+  await page.locator('#route-to').fill('0.014610, 0.037966');
+  await page.locator('#route-to').press('Enter');
+  const trips = page.getByRole('list', { name: 'Route choices' });
+  await expect(trips.getByRole('button', { name: /^Route \d, Drive/ })).toHaveCount(1);
+  await expect(trips.getByRole('button', { name: /^Route \d, Walk/ })).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('best.png') });
+});

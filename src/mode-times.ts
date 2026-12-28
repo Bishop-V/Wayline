@@ -11,7 +11,7 @@ export type ModeTime =
   | { state: 'none'; reason: string };
 
 type Trip = { duration: number };
-type Entry<T extends Trip> = { trips?: T[]; reason?: string; at: number; reusable: boolean };
+type Entry<T extends Trip> = { trips?: T[]; error?: unknown; at: number; reusable: boolean };
 export type PlanTrips<T extends Trip> = (mode: TravelMode, signal: AbortSignal) => Promise<T[]>;
 
 const modeNames: Record<TravelMode, string> = { WALK: 'walking', BIKE: 'biking', TRANSIT: 'transit', CAR: 'driving' };
@@ -25,17 +25,37 @@ export function fastestSeconds(trips: readonly Trip[]) {
   return best;
 }
 
-/** Short time for a mode tab: "42 min", "1 h 5 min", "2 h". */
-export function formatModeTime(seconds: number) {
+/** How long a trip takes: "42 min", "1 h 5 min", "2 h". `short` leaves out the last "min" after hours, for a narrow tab. */
+export function formatModeTime(seconds: number, short = false) {
   const minutes = Math.max(1, Math.round(seconds / 60));
   if (minutes < 60) return minutes + ' min';
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return hours + ' h' + (rest ? ' ' + rest + ' min' : '');
+  return hours + ' h' + (rest ? ' ' + rest + (short ? '' : ' min') : '');
 }
 
 export function noTripReason(mode: TravelMode) {
   return mode === 'TRANSIT' ? 'No transit found' : 'No ' + modeNames[mode] + ' route found';
+}
+
+/** Seconds a trip takes beyond its travel time: getting a bicycle out and locking it, or getting to a car and parking it. */
+const gettingGoing: Record<TravelMode, number> = { WALK: 0, BIKE: 2 * 60, TRANSIT: 0, CAR: 5 * 60 };
+/** Seconds beyond which few would walk or cycle when there's another way. */
+const farthest: Partial<Record<TravelMode, number>> = { WALK: 60 * 60, BIKE: 90 * 60 };
+
+/**
+ * The best trip of each mode, the one that gets there first in front, or for a trip with an arrival time the one that can
+ * leave last.
+ */
+export function bestTrips<T extends Trip & { startTime: string; endTime: string }>(
+  found: Partial<Record<TravelMode, readonly T[]>>, arriveBy = false,
+): { mode: TravelMode; trip: T }[] {
+  const best = travelModes.flatMap((mode) => (found[mode] ?? []).map((trip) => ({
+    mode, trip,
+    rank: (arriveBy ? -Date.parse(trip.startTime) : Date.parse(trip.endTime)) / 1000 + gettingGoing[mode],
+  })).sort((a, b) => a.rank - b.rank).slice(0, 1));
+  const near = best.filter(({ mode, trip }) => trip.duration <= (farthest[mode] ?? Infinity));
+  return (near.length ? near : best).sort((a, b) => a.rank - b.rank).map(({ mode, trip }) => ({ mode, trip }));
 }
 
 const isAbort = (error: unknown) => error instanceof Error && error.name === 'AbortError';
@@ -55,7 +75,7 @@ export function createModeTimes<T extends Trip>({ onChange, now = Date.now }: Mo
   let maxAge = Infinity;
   let controller = new AbortController();
   const entries = new Map<TravelMode, Entry<T>>();
-  const running = new Set<TravelMode>();
+  const running = new Map<TravelMode, Promise<void>>();
   const shown = new Map<TravelMode, ModeTime>();
 
   function show(mode: TravelMode, time: ModeTime) {
@@ -73,7 +93,7 @@ export function createModeTimes<T extends Trip>({ onChange, now = Date.now }: Mo
     }
     const seconds = entry.trips && fastestSeconds(entry.trips);
     show(mode, seconds === undefined
-      ? { state: 'none', reason: entry.reason ?? noTripReason(mode) }
+      ? { state: 'none', reason: entry.error === undefined ? noTripReason(mode) : reasonOf(entry.error) }
       : { state: 'ready', seconds });
   }
 
@@ -112,23 +132,23 @@ export function createModeTimes<T extends Trip>({ onChange, now = Date.now }: Mo
       if (result) {
         entries.set(mode, 'trips' in result
           ? { trips: result.trips, at: now(), reusable }
-          : { reason: reasonOf(result.error), at: now(), reusable: false });
+          : { error: result.error, at: now(), reusable: false });
       }
       showEntry(mode);
     },
+    /** Why a mode has no trips, when asking for them failed. */
+    failure: (mode: TravelMode) => entries.get(mode)?.error,
     /** Trips already found for this mode with its default options, if still fresh. */
     cached(key: string | undefined, mode: TravelMode) {
       if (key === undefined || key !== currentKey) return;
       const entry = entries.get(mode);
       return fresh(entry) && entry!.reusable && entry!.trips?.length ? entry!.trips : undefined;
     },
-    /** Ask for the modes that have no fresh result yet, without repeating requests in flight. */
+    /** Ask for the modes that have no fresh result yet, without repeating requests in flight. Done once each has an answer. */
     fill(key: string, modes: readonly TravelMode[], plan: PlanTrips<T>) {
       if (key !== currentKey) return Promise.resolve();
       const signal = controller.signal;
-      const wanted = modes.filter((mode) => !running.has(mode) && !fresh(entries.get(mode)));
-      return Promise.all(wanted.map(async (mode) => {
-        running.add(mode);
+      const ask = async (mode: TravelMode) => {
         show(mode, { state: 'loading' });
         let result: { trips: T[] } | { error: unknown } | undefined;
         try {
@@ -140,9 +160,11 @@ export function createModeTimes<T extends Trip>({ onChange, now = Date.now }: Mo
         running.delete(mode);
         if (result) entries.set(mode, 'trips' in result
           ? { trips: result.trips, at: now(), reusable: true }
-          : { reason: reasonOf(result.error), at: now(), reusable: false });
+          : { error: result.error, at: now(), reusable: false });
         showEntry(mode);
-      })).then(() => undefined);
+      };
+      for (const mode of modes) if (!running.has(mode) && !fresh(entries.get(mode))) running.set(mode, ask(mode));
+      return Promise.all(modes.map((mode) => running.get(mode))).then(() => undefined);
     },
     /** Forget every result, cancelling requests still running. */
     clear: () => keep(undefined),
@@ -165,7 +187,7 @@ export function showModeTime(container: ParentNode, travelMode: TravelMode, time
   label.dataset.state = time.state;
   label.removeAttribute('title');
   if (time.state === 'ready') {
-    label.textContent = formatModeTime(time.seconds);
+    label.textContent = formatModeTime(time.seconds, true);
   } else if (time.state === 'none') {
     label.title = time.reason;
     const dash = span('—');

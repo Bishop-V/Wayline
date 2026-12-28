@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
-import type { Mode } from '../src/motis.ts';
+import type { Mode, ModeChoice } from '../src/motis.ts';
 import type { Place } from '../src/places.ts';
 import type { Endpoint } from '../src/route-stops.ts';
 
@@ -68,11 +68,13 @@ function setup(initialMode: Mode = 'CAR', initialCyclingElevation = false) {
     <p id="route-stop-status"></p>
     <div id="route-transit-options" hidden></div>
     <div id="route-avoid" hidden><label data-avoid-mode="CAR"><input type="checkbox" value="tolls"></label><label data-avoid-mode="BIKE"><input type="checkbox" value="busy-roads"></label></div>
+    <fieldset id="route-preferences">
     <label data-transit-preference hidden><input type="radio" name="route-preference" value="transit"></label>
     <label data-accessible-preference hidden><input type="radio" name="route-preference" value="accessible"></label>
     <label data-bike-preference hidden><input type="radio" name="route-preference" value="bike"></label>
     <label data-drive-preference hidden><input type="radio" name="route-preference" value="drive"></label>
     <label><input type="radio" name="route-preference" value="recommended" checked></label>
+    </fieldset>
   </form>`;
 
   const form = win.document.getElementById('route-form') as unknown as HTMLFormElement;
@@ -190,6 +192,9 @@ test('mode updates toggle transit, avoid and route preference options', () => {
   assert.equal(hidden('route-transit-options'), false);
   assert.equal(form.querySelector<HTMLLabelElement>('[data-transit-preference]')!.hidden, false);
   assert.equal(form.querySelector<HTMLLabelElement>('[data-accessible-preference]')!.hidden, false);
+
+  setMode('BEST');
+  assert.equal(hidden('route-transit-options') && hidden('route-avoid') && hidden('route-preferences'), true);
 });
 
 test('move, reverse, insert and clear keep text and endpoints in step', () => {

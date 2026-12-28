@@ -40,7 +40,7 @@ import type { DriveAlertKind } from './drive-alert-settings';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
-import { decodeLine, geocode, nearbyAddress, routeDistance } from './motis';
+import { decodeLine, geocode, journeyMode, nearbyAddress, routeDistance } from './motis';
 import { parseAvoid, readAvoid, saveAvoid } from './route-avoid';
 import type { AvoidOption } from './route-avoid';
 import { panelKey, parseAddress, readLinkedStop, writeLinkedStop } from './address';
@@ -51,7 +51,7 @@ import type { LinkStop, RouteLink } from './route-link';
 import { createRouteSearchPanel, journeyRouteLine } from './route-search';
 import { planRoute } from './routing';
 import type { StreetMode } from './valhalla';
-import type { Journey, Mode } from './motis';
+import type { Journey, Mode, ModeChoice } from './motis';
 import { setupOfflineMenu } from './offline-menu';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours, serverHoursStatus } from './place-hours';
@@ -790,7 +790,7 @@ function directionsThrough(places: Place[]) {
   }
   const [start, ...stops] = places.slice(0, maxDestinations + 1);
   // Transit plans one destination, so several stops are driven, as on Google Maps.
-  if (stops.length > 1 && mode() === 'TRANSIT') setMode('CAR');
+  if (stops.length > 1 && modeChoice() === 'TRANSIT') setMode('CAR');
   pendingRouteOrigin = undefined;
   directions.reset();
   routeStatus.textContent = '';
@@ -1519,17 +1519,23 @@ const searchPanel = createSearchPanel(byId('view-explore'), {
   geocodeEverywhere,
 });
 
-const mode = () => new FormData(routeForm).get('mode') as Mode;
-function setMode(next: Mode) {
+const modeChoice = () => new FormData(routeForm).get('mode') as ModeChoice;
+/** The mode of the trip being looked at, which under Best is the chosen trip's. */
+function mode(): Mode {
+  const choice = modeChoice();
+  if (choice !== 'BEST') return choice;
+  return activeJourney ? journeyMode(activeJourney) : 'CAR';
+}
+function setMode(next: ModeChoice) {
   const choice = routeForm.querySelector<HTMLInputElement>('input[name="mode"][value="' + next + '"]');
   if (choice) choice.checked = true;
 }
-// Directions open in the mode picked last, and in driving the first time.
-setMode(readLocal<Mode>('route-mode', 'CAR'));
+// Directions open in the mode picked last, and with the best of them the first time.
+setMode(readLocal<ModeChoice>('route-mode', 'BEST'));
 const routeStops = createRouteStops(routeForm, {
   inputs: routeInputs,
   endpoints,
-  mode,
+  mode: modeChoice,
   cyclingElevation: () => directions.cyclingElevation,
   closeSuggestions: () => routeSuggestions.close(),
   resetRoute: () => directions.reset(),
@@ -1606,6 +1612,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   map: () => mapView,
   isRouteView: () => view === 'route',
   mode,
+  best: () => modeChoice() === 'BEST',
   inputs: routeInputs,
   endpoints,
   sides: () => routeStops.sides(),
@@ -2123,7 +2130,7 @@ routeForm.addEventListener('change', (event) => {
   }
   if (event.target === routeTiming) syncRouteTiming();
   if (modeChanged) {
-    storeLocal('route-mode', mode());
+    storeLocal('route-mode', modeChoice());
     routeStops.update();
   }
   // Also plans with stops that were typed but not picked, as Enter does.
