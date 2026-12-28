@@ -34,6 +34,7 @@ The basemap says that a street is on a bridge, but not how high. What it keeps i
 - `kerb.rs`: kerbs lowered for lanes, and for people where that is mapped
 - `crossing.rs`: crosswalks
 - `deck.rs`: bridges
+- `rooftop.rs`: stairs and short walks that stay inside one building, which aren't drawn
 - `walkway.rs`: the paths on bridges
 - `plane.rs`: polygons and lines in metres, on `i_overlay`
 - `tile.rs`: reading the basemap's tiles at zoom 15 and writing tiles at zoom 16

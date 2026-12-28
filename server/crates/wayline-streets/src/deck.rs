@@ -46,6 +46,9 @@ const STREETED: f64 = 0.25;
 const UNDER: f64 = 8.0;
 /// Two bridges' outlines that are this near to each other touch.
 const TOUCH: f64 = 0.4;
+/// Streets that meet and run nearer to each other's way than this are two halves or a fork. This
+/// is the cosine of 35 degrees.
+const ALIKE: f64 = 0.82;
 /// A bridge lies over the street it comes down to for this long.
 const LAP: f64 = 1.2;
 /// The smallest hole a whole bridge has, in square metres.
@@ -288,10 +291,13 @@ fn opened(deck: &Deck, other: &Deck, cross: bool) -> Vec<Shape> {
     let mut places: Vec<Point> = meets(one, two);
     places.extend::<Vec<Point>>(meets(two, one));
     // The two halves of a divided bridge have hardly a gap between them, and no edges in there.
+    // Streets that meet at a corner keep their edges right up to it.
     let more = if places.is_empty() {
         HALVES * 2.0
-    } else {
+    } else if places.iter().any(|p| alike(*p, one, two)) {
         HALVES
+    } else {
+        0.1
     };
     let body = stroke(two, other.street.width + more);
     if !cross {
@@ -302,6 +308,21 @@ fn opened(deck: &Deck, other: &Deck, cross: bool) -> Vec<Shape> {
         .map(|p| boxed(p, [1.0, 0.0], [-LANDING, LANDING], [-LANDING, LANDING]))
         .collect();
     intersection(&body, &union(&around))
+}
+
+/// Whether two lines run much the same way where they meet.
+fn alike(at: Point, one: &Line, other: &Line) -> bool {
+    let way = |line: &Line| {
+        let steps = line.windows(2);
+        let step = steps.min_by(|a, b| {
+            let off = |s: &[Point]| nearest(at, s[0], s[1]).1;
+            off(a).total_cmp(&off(b))
+        });
+        step.and_then(|s| unit(sub(s[1], s[0])))
+    };
+    way(one)
+        .zip(way(other))
+        .is_some_and(|(a, b)| dot(a, b).abs() > ALIKE)
 }
 
 /// A deck's two sides, without what is inside `open`.

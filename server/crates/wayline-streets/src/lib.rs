@@ -15,6 +15,8 @@
 //! 4. **Only the ground is joined.** Bridges and tunnels open the curb where they leave the ground
 //!    and are no part of the roadbed, and two bridges that cross without meeting stay two.
 
+#[cfg(test)]
+mod corner_tests;
 mod crossing;
 mod curb;
 mod deck;
@@ -26,6 +28,9 @@ mod path_tests;
 mod plane;
 mod plaza;
 mod roadbed;
+mod rooftop;
+#[cfg(test)]
+mod rooftop_tests;
 mod shade;
 mod slab;
 mod source;
@@ -366,6 +371,10 @@ fn led_on(line: &Line, sidewalk: &Cutter) -> Line {
 
 /// Works out the shapes.
 pub fn shapes(ways: &Ways) -> Shapes {
+    let ways = &Ways {
+        walkways: rooftop::leading(ways),
+        ..ways.clone()
+    };
     let roadbed::Roadbed {
         road,
         solid,
