@@ -27,6 +27,8 @@
   { "name": "vancouver-nelson-mainland", "map": "18.6/49.27680/-123.11930" },
   { "name": "vancouver-nelson-cambie", "map": "17.8/49.27620/-123.11810" },
   { "name": "vancouver-cambie-bridge-pacific", "map": "17.8/49.27405/-123.11570" },
+  { "name": "vancouver-cambie-bridge-pacific-dark", "map": "17.8/49.27405/-123.11570", "dark": true },
+  { "name": "vancouver-cambie-bridge-overview", "map": "16.2/49.27450/-123.11580" },
   { "name": "vancouver-broughton-eihu-closeup", "map": "19.8/49.28840/-123.12945" },
   { "name": "vancouver-kingsway-angled-lanes", "map": "20.2/49.24482/-123.06411" }
 ]

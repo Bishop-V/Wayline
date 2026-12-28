@@ -198,8 +198,9 @@ test('local streets are flat until close in, and main roads turn white with a da
   assert.ok(contrast(palette.major_casing_late, palette.major) >= 1.8);
   const layers = mapStyle('light').layers as { id: string; paint?: Record<string, unknown> }[];
   const opacity = (id: string) => layers.find((layer) => layer.id === id)!.paint?.['line-opacity'];
-  for (const id of ['roads_minor_casing', 'roads_bridges_minor_casing']) {
-    assert.deepEqual(opacity(id), ['step', ['zoom'], 0, 16, 1], id);
+  assert.deepEqual(opacity('roads_minor_casing'), ['step', ['zoom'], 0, 16, 1], 'roads_minor_casing');
+  for (const id of ['roads_bridges_minor_casing', 'roads_bridges_major_casing']) {
+    assert.equal(opacity(id), 1, id);
   }
   // Parks and water stay clearly apart from the land.
   assert.ok(contrast(palette.park_b, palette.background) >= 1.2);
@@ -345,6 +346,20 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
     assert.ok(at('bridge_cycleway') > at('bridge_footpath'));
     const bridgeOther = style.layers[at('roads_bridges_other')];
     assert.ok(bridgeOther.type === 'line' && !bridgeOther.paint?.['line-dasharray']);
+    // Elevated bridges keep lifted deck fills, opaque butt-capped parapet casings, and ambient drop shadows beneath them.
+    for (const id of ['roads_bridges_other', 'roads_bridges_minor', 'roads_bridges_link', 'roads_bridges_major', 'roads_bridges_highway']) {
+      const shadowId = `${id}_shadow`;
+      const casingId = `${id}_casing`;
+      const shadow = style.layers[at(shadowId)];
+      const casing = style.layers[at(casingId)];
+      const fill = style.layers[at(id)];
+      assert.ok(shadow?.type === 'line' && shadow.layout?.['line-cap'] === 'butt' && shadow.paint?.['line-blur'], shadowId);
+      assert.ok(at('buildings') < at(shadowId) && at(shadowId) < at(casingId) && at(casingId) < at(id), `${shadowId} ordering`);
+      assert.ok(casing?.type === 'line' && casing.layout?.['line-cap'] === 'butt' && casing.paint?.['line-opacity'] === 1, casingId);
+      assert.ok(JSON.stringify(casing.paint?.['line-color']).includes(mapPalette(theme).streetCloseBridgeCasing), `${casingId} color`);
+      assert.ok(fill?.type === 'line' && fill.layout?.['line-cap'] === 'butt', id);
+      assert.ok(JSON.stringify(fill.paint?.['line-color']).includes(mapPalette(theme).streetCloseBridge), `${id} color`);
+    }
     // Tunnels use subtle recessed slate fill with dashed casing close in.
     const tunnelFill = style.layers[at('roads_tunnels_minor')];
     const tunnelCasing = style.layers[at('roads_tunnels_minor_casing')];
