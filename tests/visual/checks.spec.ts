@@ -64,6 +64,20 @@ test('main roads between towns show on the zoomed-out map', async ({ page }) => 
   }
 });
 
+test('streets keep their sidewalks when the server can’t work them out', async ({ page }) => {
+  await page.route('**/maps/streets/**', (route) => route.abort());
+  // The demo basemap is blank, so the sidewalk comes from the street markings.
+  const { lon, lat } = cafe;
+  await page.route('**/street-markings/*.json', (route) => route.fulfill({ json: route.request().url().endsWith('cells.json')
+    ? { size: 0.05, cells: ['0_0'] }
+    : { type: 'FeatureCollection', features: [{
+      type: 'Feature', properties: { marking: 'sidewalk', surface: 'brick' },
+      geometry: { type: 'LineString', coordinates: [[lon - 0.0008, lat - 0.0003], [lon + 0.0008, lat - 0.0003]] },
+    }] } }));
+  await openTown(page, `18/${lat}/${lon}`);
+  await expect.poll(() => mapPixels(page, mapPalette('light').surfaces.brick[0])).toBeGreaterThan(500);
+});
+
 test('place pins show once the page has loaded, without moving the map', async ({ page }) => {
   await openTown(page);
   const cafePin = pin(page, 'Harbour Light Cafe');

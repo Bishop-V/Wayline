@@ -63,11 +63,17 @@ fn marking(feature: &Value) -> Option<Marking> {
 }
 
 impl Markings {
-    /// The markings in a `GeoJSON` file. What it doesn't understand is left out.
+    /// The markings in a `GeoJSON` file.
     pub fn read(path: &Path) -> anyhow::Result<Self> {
-        let text = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        let all: Value =
-            serde_json::from_slice(&text).with_context(|| format!("reading {}", path.display()))?;
+        std::fs::read(path)
+            .map_err(anyhow::Error::from)
+            .and_then(|text| Self::parse(&text))
+            .with_context(|| format!("reading {}", path.display()))
+    }
+
+    /// The markings in the text of a `GeoJSON` file. What it doesn't understand is left out.
+    pub fn parse(text: &[u8]) -> anyhow::Result<Self> {
+        let all: Value = serde_json::from_slice(text)?;
         let features = all["features"].as_array().map_or(&[][..], Vec::as_slice);
         Ok(Self(features.iter().filter_map(marking).collect()))
     }

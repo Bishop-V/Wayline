@@ -2,7 +2,7 @@
 
 Works out what lies on the ground of a street from its centre lines: the roadbed with rounded corners, sidewalks along the curb, lowered kerbs where lanes cross them, the lines between slabs, and crosswalks from curb to curb, and the edges of bridges. Layer 2.
 
-`wayline serve` hands them out as vector tiles at `maps/streets/16/{x}/{y}.pbf`, beside the web app's other map files. A web app built with `WAYLINE_DATA=server` draws them from zoom 17 (`src/street-tiles.ts`). Where a server has none, as before this crate, or can't be reached, the browser works the streets out as it did.
+`wayline serve` hands them out as vector tiles at `maps/streets/16/{x}/{y}.pbf`, beside the web app's other map files. A web app built with `WAYLINE_DATA=server` draws them from zoom 17 (`src/street-tiles.ts`). Where a server has none, as before this crate, or can't be reached, the browser runs this same crate as WebAssembly ([wayline-streets-wasm](../wayline-streets-wasm)), on the basemap it already has: its own saved areas when offline.
 
 ## How it works
 
@@ -19,7 +19,7 @@ Nothing is prepared ahead. A server that has the basemap (`maps/basemap/` in its
 
 `maps/streets/tiles.json` gives the tiles' version. It changes with the map, the markings and this crate's own code, so an address that names it can be kept for good, and no server has to be told to start again.
 
-Measured on Vancouver to New Westminster, 624 tiles over some 100 square kilometres, on one core: 33 seconds and 5 MB packed in all, 56 ms for a middling tile and 143 ms for the slowest. A server that had handed out 480 of them held 57 MB of memory.
+Measured on Vancouver to New Westminster, 624 tiles over some 100 square kilometres, on one core: 33 seconds and 5 MB packed in all, 56 ms for a middling tile and 143 ms for the slowest. A server that had handed out 480 of them held 57 MB of memory. In a browser a tile takes about three times as long, on up to four cores, and the WebAssembly is a download of 190 KB that only a map without the server's tiles makes.
 
 ### Bridges
 

@@ -8,7 +8,9 @@
 {
   lib,
   buildNpmPackage,
+  callPackage,
   nodejs_22,
+  streetsWasm ? callPackage ./streets-wasm.nix { },
   basemap ? null,
 }:
 
@@ -45,6 +47,7 @@ buildNpmPackage {
 
   env = {
     WAYLINE_DATA = "server";
+    WAYLINE_STREETS_WASM = "${streetsWasm}/streets.wasm";
   }
   // lib.optionalAttrs (basemap != null) { WAYLINE_BASEMAP = basemap; };
 

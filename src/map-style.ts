@@ -7,7 +7,7 @@ import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './r
 import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
-import { streetBridgeLayers, hasStreetTiles, streetGroundLayers, streetPathLayers, streetTilesSource, streetTilesSpec, streetTilesZoom } from './street-tiles';
+import { streetBridgeLayers, streetGroundLayers, streetPathLayers, streetTilesSource, streetTilesSpec, streetTilesZoom } from './street-tiles';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, crossingDepth, streetMarkingColors, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
@@ -484,7 +484,7 @@ function surfaceCrossing(theme: Theme, plain: { color: string; width: Expression
   } as LayerSpecification;
 }
 
-export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage, streetTiles = hasStreetTiles() } = {}): StyleSpecification {
+export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage } = {}): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: language });
   for (const layer of basemapLayers) {
@@ -843,7 +843,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ];
     return roadLayers(layer, palette);
   }
-  if (lazyDetails && streetTiles) useStreetTiles(styled, palette);
+  if (lazyDetails) useStreetTiles(styled, palette);
   // Under every road the basemap draws.
   if (sideStreetsArchive) styled.splice(styled.findIndex((layer) => 'source-layer' in layer && layer['source-layer'] === 'roads'), 0,
     sideStreetsLayer(palette.minor_far));
@@ -857,7 +857,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       ...(mainRoadsArchive ? { [mainRoadsSource]: { type: 'vector', url: 'pmtiles://' + mainRoadsArchive } as const } : {}),
       ...(sideStreetsArchive ? { [sideStreetsSource]: { type: 'vector', url: 'pmtiles://' + sideStreetsArchive } as const } : {}),
       [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
-      ...(lazyDetails && streetTiles ? { [streetTilesSource]: streetTilesSpec() } : corners.sources),
+      ...(lazyDetails ? { [streetTilesSource]: streetTilesSpec() } : corners.sources),
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
     layers: [

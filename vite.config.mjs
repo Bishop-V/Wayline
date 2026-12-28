@@ -4,6 +4,7 @@ import { link, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import region from './config/region.json' with { type: 'json' };
 import { defineConfig } from 'vite';
+import { buildStreets } from './scripts/streets-wasm.mjs';
 
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
 const valhalla = process.env.VALHALLA_ORIGIN || 'http://127.0.0.1:8002';
@@ -34,6 +35,8 @@ const api = {
 };
 
 export default defineConfig(async ({ command }) => {
+  // For a map that can't get its streets from the server. Without it, as in a dev server on a fresh clone, they stay lines.
+  if (command === 'build') await buildStreets();
   // WAYLINE_BASEMAP names a file in config/basemaps: north-america, or world for every city.
   const basemapName = command === 'build' ? process.env.WAYLINE_BASEMAP : undefined;
   if (basemapName && !/^[a-z0-9-]+$/.test(basemapName)) throw new Error('WAYLINE_BASEMAP must name a file in config/basemaps.');

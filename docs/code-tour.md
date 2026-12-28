@@ -43,6 +43,7 @@ Each crate in [server/crates](../server/crates) has a `README.md` with its endpo
 | [wayline-kit](../server/crates/wayline-kit) | What modules share: settings, the HTTP client, caches, rate limits, the `Module` trait |
 | [wayline-basemap](../server/crates/wayline-basemap) | Reads named places out of the map archive |
 | [wayline-streets](../server/crates/wayline-streets) | Works out the shapes of streets, sidewalks, crossings and bridges |
+| [wayline-streets-wasm](../server/crates/wayline-streets-wasm) | The same for a browser that can't get them from the server |
 | [wayline-search](../server/crates/wayline-search) | Place and address search |
 | [wayline-places](../server/crates/wayline-places) | Place and area pages, photos and reviews |
 | [wayline-routing](../server/crates/wayline-routing) | Street routes and travel time areas, through Valhalla |
