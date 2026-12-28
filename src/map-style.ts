@@ -14,7 +14,7 @@ import {
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
-import { farLotLayers, lotLayers, squareLayers } from './ground-areas';
+import { farLotLayers, lotLayers, spotSignLayer, squareLayers } from './ground-areas';
 import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
@@ -200,6 +200,8 @@ const symbolPriority: Record<string, number> = {
   roads_oneway: labelPriority.arrow,
   roads_oneway_local: labelPriority.arrow,
   roads_oneway_access: labelPriority.arrow,
+  // The signs painted on parking spots are part of the ground, so everything else goes over them.
+  [spotSignLayer]: labelPriority.arrow + 1,
   // A ferry route's name gives way to every other.
   ferry_labels: labelPriority.access,
   // Traffic lights are placed first, so street names and pins make room for them.

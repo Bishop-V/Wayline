@@ -33,7 +33,8 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
     // Every map label takes part in collisions, so two names never draw on top of each other.
     for (const layer of style.layers) {
-      if (layer.type !== 'symbol') continue;
+      // The wheelchair sign is painted on its spot, so names go over it.
+      if (layer.type !== 'symbol' || layer.id === 'parking_spot_signs') continue;
       for (const key of ['text-allow-overlap', 'text-ignore-placement', 'icon-ignore-placement', 'text-overlap'] as const) {
         assert.ok(!layer.layout?.[key], `${layer.id} sets ${key}`);
       }
@@ -691,8 +692,10 @@ test('a parking lot is one surface over the lanes in it, with its spots, lines a
     const { layers } = mapStyle(theme);
     const at = (id: string) => layers.findIndex((layer) => layer.id === id);
     const order = ['parking_aisles', 'parking', 'roads_minor', 'street_road', 'parking_close', 'parking_spots', 'parking_spot_lines',
-      'parking_spot_signs', 'street_sidewalk', 'buildings'];
+      'street_sidewalk', 'buildings', 'parking_spot_signs'];
     order.forEach((id, i) => assert.ok(at(id) > (i ? at(order[i - 1]) : -1), id));
+    // Every name and pin goes over the signs.
+    assert.equal(layers.findIndex(({ type }) => type === 'symbol'), at('parking_spot_signs'));
     // A shade off the streets, not their very colour.
     const lot = layers[at('parking_close')];
     assert.ok(lot.type === 'fill');
@@ -711,7 +714,7 @@ test('a square shows what it is paved with, over the paths across it and under s
   assert.ok(at('squares_paving') < at('street_sidewalk') && at('squares_paving') < at('buildings'));
   const squares = layers[at('squares')];
   assert.ok(squares.type === 'fill');
-  const color = createPropertyExpression(squares.paint!['fill-color'] as never, latest.paint_fill['fill-color'] as never);
+  const color = createPropertyExpression(squares.paint!['fill-color'] as never, 'squares.fill-color', latest.paint_fill['fill-color'] as never);
   assert.equal(color.result, 'success');
   const shown = (surface: string) => String((color.value as { evaluate: (...args: unknown[]) => unknown })
     .evaluate({ zoom: 18 }, { type: 3, properties: { style: surface } }));
