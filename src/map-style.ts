@@ -7,6 +7,7 @@ import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './r
 import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
+import { streetGroundLayers, streetPathLayers, streetTiles, streetTilesSource, streetTilesSpec } from './street-tiles';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, crossingDepth, streetMarkingColors, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
@@ -379,6 +380,19 @@ function worldLook(layer: LayerSpecification, palette: ReturnType<typeof mapPale
       'text-max-width': ['step', ['zoom'], ['case', ocean, 6, 9], far, 9],
     });
   }
+}
+
+/** Swaps the layers for shapes worked out in the browser for the ones in the server's street tiles. */
+function useStreetTiles(styled: LayerSpecification[], palette: ReturnType<typeof mapPalette>) {
+  const from = (layer: LayerSpecification, ...sources: string[]) => 'source' in layer && sources.includes(layer.source);
+  const at = styled.findIndex((layer) => layer.id === 'street_corners');
+  styled.splice(at, 1, ...streetGroundLayers(palette));
+  styled.splice(styled.findIndex((layer) => from(layer, curbSidewalksSource)), 0, ...streetPathLayers(palette));
+  const kept = styled.filter((layer) => !from(layer, curbSidewalksSource)).map((layer): LayerSpecification =>
+    (from(layer, curbCrossingsSource) ? { ...layer, source: streetTilesSource, 'source-layer': 'crossing',
+      filter: JSON.parse(JSON.stringify((layer as { filter: unknown }).filter).replace('["==",["get","marking"],"crossing"]', 'true')) } as LayerSpecification
+      : from(layer, streetClearSource) ? { ...layer, source: streetMarkingsSource } as LayerSpecification : layer));
+  styled.splice(0, styled.length, ...kept);
 }
 
 /** Farther out than `worldView.roads` the map shows countries and their land, without a web of highways over it. */
@@ -771,6 +785,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ];
     return roadLayers(layer, palette);
   }
+  if (lazyDetails && streetTiles) useStreetTiles(styled, palette);
   // Under every road the basemap draws.
   if (sideStreetsArchive) styled.splice(styled.findIndex((layer) => 'source-layer' in layer && layer['source-layer'] === 'roads'), 0,
     sideStreetsLayer(palette.minor_far));
@@ -784,7 +799,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       ...(mainRoadsArchive ? { [mainRoadsSource]: { type: 'vector', url: 'pmtiles://' + mainRoadsArchive } as const } : {}),
       ...(sideStreetsArchive ? { [sideStreetsSource]: { type: 'vector', url: 'pmtiles://' + sideStreetsArchive } as const } : {}),
       [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
-      ...corners.sources,
+      ...(lazyDetails && streetTiles ? { [streetTilesSource]: streetTilesSpec() } : corners.sources),
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
     layers: [

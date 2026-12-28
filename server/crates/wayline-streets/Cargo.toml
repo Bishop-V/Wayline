@@ -1,0 +1,20 @@
+[package]
+name = "wayline-streets"
+description = "Works out the shapes of streets, sidewalks and crossings from their centre lines."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+i_overlay.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
