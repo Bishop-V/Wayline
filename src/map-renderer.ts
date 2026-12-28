@@ -125,6 +125,13 @@ export function isLongMapPan(from: Point, to: Point, zoom: number, width: number
     || Math.abs(mercatorY(to[1]) - mercatorY(from[1])) * worldSize > height;
 }
 
+/** Where an element comes to rest on the page, also while it's still sliding in (`translate`). */
+function restingBox(element: HTMLElement) {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const [x = 0, y = 0] = getComputedStyle(element).translate.split(' ').map((part) => parseFloat(part) || 0);
+  return new DOMRect(left - x, top - y, width, height);
+}
+
 export function mapPadding(extra = 0) {
   const mapElement = document.getElementById('map');
   const panelElement = document.getElementById('results-panel');
@@ -132,7 +139,7 @@ export function mapPadding(extra = 0) {
     return { top: 44 + extra, bottom: 32 + extra, left: 20 + extra, right: 20 + extra };
   }
   const map = mapElement.getBoundingClientRect();
-  const panel = panelElement.getBoundingClientRect();
+  const panel = restingBox(panelElement);
   const sidebarWidth = document.getElementById('map-sidebar')?.offsetWidth ?? 0;
   if (matchMedia('(max-width: 600px)').matches) {
     const routeAtTop = panel.height > 0 && document.getElementById('app')?.hasAttribute('data-directions-open');
