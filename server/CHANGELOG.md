@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-28:** Run `wayline data sync` once after upgrading, so that guidance can warn drivers of railway crossings, speed bumps and school zones; the new `road-alerts` stage runs for it ([Moving a server](../docs/migration.md#road-alerts)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that an address on a street with two names shows the first and is found by either; the `addresses`, `places` and `search-index` stages run again for it ([Moving a server](../docs/migration.md#streets-with-two-names)).
 - **2026-12-27:** Run `wayline data sync` once after upgrading, so crosswalks with explicitly mapped lowered or flush kerbs in OpenStreetMap draw curb ramps; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#explicit-pedestrian-kerbs-in-the-street-markings)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that sidewalks and footpaths show what they are made of; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#what-paths-are-made-of)).
@@ -29,6 +30,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `wayline data sync` gathers the railway crossings, speed bumps and school zones on roads (the `road-alerts` stage), as small static files beside the map. The log says how many of each it found.
 - `[data] areas` also takes any US state, the District of Columbia, Puerto Rico, the US Virgin Islands, Mexico, Greenland and the countries of Central America and the Caribbean with downloads. `wayline data areas list` shows them all.
 - `wayline data sync` builds the basemap's side streets for city zoom (the `side-streets` stage), and the web app draws them as thin lines. It takes some disk beside the basemap; `data.side_streets = false` leaves it out.
 - `GET /api/wayline/v1/transit/stops?q=` finds stops and stations of the server's own timetables by name, with their stop IDs, positions, kinds of service and areas. It needs the `transit` module and no new setting.
