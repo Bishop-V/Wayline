@@ -1,7 +1,7 @@
 //! Reads the streets out of the basemap's vector tiles and writes the shapes as one.
 
 use crate::{
-    Area, Crossing, Deck, Line, Path, Point, Shape, Shapes, Street, Styled, Walk, Ways,
+    Area, Crossing, Deck, Footing, Line, Path, Point, Shape, Shapes, Street, Styled, Walk, Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
     plane::{Cutter, intersection, ring_area, union},
 };
@@ -205,11 +205,16 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
     match feature.text("kind_detail") {
         "sidewalk" => ways.sidewalks.push(Walk { line, surface }),
         "crossing" => ways.crossings.push(Crossing { line, style: None }),
-        detail @ ("footway" | "pedestrian" | "steps") => ways.paths.push(Path {
-            line,
-            steps: detail == "steps",
-        }),
-        _ => {}
+        detail => {
+            let footing = match detail {
+                "footway" | "pedestrian" => Footing::Foot,
+                "steps" => Footing::Steps,
+                "cycleway" => Footing::Cycle,
+                "path" | "bridleway" => Footing::Trail,
+                _ => return,
+            };
+            ways.paths.push(Path { line, footing });
+        }
     }
 }
 
@@ -323,7 +328,17 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     });
     tile.layer("path", |tile, layer| {
         for path in &shapes.path {
-            tile.line(layer, &path.line, &style(path.steps.then_some("steps")));
+            tile.line(layer, &path.line, &style(path.footing.style()));
+        }
+    });
+    tile.layer("cycle", |tile, layer| {
+        for line in &shapes.cycle {
+            tile.line(layer, line, &[]);
+        }
+        for (style, lines) in ["bridge", "low"].into_iter().zip(&shapes.bridge_cycle) {
+            for line in lines {
+                tile.line(layer, line, &[("style", style)]);
+            }
         }
     });
     // Whole, so a crosswalk's stripes start from its curb in every tile that holds it.
@@ -348,7 +363,9 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     });
     tile.layer("walkway", |tile, layer| {
         for path in &shapes.walkway {
-            tile.line(layer, &path.of, &style(path.style.as_deref()));
+            let mut said = style(path.kind.as_deref()).to_vec();
+            said.extend(path.low.then_some(("level", "low")));
+            tile.line(layer, &path.line, &said);
         }
     });
     tile.layer("deck_edge", |tile, layer| {

@@ -43,6 +43,11 @@ const day = {
   buildingEdge: '#c2c8d2',
   footpath: '#7fcdb0',
   bikeLane: '#3a8f68',
+  // Bike paths and trails close in: a pale strip each with a thin edge.
+  cyclePath: '#deefe6',
+  cyclePathEdge: '#bcdacb',
+  trailBand: '#ece4d3',
+  trailEdge: '#d8ccb4',
   crossing: '#82a08f',
   // Close in, every street and lane is one flat blue-grey with white names, as on Google Maps.
   streetClose: '#aab9c9',
@@ -55,9 +60,9 @@ const day = {
   sidewalkJoint: '#e5e9ef',
   sidewalkDot: '#cfd6df',
   // Lowered kerbs are one flat shade between the sidewalk and the street, with hairlines down their slanted sides.
-  kerbApron: '#e2e8ee',
-  kerbWing: '#c6d0da',
-  kerbTactile: '#c0cad5',
+  kerbApron: '#c8d2dd',
+  kerbWing: '#b4c1ce',
+  kerbTactile: '#b8c4d0',
   // What a path is made of, where OpenStreetMap says: its own colour, then its joints, planks or grains.
   surfaces: { concrete: ['#ffffff', '#e5e9ef'], asphalt: ['#dcdfe4', '#dcdfe4'], stone: ['#efeeea', '#dedcd4'],
     brick: ['#ecdad2', '#e0cac0'], wood: ['#eadfce', '#d8c8af'], gravel: ['#f1ede3', '#ded7c8'], earth: ['#e6dccb', '#d5c9b3'],
@@ -156,6 +161,10 @@ const night = {
   buildingEdge: '#3b424d',
   footpath: '#4f8a72',
   bikeLane: '#4ba67c',
+  cyclePath: '#2b443a',
+  cyclePathEdge: '#3b5a4d',
+  trailBand: '#423c31',
+  trailEdge: '#544c3e',
   crossing: '#5e7567',
   streetClose: '#434e5e',
   streetCloseLabel: '#eef1f5',

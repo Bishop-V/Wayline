@@ -31,12 +31,15 @@ mod source_tests;
 mod tests;
 pub mod tile;
 
-pub use deck::{Bridge, Edge, Span};
+pub use deck::{Bridge, Edge, Span, Walkway};
 pub use plane::{Line, Point, Shape};
 pub use source::StreetTiles;
 
 use curb::{Curbs, Walks};
-use plane::{Cutter, area, difference, grow, intersection, line_length, stroke, thinned, union};
+use plane::{
+    Cutter, along, area, difference, grow, intersection, line_length, stroke, sub, thinned, union,
+    unit,
+};
 
 /// How wide a sidewalk is, in metres.
 pub const SIDEWALK: f64 = 2.5;
@@ -67,13 +70,37 @@ pub struct Walk {
     /// What it is made of, when that isn't the usual.
     pub surface: Option<String>,
 }
-/// A footpath or steps.
+/// What a path is for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Footing {
+    /// People on foot.
+    #[default]
+    Foot,
+    /// Steps.
+    Steps,
+    /// Bikes, mostly with people on foot.
+    Cycle,
+    /// A trail or a bridleway.
+    Trail,
+}
+impl Footing {
+    /// Its word in a tile, or nothing for a footpath.
+    pub(crate) fn style(self) -> Option<&'static str> {
+        match self {
+            Self::Foot => None,
+            Self::Steps => Some("steps"),
+            Self::Cycle => Some("cycle"),
+            Self::Trail => Some("trail"),
+        }
+    }
+}
+/// A path of its own, away from a street.
 #[derive(Debug, Clone)]
 pub struct Path {
     /// Along the middle.
     pub line: Line,
-    /// Whether it is steps.
-    pub steps: bool,
+    /// What it is for.
+    pub footing: Footing,
 }
 /// A mapped crossing.
 #[derive(Debug, Clone)]
@@ -158,8 +185,13 @@ pub struct Shapes {
     pub crossing: Vec<Crossing>,
     /// Whole bridges, where the map has their outlines.
     pub span: Vec<Span>,
-    /// Paths on bridges, by kind, but for where a street on a bridge goes over them.
-    pub walkway: Vec<Styled<Line>>,
+    /// Paths on bridges.
+    pub walkway: Vec<Walkway>,
+    /// The line down the middle of the bike paths, on the ground and over streets. Paths side by
+    /// side have one.
+    pub cycle: Vec<Line>,
+    /// The same on bridges, and on low bridges.
+    pub bridge_cycle: [Vec<Line>; 2],
     /// The streets on bridges, the lowest first.
     pub bridge: Vec<Bridge>,
 }
@@ -216,7 +248,36 @@ fn edges(paved: &[Shape], solid: &Vec<Shape>) -> Vec<Line> {
         .collect()
 }
 
-/// The footpaths outside the roadbed.
+/// Bike paths this near to each other are two halves of one, or one that came twice.
+const TWINS: f64 = 2.6;
+/// They are when they stay so near for this long, and otherwise only cross.
+const ALONG: f64 = 9.0;
+
+/// One line for the bike paths that run side by side.
+fn middles<'a>(lines: impl Iterator<Item = &'a Line>) -> Vec<Line> {
+    let mut lines: Vec<&Line> = lines.filter(|line| line.len() >= 2).collect();
+    // The longest are most likely whole, and the same ones in every tile.
+    lines.sort_by(|a, b| line_length(b).total_cmp(&line_length(a)));
+    let mut out: Vec<Line> = Vec::new();
+    let mut beside: Vec<Shape> = Vec::new();
+    for line in lines {
+        let taken = Cutter::new(&union(&beside));
+        let crossing = taken
+            .clip(line, true)
+            .into_iter()
+            .filter(|part| line_length(part) < ALONG && line_length(line) > ALONG * 2.0);
+        let mut own = taken.clip(line, false);
+        own.retain(|part| line_length(part) > TWINS);
+        own.extend(crossing);
+        for part in own {
+            beside.extend(stroke(&part, TWINS * 2.0));
+            out.push(part);
+        }
+    }
+    out
+}
+
+/// The paths outside the roadbed.
 fn footpaths(ways: &Ways, curbs: &Curbs, walks: &Walks, bed: &Cutter) -> Vec<Path> {
     ways.paths
         .iter()
@@ -225,11 +286,32 @@ fn footpaths(ways: &Ways, curbs: &Curbs, walks: &Walks, bed: &Cutter) -> Vec<Pat
                 .into_iter()
                 .map(|line| Path {
                     line,
-                    steps: path.steps,
+                    footing: path.footing,
                 })
         })
         .filter(|path| line_length(&path.line) > 0.5)
         .collect()
+}
+
+/// A path from a bridge that ends this near to a sidewalk leads on to it.
+const LEADS_ON: f64 = 4.0;
+
+/// `line` with its ends led on to the sidewalk that is just ahead of them.
+fn led_on(line: &Line, sidewalk: &Cutter) -> Line {
+    let ahead = |end: Point, before: Point| {
+        let way = unit(sub(end, before))?;
+        let steps = (LEADS_ON / 0.25) as usize;
+        let mut on = (0..=steps).map(|step| along(end, way, step as f64 * 0.25));
+        // A little into it, so that no seam shows.
+        on.find(|p| sidewalk.holds(*p))
+            .filter(|_| !sidewalk.holds(end))
+            .map(|p| along(p, way, 0.2))
+    };
+    let n = line.len();
+    let mut out: Line = ahead(line[0], line[1]).into_iter().collect();
+    out.extend(line);
+    out.extend(ahead(line[n - 1], line[n - 2]));
+    out
 }
 
 /// Works out the shapes.
@@ -244,7 +326,8 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let curbs = Curbs::new(ways, &solid, &walks, &openings);
     let paved = paving(&curbs, &solid);
 
-    let lowered = kerb::lowered(ways, &paved, &curbs);
+    let crossing = crossing::crossings(ways, &Cutter::new(&road));
+    let lowered = kerb::lowered(ways, &paved, &curbs, &crossing);
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
     let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk, &lowered.kerb);
@@ -254,16 +337,32 @@ pub fn shapes(ways: &Ways) -> Shapes {
     }));
     let deck::Bridges {
         span,
-        walkway,
+        mut walkway,
         bridge,
     } = deck::bridges(ways, &road);
+    let slabs = Cutter::new(&paved);
+    for path in &mut walkway {
+        path.line = led_on(&path.line, &slabs);
+    }
+    let cycle = ways
+        .paths
+        .iter()
+        .filter(|path| path.footing == Footing::Cycle);
+    let on_bridges = [false, true].map(|low| {
+        let paths = walkway
+            .iter()
+            .filter(|path| path.low == low && path.is_cycleway());
+        middles(paths.map(|path| &path.line))
+    });
     Shapes {
+        cycle: middles(cycle.map(|path| &path.line)),
+        bridge_cycle: on_bridges,
         span,
         walkway,
         bridge,
         edge: edges(&paved, &solid),
         path: footpaths(ways, &curbs, &walks, &bed),
-        crossing: crossing::crossings(ways, &Cutter::new(&road)),
+        crossing,
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,

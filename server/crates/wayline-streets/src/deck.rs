@@ -8,7 +8,7 @@
 //! a point, and those of two bridges over each other don't.
 
 use crate::{
-    Area, Deck, Line, Point, Shape, Street, Styled, Ways,
+    Area, Deck, Line, Point, Shape, Street, Ways,
     plane::{
         Cutter, Measured, Near, along, area, boxed, cross, crossing_at, difference, dot, grow,
         intersection, length, line_length, nearest, ring_area, smooth, start, stroke, sub, union,
@@ -45,6 +45,8 @@ const COVERED: f64 = 0.7;
 const STREETED: f64 = 0.25;
 /// How many square metres of a bridge are under another when it isn't just drawn a little over it.
 const UNDER: f64 = 8.0;
+/// A bridge lies over the street it comes down to for this long.
+const LAP: f64 = 1.2;
 /// The smallest hole a whole bridge has, in square metres.
 const SPECK: f64 = 12.0;
 /// The share of a street or path that has to be on an outline for it to be the bridge's.
@@ -423,6 +425,13 @@ fn foot(line: &Line, wide: f64) -> Option<Shape> {
     Some(boxed(line[0], way, [-wide, 3.0], [-wide, wide]))
 }
 
+/// What a bridge covers of the ground that `street`, which starts where it comes down, leads to.
+fn lap(street: &Street) -> Option<Shape> {
+    let way = unit(sub(street.line[1], street.line[0]))?;
+    let side = street.width / 2.0;
+    Some(boxed(street.line[0], way, [-LAP, 0.5], [-side, side]))
+}
+
 /// Where paths on bridges come down: at the ends that no other line on a bridge goes on from.
 fn walkways_down(ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
     let lines = || {
@@ -558,28 +567,59 @@ fn carrying(outline: Shape, ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
             all.extend(stroke(line, width + 1.0));
         }
     }
+    // Not all of a bike path has to be on this bridge.
+    let on_it = Cutter::new(&all[..1]);
+    let bikes = ways
+        .walkways
+        .iter()
+        .filter(|path| path.style.as_deref() == Some("cycleway"));
+    for part in bikes.flat_map(|path| on_it.clip(&path.of, true)) {
+        if line_length(&part) > FOOT {
+            all.extend(stroke(&part, WALKWAY + 1.0));
+        }
+    }
     all
 }
 
-/// Where paths on bridges go from the high bridges down to the low ones, and the parts of the
-/// paths that show: those of a low bridge don't where a high one covers them.
-fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, Vec<Styled<Line>>) {
+/// A path on a bridge, or a part of one.
+#[derive(Debug, Clone, Default)]
+pub struct Walkway {
+    /// Along the middle.
+    pub line: Line,
+    /// Its kind on the map.
+    pub kind: Option<String>,
+    /// Whether it is on a low bridge, under the others.
+    pub low: bool,
+}
+impl Walkway {
+    /// Whether it is for bikes.
+    pub(crate) fn is_cycleway(&self) -> bool {
+        self.kind.as_deref() == Some("cycleway")
+    }
+}
+
+/// Where paths on bridges go from the high bridges down to the low ones, and the paths, in parts
+/// where some of one is low.
+fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, Vec<Walkway>) {
     let (below, above) = (Cutter::new(low), Cutter::new(high));
     let (mut joins, mut out) = (Vec::new(), Vec::new());
     for path in ways.walkways.iter().filter(|path| path.of.len() >= 2) {
-        let mut show = |of: Line| {
-            out.push(Styled {
-                of,
-                style: path.style.clone(),
+        let mut show = |line: Line, low: bool| {
+            out.push(Walkway {
+                line,
+                kind: path.style.clone(),
+                low,
             });
         };
-        let under = above.clip(&path.of, true);
-        if low.is_empty() || under.is_empty() {
-            show(path.of.clone());
+        if below.clip(&path.of, true).is_empty() {
+            show(path.of.clone(), false);
             continue;
         }
-        above.clip(&path.of, false).into_iter().for_each(&mut show);
-        for part in under {
+        for part in above.clip(&path.of, false) {
+            let on_low = share(&part, &below) > 0.5;
+            show(part, on_low);
+        }
+        for part in above.clip(&path.of, true) {
             let back: Line = part.iter().rev().copied().collect();
             // Whether the path comes from a low bridge at each end of the part.
             let ends = [&part, &back].map(|part| {
@@ -588,13 +628,13 @@ fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, Vec<Styled<
                 let goes_on = apart(before, &path.of) < 0.5;
                 (goes_on && below.holds(before)).then_some((part[0], way))
             });
-            if let [Some(_), Some(_)] = ends {
-                continue;
+            let under = ends.iter().all(Option::is_some);
+            if !under {
+                for (at, way) in ends.into_iter().flatten() {
+                    joins.push(boxed(at, way, [-3.0, 3.0], [-WALKWAY, WALKWAY]));
+                }
             }
-            for (at, way) in ends.into_iter().flatten() {
-                joins.push(boxed(at, way, [-3.0, 3.0], [-WALKWAY, WALKWAY]));
-            }
-            show(part);
+            show(part, under);
         }
     }
     (joins, out)
@@ -603,7 +643,7 @@ fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, Vec<Styled<
 /// The bridges: whole ones, the paths on them, and the streets on bridges, the lowest first.
 pub(crate) struct Bridges {
     pub span: Vec<Span>,
-    pub walkway: Vec<Styled<Line>>,
+    pub walkway: Vec<Walkway>,
     pub bridge: Vec<Bridge>,
 }
 
@@ -677,7 +717,7 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
             let cross = under[at].contains(&other) || under[other].contains(&at);
             open.extend(opened(deck, beside, cross));
         }
-        let shape = union(&stroke(&deck.street.line, deck.street.width));
+        let mut shape = union(&stroke(&deck.street.line, deck.street.width));
         let mut edge: Vec<Edge> = sides(deck, &shape, open)
             .iter()
             .flat_map(|side| edges(side, &landings))
@@ -685,6 +725,15 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         // A whole bridge has the edges, not the streets on it, but for one that passes over another.
         if under[at].is_empty() && share(&deck.street.line, &carried) > CARRIED {
             edge.clear();
+        }
+        // No seam shows where its street goes on along the ground.
+        let foot = down
+            .iter()
+            .filter(|street| ends(&deck.street.line).contains(&street.line[0]));
+        let laps: Vec<Shape> = foot.filter_map(lap).collect();
+        if !laps.is_empty() {
+            shape.extend(laps);
+            shape = union(&shape);
         }
         out.push(Bridge {
             level: level[at],

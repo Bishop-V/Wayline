@@ -9,6 +9,8 @@ use crate::{
     },
 };
 
+/// A path that ends this near to a sidewalk's band leads to it.
+const BESIDE: f64 = 1.5;
 /// The curb is looked at every so many metres.
 const STEP: f64 = 1.0;
 /// A sidewalk mapped this close to the curb is at the curb: there is no lawn between.
@@ -238,11 +240,14 @@ impl Curbs {
         self.walked.nearest(p, SIDEWALK).is_some()
     }
 
-    /// A footpath carried on to the curb where it ends on a sidewalk that is drawn there.
+    /// A path carried on to the curb where it ends on a sidewalk that is drawn there, or right beside
+    /// one.
     pub(crate) fn joined(&self, line: &Line, mapped: &Near) -> Line {
         let meets = |end: Point, before: Point| {
-            mapped.nearest(end, 0.8)?;
             let (closest, distance, _) = self.walked.nearest(end, WIDEST)?;
+            if distance > SIDEWALK + BESIDE {
+                mapped.nearest(end, 0.8)?;
+            }
             // Straight on, unless the curb is much nearer some other way.
             let ahead = unit(sub(end, before))?;
             let mut on = 0.0;

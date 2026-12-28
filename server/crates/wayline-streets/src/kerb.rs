@@ -1,11 +1,12 @@
 //! Lowered kerbs: where a lane crosses a sidewalk to reach the street, and where people cross.
 
 use crate::{
-    Kerb, Line, Point, SIDEWALK, Shape, Street, Ways,
+    Crossing, Kerb, Line, Point, SIDEWALK, Shape, Street, Ways,
+    crossing::GUTTER,
     curb::Curbs,
     plane::{
-        Cutter, along, boxed, difference, dot, intersection, line_length, nearest, ring_area,
-        stroke, sub, union, unit,
+        Cutter, along, boxed, difference, dot, intersection, length, line_length, nearest,
+        ring_area, stroke, sub, union, unit,
     },
 };
 
@@ -17,6 +18,11 @@ const RAMP: [f64; 2] = [0.55, 1.1];
 const RAMP_SLOPE: f64 = 0.3;
 /// Where the strip to feel underfoot starts and ends, in from the curb.
 const TACTILE: [f64; 2] = [0.12, 0.37];
+
+/// A kerb is in the middle of the crosswalk that ends this near to where it was mapped,
+const ASIDE: f64 = 3.6;
+/// unless another ends nearly as close: then it is for both.
+const SHARED: f64 = 1.2;
 
 /// All the lowered kerbs.
 #[derive(Default)]
@@ -104,10 +110,43 @@ fn lower_for_lane(out: &mut Lowered, width: f64, ends: (Point, Point), at: (&Cut
     }
 }
 
-/// Lowers the kerb for people, at the curb nearest to where it was mapped.
-fn lower_for_people(out: &mut Lowered, kerb: Kerb, lanes: &Cutter, curbs: &Curbs) {
+/// Where the crosswalks meet the curb.
+fn landings(crosswalks: &[Crossing], curbs: &Curbs) -> Vec<Point> {
+    let ends = crosswalks.iter().flat_map(|crosswalk| {
+        let line = &crosswalk.line;
+        [(line[0], line[1]), (line[1], line[0])]
+    });
+    ends.filter_map(|(end, other)| {
+        let way = unit(sub(end, other))?;
+        let (curb, _, _) = curbs.near.nearest(along(end, way, GUTTER), 1.5)?;
+        Some(curb)
+    })
+    .collect()
+}
+
+/// The end of the crosswalk that a kerb at `p` is for.
+fn facing(p: Point, landings: &[Point]) -> Option<Point> {
+    let mut near: Vec<(f64, Point)> = landings
+        .iter()
+        .map(|end| (length(sub(*end, p)), *end))
+        .filter(|(far, _)| *far < ASIDE + SHARED)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (far, end) = *near.first()?;
+    let shared = near.get(1).is_some_and(|(other, _)| other - far < SHARED);
+    (far < ASIDE && !shared).then_some(end)
+}
+
+/// Lowers the kerb for people, at the curb nearest to where it was mapped or where the crosswalk
+/// there ends.
+fn lower_for_people(out: &mut Lowered, kerb: Kerb, lanes: &Cutter, at: (&Curbs, &[Point])) {
+    let (curbs, landings) = at;
     let reach = SIDEWALK + 1.8;
-    let Some((curb, _, (p, q, _))) = curbs.near.nearest(kerb.at, reach) else {
+    let Some((curb, _, _)) = curbs.near.nearest(kerb.at, reach) else {
+        return;
+    };
+    let curb = facing(curb, landings).unwrap_or(curb);
+    let Some((_, _, (p, q, _))) = curbs.near.nearest(curb, 0.5) else {
         return;
     };
     let Some(way) = unit(sub(*q, *p)) else {
@@ -138,7 +177,12 @@ fn lower_for_people(out: &mut Lowered, kerb: Kerb, lanes: &Cutter, curbs: &Curbs
     }
 }
 
-pub(crate) fn lowered(ways: &Ways, paved: &Vec<Shape>, curbs: &Curbs) -> Lowered {
+pub(crate) fn lowered(
+    ways: &Ways,
+    paved: &Vec<Shape>,
+    curbs: &Curbs,
+    crosswalks: &[Crossing],
+) -> Lowered {
     let ground = Cutter::new(paved);
     let walls: Vec<Shape> = ways
         .buildings
@@ -161,8 +205,9 @@ pub(crate) fn lowered(ways: &Ways, paved: &Vec<Shape>, curbs: &Curbs) -> Lowered
         }
     }
     let lanes = Cutter::new(&union(&out.kerb));
+    let landings = landings(crosswalks, curbs);
     for kerb in &ways.kerbs {
-        lower_for_people(&mut out, *kerb, &lanes, curbs);
+        lower_for_people(&mut out, *kerb, &lanes, (curbs, &landings));
     }
     out.cut = out.kerb.iter().chain(&out.slope).cloned().collect();
     out.kerb = intersection(&union(&out.kerb), paved);
