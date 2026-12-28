@@ -90,6 +90,7 @@ function fakeServer() {
   const items = new Map<string, { seq: number; data: string | null }>();
   let seq = 0;
   const seen: string[] = [];
+  let beforeChanges: (() => void) | undefined;
   const page = (since: number) => {
     const changes = [...items].map(([item, value]) => ({ item, ...value })).filter((change) => change.seq > since)
       .sort((a, b) => a.seq - b.seq);
@@ -107,6 +108,9 @@ function fakeServer() {
       }
       return Response.json({ private: passkeys.length > 0, passkeys });
     }
+    const happens = beforeChanges;
+    beforeChanges = undefined;
+    happens?.();
     const since = Number(url.searchParams.get('since') ?? 0);
     if (init.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { changes: { item: string; data: string | null }[] };
@@ -123,7 +127,9 @@ function fakeServer() {
     passkeys = [{ credential_id: 'cred', wrapped }];
     for (const [item, value] of items) if (value.data !== null) items.set(item, { seq: ++seq, data: null });
   };
-  return { fetch: fetch as typeof globalThis.fetch, seen, goPrivate };
+  /** Has something happen once, just before the server answers the next request for changes. */
+  const onChanges = (happens: () => void) => { beforeChanges = happens; };
+  return { fetch: fetch as typeof globalThis.fetch, seen, goPrivate, onChanges };
 }
 
 function device(server: ReturnType<typeof fakeServer>) {
@@ -186,6 +192,32 @@ test('a new device that signs in takes the account’s lists and adds what only 
   assert.deepEqual(names(phone.state), ['Place 1']);
   assert.deepEqual(names(laptop.state, 'want-to-go'), ['Place 9']);
   assert.deepEqual(laptop.state, phone.state);
+});
+
+test('an edit made while a sync waits for the server is kept', async () => {
+  const shared = fakeServer();
+  const laptop = device(shared);
+  await laptop.run();
+  laptop.state = lists.togglePlace(laptop.state, 'favourites', place(1), 2000);
+  await laptop.run();
+  const phone = device(shared);
+  // The phone saves a place just as the server's answer, which holds place 1, arrives.
+  shared.onChanges(() => { phone.state = lists.togglePlace(phone.state, 'favourites', place(2), 3000); });
+  await phone.run();
+  assert.deepEqual(names(phone.state).sort(), ['Place 1', 'Place 2']);
+});
+
+test('a sync under way when another device turns private sync on keeps the lists', async () => {
+  const shared = fakeServer();
+  const phone = device(shared);
+  phone.state = lists.togglePlace(phone.state, 'favourites', place(1), 2000);
+  await phone.run();
+  await phone.runner.mode();
+  // The server drops its copy between this sync asking for the key and reading the changes.
+  shared.onChanges(() => shared.goPrivate('copy-1'));
+  await phone.run();
+  assert.equal(phone.mode, 'locked');
+  assert.deepEqual(names(phone.state), ['Place 1']);
 });
 
 test('private sync: the lists survive the switch, a device without the key waits, and turning it off keeps them', async () => {
