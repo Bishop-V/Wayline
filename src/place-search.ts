@@ -282,14 +282,21 @@ function rankMatches(input: string, center: Point, places: Place[]) {
 
 /**
  * Suggestions with the names that begin with what was typed first, the best known of them leading, as someone typing
- * "water" is likelier to want Waterfront Station than a Blue Water Cafe. The rest, and places found beyond the area,
- * keep the order they came in. A name repeated at the same spot, such as a station's entrances, is listed once.
+ * "water" is likelier to want Waterfront Station than a Blue Water Cafe. A town, region or country called exactly what
+ * was typed leads them all, unless a place here has that name and the town is somewhere else. The rest, and other
+ * places found beyond the area, keep the order they came in. A name repeated at the same spot, such as a station's
+ * entrances, is listed once.
  */
 export function orderSuggestions(input: string, places: Place[], limit: number) {
   const query = normalize(input);
   const kept: Place[] = [];
-  const order = (place: Place) => place.source !== 'world' && normalize(place.name).startsWith(query)
-    ? importance(place) : Infinity;
+  const called = places.filter((place) => normalize(place.name) === query);
+  const here = called.filter((place) => place.source !== 'world');
+  // A result of the server's with no kind of its own is a town or a larger area ("locality").
+  const towns = new Set(called.filter((place) => place.source === 'world' && place.kind === 'locality'
+    && (!here.length || here.some(({ point }) => metres(proximityTo(point)(place.point)) <= nearbyReachMetres))));
+  const order = (place: Place) => towns.has(place) ? -1
+    : place.source !== 'world' && normalize(place.name).startsWith(query) ? importance(place) : Infinity;
   for (const { place } of places.map((item) => ({ place: item, order: order(item) }))
     .sort((a, b) => a.order === b.order ? 0 : a.order - b.order)) {
     if (kept.some((other) => normalize(other.name) === normalize(place.name)
