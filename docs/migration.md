@@ -435,6 +435,10 @@ The search index and the offline areas now hold the couriers and posts each plac
 
 Until that sync, searches work as before.
 
+## Streets with two names
+
+A street with two names has both in one OpenStreetMap tag, as in `8 Avenue SW;Stephen Avenue`. The `addresses`, `places` and `search-index` stages now split them, so an address shows the first name and searches find it by either. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new versions of the stages run by themselves. Until then those addresses show the tag as written.
+
 ## Names with apostrophes
 
 The search index now also holds each name that has an apostrophe written without it.

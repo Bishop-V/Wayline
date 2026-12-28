@@ -49,6 +49,16 @@ const LOCALITY_KINDS: &[&str] = &[
     "locality",
 ];
 
+/// The names of the street an address is on. A street with two names has both in one tag, as in
+/// `8 Avenue SW;Stephen Avenue`. Addresses are shown with the first.
+pub fn street_names(tags: &BTreeMap<String, String>) -> impl Iterator<Item = &str> {
+    tags.get("addr:street")
+        .into_iter()
+        .flat_map(|value| value.split(';'))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
 /// The address in one line: house number, street, unit, city, province and postcode.
 pub fn address(tags: &BTreeMap<String, String>) -> Option<String> {
     let tag = |key: &str| {
@@ -56,18 +66,14 @@ pub fn address(tags: &BTreeMap<String, String>) -> Option<String> {
             .map(String::as_str)
             .filter(|value| !value.is_empty())
     };
-    let joined = |keys: [&str; 2]| {
-        keys.into_iter()
-            .filter_map(tag)
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let street = joined(["addr:housenumber", "addr:street"]);
+    let joined =
+        |parts: [Option<&str>; 2]| parts.into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let street = joined([tag("addr:housenumber"), street_names(tags).next()]);
     let first = match (street.is_empty(), tag("addr:unit")) {
         (false, Some(unit)) => format!("{street} #{unit}"),
         _ => street,
     };
-    let region = joined(["addr:province", "addr:postcode"]);
+    let region = joined([tag("addr:province"), tag("addr:postcode")]);
     let address = [
         first.as_str(),
         tag("addr:city").unwrap_or(""),

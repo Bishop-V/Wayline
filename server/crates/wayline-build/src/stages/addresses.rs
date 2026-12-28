@@ -31,7 +31,8 @@ impl Stage for Addresses {
 
     fn version(&self) -> u32 {
         // 2: with the numbers missing between houses.
-        2
+        // 3: a street with two names is split into them.
+        3
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

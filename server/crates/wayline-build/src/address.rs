@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use wayline_places::tags::street_names;
 
 use crate::{
     geometry::{Point, label_point},
@@ -22,6 +23,9 @@ pub struct Address {
     /// empty and `place` is set.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub street: String,
+    /// The street's other names, where it has more than one. Searches find the address by them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_streets: Vec<String>,
     /// The place or hamlet that numbers houses where there are no street names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
@@ -42,7 +46,7 @@ impl Address {
     /// Whether the tags hold an address: a house number with a street or a place.
     pub fn has_address(tags: &BTreeMap<String, String>) -> bool {
         let filled = |key: &str| tags.get(key).is_some_and(|value| !value.trim().is_empty());
-        filled("addr:housenumber") && (filled("addr:street") || filled("addr:place"))
+        filled("addr:housenumber") && (street_names(tags).next().is_some() || filled("addr:place"))
     }
 
     /// The address an object carries, or `None` when it has none.
@@ -58,11 +62,13 @@ impl Address {
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned)
         };
+        let mut streets = street_names(&feature.tags).map(str::to_owned);
         let [lon, lat] = label_point(&feature.shape)?;
         Some(Self {
             id: format!("osm:{}:{}", feature.kind.as_str(), feature.id),
             house_number: tag("addr:housenumber")?,
-            street: tag("addr:street").unwrap_or_default(),
+            street: streets.next().unwrap_or_default(),
+            other_streets: streets.collect(),
             place: tag("addr:place"),
             unit: tag("addr:unit"),
             postcode: tag("addr:postcode"),

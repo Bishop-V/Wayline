@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-28:** Run `wayline data sync` once after upgrading, so that an address on a street with two names shows the first and is found by either; the `addresses`, `places` and `search-index` stages run again for it ([Moving a server](../docs/migration.md#streets-with-two-names)).
 - **2026-12-27:** Run `wayline data sync` once after upgrading, so crosswalks with explicitly mapped lowered or flush kerbs in OpenStreetMap draw curb ramps; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#explicit-pedestrian-kerbs-in-the-street-markings)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that sidewalks and footpaths show what they are made of; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#what-paths-are-made-of)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that a search such as "joes diner" finds "Joe's Diner"; the `search-index` stage runs again for it ([Moving a server](../docs/migration.md#names-with-apostrophes)).

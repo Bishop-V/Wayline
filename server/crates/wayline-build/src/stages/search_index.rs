@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::Context as _;
-use wayline_places::tags::couriers;
+use wayline_places::tags::{couriers, street_names};
 use wayline_search::{Entry, IndexWriter, Record};
 
 use super::{
@@ -39,7 +39,8 @@ impl Stage for SearchIndex {
         // 2: every name kept as written, and stops less important than what they serve.
         // 3: places found by the couriers they handle.
         // 4: names with an apostrophe are also found written without it.
-        4_000 + wayline_search::INDEX_SCHEMA_VERSION
+        // 5: addresses found by every name of their street.
+        5_000 + wayline_search::INDEX_SCHEMA_VERSION
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -123,10 +124,7 @@ fn write_index(
             skipped += 1;
             return Ok(());
         }
-        let mut other_words = Vec::new();
-        if let Some(street) = &place.street {
-            other_words.push(street.clone());
-        }
+        let other_words = street_names(&place.tags).map(str::to_owned).collect();
         writer.add(&Entry {
             id: place.id.clone(),
             record: Record::Place,
@@ -158,7 +156,11 @@ fn write_index(
             id: address.id.clone(),
             record: Record::Address,
             name,
-            other_names: Vec::new(),
+            other_names: address
+                .other_streets
+                .iter()
+                .map(|street| address_name(&address.house_number, street, address.unit.as_deref()))
+                .collect(),
             kind: None,
             point: address.point,
             areas: area_names(address.point),

@@ -21,12 +21,14 @@ export function placeFieldsFromTags(tags: Record<string, string>, timestamp?: st
   const set = <K extends keyof Place>(key: K, value: Place[K] | undefined | '') => {
     if (value !== undefined && value !== '') fields[key] = value;
   };
-  const street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
+  // A street with two names has both in one tag, "8 Avenue SW;Stephen Avenue". The first is shown.
+  const streetName = tags['addr:street']?.split(';').map((name) => name.trim()).find(Boolean);
+  const street = [tags['addr:housenumber'], streetName].filter(Boolean).join(' ');
   const unit = tags['addr:unit'];
   const region = [tags['addr:province'] || tags['addr:state'], tags['addr:postcode']].filter(Boolean).join(' ');
   set('address', [street && unit ? street + ' #' + unit : street, tags['addr:city'], region].filter(Boolean).join(', '));
   if (street) {
-    set('street', tags['addr:street']);
+    set('street', streetName);
     set('houseNumber', tags['addr:housenumber']);
   }
   set('phone', tags['contact:phone'] || tags.phone);

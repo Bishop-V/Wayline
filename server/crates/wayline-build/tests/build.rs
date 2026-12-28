@@ -165,7 +165,10 @@ fn test_extract(path: &Path) {
             70,
             36.75,
             -1.35,
-            &[("addr:housenumber", "4B"), ("addr:street", "Moi Avenue")],
+            &[
+                ("addr:housenumber", "4B"),
+                ("addr:street", "Moi Avenue;Station Road"),
+            ],
         ),
         node(71, 13.40, 52.50, &[]),
         node(72, 13.401, 52.50, &[]),
@@ -465,6 +468,10 @@ async fn an_extract_becomes_places_and_a_place_store() {
     assert_eq!(county[0].kind.as_deref(), Some("administrative"));
     assert_eq!(county[0].areas, ["Example Country"]);
     let house = search("4b moi avenue");
+    assert_eq!(house[0].id, "osm:node:70");
+    assert_eq!(house[0].name, "4B Moi Avenue");
+    // Its street has a second name, which finds it too.
+    let house = search("4b station road");
     assert_eq!(house[0].id, "osm:node:70");
     assert_eq!(house[0].name, "4B Moi Avenue");
     assert_eq!(house[0].areas, ["Example County", "Example Country"]);
