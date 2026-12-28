@@ -4,7 +4,7 @@ import type { PracticalDetails } from './good-to-know';
 import { baseOsmReference, normalize, oneEdit, osmFeature, osmReference, placeCell } from './place-index-fields';
 export { normalize, osmFeature, samePlace } from './place-index-fields';
 import { asset, photoAsset, serverData } from './region';
-import { openingStatusAt } from './place-hours';
+import { openAllDay, openingStatusAt } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import { serverHolds } from './server-area';
 import { serverPlace, serverPlacesIn, thisSite } from './server-api';
@@ -72,7 +72,7 @@ export function isBusiness(place: Pick<Place, 'isShop' | 'kind'>) {
 
 export type PriceLevel = 1 | 2 | 3 | 4;
 export type BrowseQuery = {
-  category?: Category; kind?: string; openNow?: boolean; nearMe?: boolean; near?: string; cuisine?: string;
+  category?: Category; kind?: string; openNow?: boolean; allDay?: boolean; nearMe?: boolean; near?: string; cuisine?: string;
   priceLevel?: PriceLevel; minRating?: number;
 };
 
@@ -537,8 +537,10 @@ export const unansweredBrowse: readonly Place[] = Object.freeze([]);
 
 /** Lists from `browseCandidates` whose area was too wide for the server to read all of. */
 export const partialBrowse = new WeakSet<readonly Place[]>();
-/** Lists from an "open now" search that left out places because their hours aren't known. */
+/** Lists from an "open now" or "open 24 hours" search that left out places because their hours aren't known. */
 export const unknownHoursBrowse = new WeakSet<readonly Place[]>();
+/** Those of them where no place's hours are known at all. */
+export const noHoursBrowse = new WeakSet<readonly Place[]>();
 
 /**
  * The places this site's server has in the bounds, of the given kinds, when the site has no place list of its own.
@@ -564,8 +566,9 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
 export async function browseCandidates(query: BrowseQuery, center: Point, { kind, bounds, area }: BrowseOptions = {}) {
   const kinds: readonly string[] | undefined = query.category && categories[query.category].kinds;
   const proximity = proximityTo(center);
-  const isOpen = openingStatusAt();
-  const limitToNearby = !bounds && !area && (!query.category || query.openNow || query.nearMe || query.near || query.cuisine);
+  const wantsHours = Boolean(query.openNow || query.allDay);
+  const isOpen = query.allDay ? openAllDay : openingStatusAt();
+  const limitToNearby = !bounds && !area && (!query.category || wantsHours || query.nearMe || query.near || query.cuisine);
   kind ||= query.kind;
   const searchBounds = area?.bounds ?? bounds ?? (limitToNearby ? nearbyIndexBounds(center, nearbyRadius) : undefined);
   // A site whose server lists places has no place list of its own; ask the server for the area instead.
@@ -580,9 +583,13 @@ export async function browseCandidates(query: BrowseQuery, center: Point, { kind
     && (!limitToNearby || proximity(place.point) <= nearbyRadius ** 2)
     && (!query.cuisine || cuisineTerms(place.cuisine).includes(query.cuisine)
       || (foodAndDrinkKinds.has(place.kind) && ` ${normalize(place.name)} `.includes(` ${query.cuisine} `))));
-  const open = query.openNow ? matches.filter((place) => isOpen(place.openingHours) === true) : matches;
+  const open = wantsHours ? matches.filter((place) => isOpen(place.openingHours) === true) : matches;
   if (partialBrowse.has(candidates)) partialBrowse.add(open);
-  if (query.openNow && matches.some((place) => isOpen(place.openingHours) === undefined)) unknownHoursBrowse.add(open);
+  if (wantsHours) {
+    const known = matches.filter((place) => isOpen(place.openingHours) !== undefined).length;
+    if (known < matches.length) unknownHoursBrowse.add(open);
+    if (matches.length && !known) noHoursBrowse.add(open);
+  }
   return open;
 }
 

@@ -93,10 +93,14 @@ function similarTerm(query: string, terms: Map<string, BrowseTerm>) {
   return match;
 }
 
+/** "24 hour pharmacy", "gas open 24 hours", "24/7 gym". */
+const allDayWords = /\b(?:open\s+)?24(?:[\s-]*(?:h|hrs?|hours?)|\/7)\b/i;
+
 export function parseBrowseQuery(input: string, terms = browseTerms): BrowseQuery | undefined {
   const openNow = /\bopen now\b/.test(normalize(input));
   const nearMe = /\bnear me\b/.test(normalize(input));
-  const query = input.replace(/\b(?:open\s+now|near\s+me)\b/gi, ' ').trim();
+  const allDay = allDayWords.test(input);
+  const query = input.replace(/\b(?:open\s+now|near\s+me)\b/gi, ' ').replace(allDayWords, ' ').trim();
   const location = /^(?:(.*?\S)\s+)?(?:near|in)\s+(.+)$/i.exec(query);
   const near = location && normalize(location[2]) ? location[2].trim() : undefined;
   const remaining = normalize(location ? location[1] ?? '' : query);
@@ -104,7 +108,7 @@ export function parseBrowseQuery(input: string, terms = browseTerms): BrowseQuer
   const term = terms.get(name) ?? similarTerm(name, terms);
   if (remaining && !term) return;
   if (!term && !openNow && !nearMe) return;
-  return { ...term, nearMe: nearMe && !near, openNow: openNow || remaining !== name, ...(near ? { near } : {}) };
+  return { ...term, ...(allDay ? { allDay } : {}), nearMe: nearMe && !near, openNow: openNow || remaining !== name, ...(near ? { near } : {}) };
 }
 
 const railKinds = new Set(['station', 'railway_station', 'tram_stop', 'light_rail']);

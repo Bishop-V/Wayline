@@ -151,7 +151,7 @@ const droppedPin = createDroppedPin(byId('dropped-pin'), {
 });
 const browseType = byId<HTMLSelectElement>('browse-type');
 const browseCategory = byId<HTMLSelectElement>('browse-category');
-const browseOpen = byId<HTMLInputElement>('browse-open-now');
+const browseHours = byId<HTMLSelectElement>('browse-hours');
 const browseRating = byId<HTMLSelectElement>('browse-rating');
 const browsePrice = byId<HTMLSelectElement>('browse-price');
 const browseCuisine = byId<HTMLSelectElement>('browse-cuisine');
@@ -1440,7 +1440,7 @@ function closeNearbyChooser(restoreFocus = false) {
 function syncBrowseFilters() {
   const category = activeBrowse?.category;
   browseCategory.value = category ?? '';
-  browseOpen.checked = Boolean(activeBrowse?.openNow);
+  browseHours.value = activeBrowse?.allDay ? 'all-day' : activeBrowse?.openNow ? 'now' : '';
   browseRating.value = String(activeBrowse?.minRating ?? '');
   browsePrice.value = String(activeBrowse?.priceLevel ?? '');
   browseCuisine.value = activeBrowse?.cuisine ?? '';
@@ -2002,8 +2002,8 @@ browseCategory.addEventListener('change', () => {
   syncBrowseFilters();
   void searchPanel.run();
 });
-browseOpen.addEventListener('change', () => {
-  activeBrowse = { ...activeBrowse, openNow: browseOpen.checked };
+browseHours.addEventListener('change', () => {
+  activeBrowse = { ...activeBrowse, openNow: browseHours.value === 'now', allDay: browseHours.value === 'all-day' };
   void searchPanel.run();
 });
 browseRating.addEventListener('change', () => {

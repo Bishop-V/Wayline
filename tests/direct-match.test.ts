@@ -55,4 +55,8 @@ test('the same place from two sources counts once', () => {
 test('kinds of place are searches for a list, even if a place has that name', () => {
   const terms = new Map([['atm', { kind: 'atm' }], ['atms', { kind: 'atm' }]]);
   assert.deepEqual(parseBrowseQuery('ATM', terms), { kind: 'atm', nearMe: false, openNow: false });
+  for (const words of ['24 hour ATM', 'ATM open 24 hours', '24/7 atm', '24h ATM']) {
+    assert.deepEqual(parseBrowseQuery(words, terms), { kind: 'atm', allDay: true, nearMe: false, openNow: false }, words);
+  }
+  assert.equal(parseBrowseQuery('24 Hour Fitness', terms), undefined, 'a name with the words in it is still a name');
 });
