@@ -47,8 +47,8 @@ pub use walkway::Walkway;
 
 use curb::{Curbs, Walks};
 use plane::{
-    Cutter, along, area, difference, grow, intersection, length, line_length, stroke, sub, thinned,
-    union, unit,
+    Cutter, along, area, difference, gaps, grow, intersection, length, line_length, smooth, stroke,
+    sub, thinned, union, unit,
 };
 
 /// How wide a sidewalk is, in metres.
@@ -407,11 +407,10 @@ fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape>
         .filter(|lane| lane.line.len() >= 2)
         .flat_map(|lane| stroke(&ended(lane), lane.width))
         .collect();
-    let mut all = road.clone();
-    all.extend(drawn);
-    let mut all = union(&all);
-    let closed = grow(&grow(&all, roadbed::SLIVER), -roadbed::SLIVER);
-    all.extend(grow(&difference(&closed, &all), 0.03));
+    let mut all = union(&drawn);
+    smooth(&mut all, 0.06);
+    let slivers = gaps(&all, roadbed::SLIVER);
+    all.extend(grow(&slivers, 0.03));
     difference(&difference(&union(&all), road), paved)
         .into_iter()
         .filter(|shape| area(shape) > 1.0)

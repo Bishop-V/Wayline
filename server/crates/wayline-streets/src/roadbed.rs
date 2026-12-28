@@ -3,8 +3,8 @@
 use crate::{
     Street, Ways,
     plane::{
-        Line, Near, Shape, area, difference, grow, line_length, ring_area, smooth, start, stroke,
-        union,
+        Line, Near, Shape, area, difference, gaps, grow, line_length, ring_area, smooth, start,
+        stroke, union,
     },
 };
 
@@ -101,9 +101,11 @@ fn median_ends(whole: &[Shape]) -> Vec<Shape> {
 /// Rounds every inner corner. Growing and shrinking back would also fill the median of a divided
 /// road, so only the small pieces that adds are kept.
 fn rounded(mut whole: Vec<Shape>) -> Vec<Shape> {
-    let closed = grow(&grow(&whole, SLIVER), -SLIVER);
-    whole.extend(grow(&difference(&closed, &whole), 0.03));
+    let slivers = gaps(&whole, SLIVER);
+    whole.extend(grow(&slivers, 0.03));
     let mut whole = union(&whole);
+    // Thinned, or every later step pays for the points that the curves and rounding left.
+    smooth(&mut whole, 0.04);
     let ends = median_ends(&whole);
     whole.extend(grow(&ends, 0.03));
     let whole = union(&whole);

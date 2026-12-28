@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::plane::{Line, Point, along, cross, dot, length, sub, unit};
+use crate::plane::{Line, Point, along, cross, dot, length, sub, thinned, unit};
 
 /// A sharper turn than this, in radians, is a real corner.
 const GENTLE: f64 = 0.9;
@@ -13,7 +13,7 @@ const STRAIGHT: f64 = 0.05;
 /// The curve passes the mapped point by at most this much.
 const ASIDE: f64 = 1.0;
 /// The curve turns at most this much from one of its points to the next.
-const FINE: f64 = 0.08;
+const FINE: f64 = 0.09;
 
 /// Which mapped point this is, to the nearest few centimetres.
 #[allow(clippy::cast_possible_truncation, reason = "metres within a few tiles")]
@@ -94,7 +94,7 @@ impl Bends {
             }
             k += 1.0;
         }
-        Some(out)
+        Some(thinned(&out, 0.03))
     }
 
     /// `line` with its bends curved.

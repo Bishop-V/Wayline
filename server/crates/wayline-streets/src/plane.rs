@@ -177,6 +177,19 @@ pub(crate) fn grow(shapes: &Vec<Shape>, distance: f64) -> Vec<Shape> {
     }
     shapes.outline(&OutlineStyle::new(distance).line_join(LineJoin::Round(ROUND)))
 }
+/// The shapes with the gaps under twice `reach` filled. Its corners are cut flat, which is far
+/// cheaper than rounding them when only the gaps are wanted.
+pub(crate) fn gaps(shapes: &Vec<Shape>, reach: f64) -> Vec<Shape> {
+    if shapes.is_empty() {
+        return Vec::new();
+    }
+    let flat = |by: f64| OutlineStyle::new(by).line_join(LineJoin::Bevel);
+    let closed = shapes.outline(&flat(reach)).outline(&flat(-reach));
+    difference(&closed, shapes)
+        .into_iter()
+        .filter(|shape| area(shape) > 0.05)
+        .collect()
+}
 /// A line with how far along it each of its points is.
 pub(crate) struct Measured<'a> {
     pub(crate) points: &'a Line,
