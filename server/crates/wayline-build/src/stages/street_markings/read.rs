@@ -49,6 +49,8 @@ pub(super) struct Roads {
     pub(super) junctions: Vec<Marking>,
     /// The sidewalks and footpaths that say what they are made of.
     pub(super) paths: Vec<Marking>,
+    /// Explicitly mapped lowered or flush pedestrian kerbs.
+    pub(super) kerbs: Vec<Marking>,
 }
 
 const LANE_KEYS: [&str; 4] = [
@@ -96,6 +98,8 @@ struct Mapped {
     /// Each `highway=crossing` node that doesn't say `crossing=no`.
     points: HashMap<i64, Style>,
     paths: Vec<SurfacedPath>,
+    /// Explicitly mapped lowered or flush pedestrian kerbs: `(node_id, kerb, tactile)`.
+    kerbs: Vec<(i64, &'static str, bool)>,
 }
 
 fn open_extract(extract: &Path) -> anyhow::Result<ElementReader<std::io::BufReader<fs::File>>> {
@@ -109,6 +113,22 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
         let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
         if tag("highway") == Some("crossing") && tag("crossing") != Some("no") {
             mapped.points.insert(id, crossing_style(tag));
+        }
+        if matches!(tag("barrier"), Some("kerb")) || matches!(tag("highway"), Some("crossing")) {
+            let kerb = match tag("kerb") {
+                Some("lowered") => Some("lowered"),
+                Some("flush") => Some("flush"),
+                _ => None,
+            };
+            let underground = tag("tunnel").is_some_and(|v| v != "no")
+                || tag("indoor").is_some_and(|v| v != "no")
+                || tag("layer")
+                    .and_then(|v| v.parse::<i32>().ok())
+                    .is_some_and(|layer| layer < 0);
+            if let (Some(kerb), false) = (kerb, underground) {
+                let tactile = tag("tactile_paving") == Some("yes");
+                mapped.kerbs.push((id, kerb, tactile));
+            }
         }
     };
     open_extract(extract)?
@@ -320,6 +340,8 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         .filter(|id| arms.get(id).is_some_and(|arms| *arms >= 3))
         .collect();
     junction_nodes.sort_unstable();
+    let mut kerb_nodes = mapped.kerbs.clone();
+    kerb_nodes.sort_unstable_by_key(|(id, _, _)| *id);
     let wanted: HashSet<i64> =
         kept.iter()
             .copied()
@@ -335,6 +357,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
                     .iter()
                     .flat_map(|path| path.nodes.iter().copied()),
             )
+            .chain(kerb_nodes.iter().map(|(id, _, _)| *id))
             .chain(passing.iter().flat_map(|(id, roads)| {
                 roads.iter().flat_map(|road| [*id, road.before, road.after])
             }))
@@ -378,6 +401,16 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
             })
         })
         .collect();
+    let kerbs = kerb_nodes
+        .into_iter()
+        .filter_map(|(id, kerb, tactile)| {
+            positions.get(&id).map(|&point| Marking::Kerb {
+                point,
+                kerb,
+                tactile,
+            })
+        })
+        .collect();
     let roads = mapped
         .roads
         .into_iter()
@@ -395,6 +428,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         crosswalks,
         junctions,
         paths,
+        kerbs,
     })
 }
 

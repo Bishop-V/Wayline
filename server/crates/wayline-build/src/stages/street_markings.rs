@@ -427,6 +427,15 @@ pub enum Marking {
         /// The junction.
         point: [f64; 2],
     },
+    /// An explicitly mapped lowered or flush pedestrian kerb.
+    Kerb {
+        /// The kerb position.
+        point: [f64; 2],
+        /// `lowered` or `flush`.
+        kerb: &'static str,
+        /// Whether `tactile_paving=yes` is tagged on the kerb node.
+        tactile: bool,
+    },
     /// The arrow in one turn lane.
     Arrow {
         /// The kind of road.
@@ -464,6 +473,7 @@ impl Marking {
             Self::Path { .. } => "path",
             Self::Lanes { .. } => "lanes",
             Self::Junction { .. } => "junction",
+            Self::Kerb { .. } => "kerb",
             Self::Arrow { .. } => "arrow",
         }
     }
@@ -504,6 +514,16 @@ impl Marking {
                 number(*x),
                 number(*y)
             ),
+            Self::Kerb {
+                point: [x, y],
+                kerb,
+                tactile,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"kerb","kerb":"{kerb}"{}}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
+                if *tactile { r#","tactile":true"# } else { "" },
+                number(*x),
+                number(*y)
+            ),
             Self::Arrow { road, rings } => {
                 let polygons: Vec<String> = rings
                     .iter()
@@ -524,7 +544,7 @@ impl Marking {
             | Self::Sidewalk { line, .. }
             | Self::Path { line, .. }
             | Self::Lanes { line, .. } => Box::new(line.iter()),
-            Self::Junction { point } => Box::new(std::iter::once(point)),
+            Self::Junction { point } | Self::Kerb { point, .. } => Box::new(std::iter::once(point)),
             Self::Arrow { rings, .. } => Box::new(rings.iter().flatten()),
         }
     }
@@ -880,7 +900,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        5
+        6
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -916,6 +936,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         crosswalks,
         junctions,
         paths,
+        kerbs,
     } = roads;
     let mut pending: HashMap<String, Vec<String>> = HashMap::new();
     let mut buffered = 0_usize;
@@ -952,7 +973,12 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
             add(marking)?;
         }
     }
-    for marking in crosswalks.into_iter().chain(junctions).chain(paths) {
+    for marking in crosswalks
+        .into_iter()
+        .chain(junctions)
+        .chain(paths)
+        .chain(kerbs)
+    {
         add(marking)?;
     }
     flush(&mut pending)?;
@@ -997,6 +1023,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         unmarked_crossings = totals.get("crossing_unmarked").copied().unwrap_or(0),
         sidewalks = totals.get("sidewalk").copied().unwrap_or(0),
         paths = totals.get("path").copied().unwrap_or(0),
+        kerbs = totals.get("kerb").copied().unwrap_or(0),
         "prepared street markings"
     );
     Ok(())

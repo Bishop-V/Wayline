@@ -35,7 +35,6 @@ export function streetMarkingsSourceSpec(data: GeoJSONSourceSpecification['data'
 }
 
 const marking = (value: string): ExpressionSpecification => ['==', ['get', 'marking'], value];
-const fade = (zoom: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], zoom, 0, zoom + 0.5, 1];
 const byRoad = (highway: string | number, local: string | number, major: string | number) =>
   ['match', ['get', 'road'], 'highway', highway, 'local', local, major] as ExpressionSpecification;
 // The road widths that the lines are spread across, at the zooms where the road width curves have their stops.
@@ -60,7 +59,7 @@ function laneLines(theme: Theme): LayerSpecification[] {
         'line-dasharray': [4, 4],
         'line-offset': ['interpolate', ['exponential', 1.6], ['zoom'], ...laneStops.flatMap((zoom) => [zoom, ['*', share,
           byRoad(widthAt(roadWidth.highway, zoom) / 2, widthAt(roadWidth.local, zoom) / 2, widthAt(roadWidth.major, zoom) / 2)]])],
-        'line-opacity': fade(streetMarkingZoom.lanes),
+        'line-opacity': 1,
       },
     } as LayerSpecification;
   });
@@ -84,7 +83,7 @@ export function streetMarkingLayers(
       id: 'street_arrows', type: 'fill', source: streetMarkingsSource, minzoom: streetMarkingZoom.arrows, filter: marking('arrow'),
       paint: {
         'fill-color': ['match', ['get', 'road'], 'highway', colors.highwayArrow, colors.arrow],
-        'fill-opacity': fade(streetMarkingZoom.arrows),
+        'fill-opacity': 1,
       },
     },
     ...crossingLayers(theme, crossing, crossingSource),
@@ -120,14 +119,13 @@ export const crossingDepth: [number, number][] = [[17, 5.5], [18, 10], [20, 38]]
  */
 function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionSpecification }, source: string): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
-  const crossingFade: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], streetMarkingZoom.crossing, 0, streetMarkingZoom.crossing + 0.5, 0.92];
   const depth = (size: (width: number) => number): ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'],
     ...crossingDepth.flatMap(([zoom, width]) => [zoom, size(width)])] as ExpressionSpecification;
   const styles = (...names: string[]): ExpressionSpecification =>
     ['all', marking('crossing'), ['in', ['get', 'style'], ['literal', names]]];
   const layer = (id: string, filter: ExpressionSpecification, paint: Record<string, unknown>, cap: 'butt' | 'round' = 'butt') => ({
     id, type: 'line', source, minzoom: streetMarkingZoom.crossing, filter, layout: { 'line-cap': cap },
-    paint: { 'line-color': colors.zebra, 'line-opacity': crossingFade, ...paint },
+    paint: { 'line-color': colors.zebra, 'line-opacity': 0.95, ...paint },
   }) as LayerSpecification;
   // The two lines along the edges of a crosswalk, solid or broken.
   const edges = (name: string, names: string[], dasharray?: number[], cap?: 'round') => [-0.5, 0.5].map((side, i) =>

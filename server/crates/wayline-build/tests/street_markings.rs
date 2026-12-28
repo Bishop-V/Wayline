@@ -466,3 +466,79 @@ fn paths_say_what_they_are_made_of() {
     );
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn explicit_pedestrian_kerbs_are_extracted() {
+    let folder = std::env::temp_dir().join(format!("wayline-kerbs-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("kerbs.osm.pbf");
+    support::write(
+        &extract,
+        &[
+            node(
+                1,
+                -123.1200,
+                49.2800,
+                &[("barrier", "kerb"), ("kerb", "lowered")],
+            ),
+            node(
+                2,
+                -123.1201,
+                49.2801,
+                &[
+                    ("highway", "crossing"),
+                    ("kerb", "flush"),
+                    ("tactile_paving", "yes"),
+                ],
+            ),
+            // Excluded: raised kerb, untagged crossing, indoor or underground lowered kerb.
+            node(
+                3,
+                -123.1202,
+                49.2802,
+                &[("barrier", "kerb"), ("kerb", "raised")],
+            ),
+            node(4, -123.1203, 49.2803, &[("highway", "crossing")]),
+            node(
+                5,
+                -123.1204,
+                49.2804,
+                &[("barrier", "kerb"), ("kerb", "lowered"), ("indoor", "yes")],
+            ),
+            node(
+                6,
+                -123.1205,
+                49.2805,
+                &[("barrier", "kerb"), ("kerb", "flush"), ("layer", "-1")],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let dir = context.work_file(STREET_MARKINGS_FOLDER);
+    let mut kerbs = Vec::new();
+    for entry in fs::read_dir(&dir).expect("cell dir") {
+        let path = entry.expect("entry").path();
+        if path.file_name().and_then(|n| n.to_str()) == Some("cells.json") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("cell text");
+        let cell: serde_json::Value = serde_json::from_str(&text).expect("GeoJSON");
+        for feature in cell["features"].as_array().expect("features") {
+            if feature["properties"]["marking"] == "kerb" {
+                kerbs.push(format!(
+                    "{}:{}",
+                    feature["properties"]["kerb"].as_str().unwrap_or(""),
+                    feature["properties"]["tactile"].as_bool().unwrap_or(false)
+                ));
+            }
+        }
+    }
+    kerbs.sort();
+    assert_eq!(kerbs, ["flush:true", "lowered:false"]);
+    let _ = fs::remove_dir_all(&folder);
+}

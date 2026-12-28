@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-27:** Run `wayline data sync` once after upgrading, so crosswalks with explicitly mapped lowered or flush kerbs in OpenStreetMap draw curb ramps; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#explicit-pedestrian-kerbs-in-the-street-markings)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that sidewalks and footpaths show what they are made of; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#what-paths-are-made-of)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that a search such as "joes diner" finds "Joe's Diner"; the `search-index` stage runs again for it ([Moving a server](../docs/migration.md#names-with-apostrophes)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that one-way arrows stay out of junctions; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#one-way-arrows-out-of-junctions)).
@@ -34,6 +35,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 - Searching for a courier or post also finds the places that handle its parcels or letters, such as a shop with `post_office:parcel_from=FedEx;DHL`, on the server and in offline areas. Search results name them in `couriers`, and the web app says what the place does for the one searched for, such as "FedEx drop-off".
 - The indoor data marks stairs, lifts, escalators, information, telephones, toilets and baby changing with their floors, and says which rooms are toilets or stairs. Public toilets, inside and out, say who they are for, and whether they have wheelchair access or a changing table.
 - The street markings carry every crosswalk, from crossing points and from footways mapped across the road, with the pattern OpenStreetMap says is painted, and the sidewalks noted only on their road. Unmarked crossings and sidewalks have `marking` values of their own, which an older web app doesn't draw.
+- The street markings carry explicitly mapped lowered and flush pedestrian kerbs (`barrier=kerb` or `highway=crossing` with `kerb=lowered` or `kerb=flush`), along with `tactile: true` when `tactile_paving=yes`.
 - `server.identity.transit_credit` names the credit your timetables ask for. `/meta` and the server document state it as `transit_credit`, and the web app shows it under **About** and in transit GPX files.
 - Live vehicles carry their line, kind of service, destination, direction and trip ID, taken from the synced timetable when the feed leaves them out, so a feed that sends only trip IDs shows line numbers.
 - `wayline doctor` lists modules with their own `coverage`, and warns when one reaches outside the server's, or when `data.basemap.bbox` leaves out part of the area the server covers.

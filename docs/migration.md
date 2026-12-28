@@ -451,6 +451,10 @@ The `indoor` stage now adds a point for each thing marked inside a building, and
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new versions of the two stages run by themselves. If the settings have a `data.stages` list, it needs `"indoor"` and `"map-details"`.
 2. **Check:** `indoor.geojson` under `/maps/` has a `facilities` list.
 
+## Explicit pedestrian kerbs in the street markings
+
+The `street-markings` stage now writes explicitly mapped lowered and flush pedestrian kerbs (`barrier=kerb` or `highway=crossing` with `kerb=lowered` or `kerb=flush`), along with `tactile_paving=yes`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself. Until then, no pedestrian curb ramps are drawn on crosswalks.
+
 ## What paths are made of
 
 The `street-markings` stage now writes the sidewalks and footpaths whose `surface` tag gives them a look of their own. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself. Until then they draw as plain slabs and dotted bands.
