@@ -1,6 +1,6 @@
 import routing from '../config/routing.json';
 import { resolveDistanceUnits } from './distance-units';
-import { driveCostingOptions } from './drive-options';
+import { avoidCostingOptions, avoidFor, parseAvoid } from './route-avoid';
 import { decodePolyline, encodePolyline } from './navigation-core';
 import type { LonLat, OsrmRoute, OsrmStep } from './navigation-core';
 import { PlannerUnavailable } from './motis';
@@ -46,9 +46,10 @@ export function valhallaServes(mode: Mode): Promise<boolean> {
 
 export function costingOptions(mode: StreetMode, options?: RouteOptions) {
   const preference = options?.preference;
-  if (mode === 'CAR') return driveCostingOptions(preference === 'shortest', options?.avoid);
-  if (mode === 'BIKE') return { bicycle_type: 'hybrid', use_hills: preference === 'climbing' ? 0.1 : 0.25 };
-  return preference === 'accessible' ? { type: 'wheelchair' } : {};
+  const avoid = avoidCostingOptions(mode, options?.avoid);
+  if (mode === 'CAR') return { ...(preference === 'shortest' ? { shortest: true } : {}), ...avoid };
+  if (mode === 'BIKE') return { bicycle_type: 'hybrid', use_hills: preference === 'climbing' ? 0.1 : 0.25, ...avoid };
+  return { ...(preference === 'accessible' ? { type: 'wheelchair' } : {}), ...avoid };
 }
 
 export type RouteRequest = {
@@ -67,27 +68,27 @@ function serverRouteRequest({ points, mode, options, heading, alternates }: Rout
       : mode === 'BIKE' && preference === 'climbing' ? 'fewer-hills'
         : mode === 'WALK' && preference === 'accessible' ? 'accessible'
           : undefined;
-  const avoid = mode === 'CAR' && options?.avoid?.length
-    ? options.avoid.filter((item): item is 'tolls' | 'highways' | 'ferries' =>
-      item === 'tolls' || item === 'highways' || item === 'ferries')
-    : undefined;
+  const avoid = avoidFor(mode, options?.avoid);
   return {
     mode: serverModes[mode],
     stops: points,
     ...(heading != null ? { heading: ((Math.round(heading) % 360) + 360) % 360 } : {}),
     ...(serverPreference ? { preference: serverPreference } : {}),
-    ...(avoid?.length ? { avoid } : {}),
+    ...(avoid.length ? { avoid } : {}),
     ...(alternates && points.length === 2 ? { alternatives: true } : {}),
     units: resolveDistanceUnits() === 'miles' ? 'imperial' : 'metric',
     language: routing.valhalla.language,
   };
 }
 
+/** A route from the Wayline server, which adds what it was to avoid and couldn't. */
+type PlannedRoute = OsrmRoute & { avoid_unmet?: string[] };
+
 /** Ask the Wayline server (or Valhalla directly as fallback) for routes in the OSRM shape that Ferrostar also reads. */
-export async function valhallaRoutes(request: RouteRequest, signal?: AbortSignal) {
+export async function valhallaRoutes(request: RouteRequest, signal?: AbortSignal): Promise<PlannedRoute[]> {
   try {
     const answer = await serverNavigationRoutes(thisSite(), serverRouteRequest(request), { signal: timeLimit(routeTimeLimit, signal) });
-    if (answer.routes.length) return answer.routes as unknown as OsrmRoute[];
+    if (answer.routes.length) return answer.routes as unknown as PlannedRoute[];
     throw new Error('No route found between these points.');
   } catch (error) {
     if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
@@ -175,7 +176,7 @@ function toStep(step: OsrmStep): Step {
 const stop = (place: Place, time: string) => ({ name: place.name, lat: place.point[1], lon: place.point[0], arrival: time, departure: time });
 
 /** Convert a Valhalla route to the journey shape the directions panel and map already draw. */
-export function routeToJourney(route: OsrmRoute, places: readonly Place[], mode: StreetMode, timing: RouteTiming,
+export function routeToJourney(route: PlannedRoute, places: readonly Place[], mode: StreetMode, timing: RouteTiming,
   options?: RouteOptions): Journey {
   const start = timing.kind === 'now' ? Date.now()
     : Date.parse(timing.time) - (timing.kind === 'arrive' ? route.duration * 1000 : 0);
@@ -205,12 +206,14 @@ export function routeToJourney(route: OsrmRoute, places: readonly Place[], mode:
       stops.push({ number: index + 1, name: label, point, afterLeg: index + 1 });
     }
   });
+  const avoidUnmet = parseAvoid(route.avoid_unmet);
   return {
     duration: route.duration,
     startTime: new Date(start).toISOString(),
     endTime: new Date(start + route.duration * 1000).toISOString(),
     legs,
     ...(stops.length ? { stops } : {}),
+    ...(avoidUnmet.length ? { avoidUnmet } : {}),
     navigation: { route, mode, destinations: places.slice(1).map((place) => place.point), options },
   };
 }

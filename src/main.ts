@@ -41,8 +41,8 @@ import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPre
 import { formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
 import { decodeLine, geocode, nearbyAddress, routeDistance } from './motis';
-import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
-import type { DriveAvoidOption } from './drive-options';
+import { parseAvoid, readAvoid, saveAvoid } from './route-avoid';
+import type { AvoidOption } from './route-avoid';
 import { panelKey, parseAddress, readLinkedStop, writeLinkedStop } from './address';
 import type { AddressPanel } from './address';
 import { accountInAddress, createAddressBar, editorInAddress } from './address-bar';
@@ -181,9 +181,7 @@ const gallery = createPhotoViewer({
     focusMap();
   },
   search(query) {
-    searchInput.value = query;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
+    submitSearch(query);
     searchInput.focus({ preventScroll: true });
   },
 });
@@ -225,9 +223,7 @@ const recentSearches = createRecentSearches({
       selectSearchResult(entry.place);
       return;
     }
-    searchInput.value = entry.query;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
+    submitSearch(entry.query);
     searchInput.focus({ preventScroll: true });
   },
   removed() {
@@ -239,6 +235,12 @@ const recentSearches = createRecentSearches({
     openView('recents');
   },
 });
+/** Searches for words as though someone had typed them and pressed Enter. */
+function submitSearch(query: string) {
+  searchInput.value = query;
+  searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+  byId<HTMLFormElement>('search-form').requestSubmit();
+}
 function leaveRecentSearches() {
   if (searchClosePending) closeSearchPanel();
   dismissSearchExtras();
@@ -612,7 +614,7 @@ function directionsLink() {
     stops,
     mode: mode(),
     ...((timing === 'depart' || timing === 'arrive') && routeDate.value ? { timing: { kind: timing, at: routeDate.value } } : {}),
-    avoid: parseDriveAvoid(form.getAll('drive-avoid')),
+    avoid: parseAvoid(form.getAll('avoid')),
     preference: String(form.get('route-preference') ?? ''),
   };
   const url = new URL(location.href);
@@ -715,11 +717,7 @@ const recents = setupRecents({
     if (view === 'route') switchView('explore');
     void selectPlace(place, true, undefined, true, savedPlaceDetails);
   },
-  search: (query) => {
-    searchInput.value = query;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
-  },
+  search: submitSearch,
   directions: (places) => directionsThrough(places),
   copyLinks: (places, button) => void copyToClipboard(places.length === 1 ? placeLink(places[0])
     : places.map((place) => place.name + '\n' + placeLink(place)).join('\n\n'), 'Copy these map links', button),
@@ -1177,6 +1175,13 @@ const addressBar = createAddressBar({
   openEditor: openEditorFromAddress,
 });
 
+/** Ticks what a shared route avoids. What its way of travelling can't avoid keeps the choice made here. */
+function tickAvoid({ mode: linkMode, avoid = [] }: RouteLink) {
+  for (const input of routeForm.querySelectorAll<HTMLInputElement>(`[data-avoid-mode="${linkMode}"] input`)) {
+    input.checked = avoid.includes(input.value as AvoidOption);
+  }
+}
+
 /** Opens a shared directions link: fills in the directions panel and plans the route, as the sender had it. */
 async function openSharedRoute() {
   const link = parseRouteLink(location.hash);
@@ -1190,9 +1195,7 @@ async function openSharedRoute() {
     const places = await Promise.all(link.stops.map((stop) => stop.here ? undefined : sharedStop(stop)));
     if (request !== shareRequest) return true;
     setMode(link.mode);
-    for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
-      input.checked = link.avoid?.includes(input.value as DriveAvoidOption) ?? false;
-    }
+    tickAvoid(link);
     directions.reset();
     routeStatus.textContent = '';
     switchView('route');
@@ -1302,6 +1305,17 @@ function syncNearbySearchControl() {
     || (!activeBrowse && !browseLocation?.name) || (Boolean(visiblePlaceDetail()) && !hasSeparatePlacePane() && !hasFullResults()));
 }
 
+/** As on Google Maps, "Search this area" only comes up once the map has moved away from where the results are. */
+function syncAreaButton() {
+  searchResultArea.hidden = !hasFullResults() || refreshSearch.checked || !searchPanel.mapMoved;
+}
+
+/** Brings the results up to date with where the map has moved to. */
+function followMap() {
+  searchPanel.refreshArea();
+  syncAreaButton();
+}
+
 function syncResultsMode() {
   const showingResults = hasFullResults();
   byId('app').toggleAttribute('data-browsing-category', showingResults);
@@ -1309,7 +1323,7 @@ function syncResultsMode() {
   byId('search-result-count').hidden = !submittedSearch;
   byId('browse-count').hidden = !activeBrowse;
   refreshSearch.checked = refreshOnMove;
-  searchResultArea.hidden = !showingResults || refreshSearch.checked;
+  syncAreaButton();
   syncNearbySearchControl();
   syncSearchExtras();
   syncSearchTag();
@@ -1489,9 +1503,11 @@ const searchPanel = createSearchPanel(byId('view-explore'), {
   syncSearchPanelToggle,
   syncSearchExtras,
   syncNearbySearchControl,
+  syncAreaButton,
   syncBrowseFilters,
   updateBrowse,
   browseCuisineLabel,
+  searchFor: submitSearch,
   selectSearchResult,
   selectPlace,
   openDirectMatch,
@@ -1946,9 +1962,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-categor
     }
     // A chip types its word into the search box and searches, exactly as if the person had typed it.
     closeNearbyChooser();
-    searchInput.value = categories[category].title;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
+    submitSearch(categories[category].title);
   });
 }
 browseType.addEventListener('change', () => {
@@ -2096,14 +2110,11 @@ routeForm.addEventListener('submit', (event) => { event.preventDefault(); void d
 routeForm.addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const modeChanged = input.name === 'mode';
-  const avoidChanged = input.name === 'drive-avoid';
+  const avoidChanged = input.name === 'avoid';
   const preferenceChanged = input.name === 'route-preference' || input.name === 'transit-service' || avoidChanged;
   if (!modeChanged && !preferenceChanged && event.target !== routeDate && event.target !== routeTiming) return;
   if (avoidChanged) {
-    saveDriveAvoid(
-      [...routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]:checked')]
-        .map((choice) => choice.value as DriveAvoidOption),
-    );
+    saveAvoid(parseAvoid([...routeForm.querySelectorAll<HTMLInputElement>('input[name="avoid"]:checked')].map(({ value }) => value)));
   }
   if (event.target === routeTiming) syncRouteTiming();
   if (modeChanged) {
@@ -2443,7 +2454,7 @@ async function startMap() {
   mapLayers.attach();
   mapView.onMoveEnd(() => mapLayers.moved());
   mapView.showStopNames(stopNames);
-  mapView.onMoveEnd(() => searchPanel.refreshArea());
+  mapView.onMoveEnd(followMap);
   mapView.onMoveEnd(areaWeather.show);
   areaWeather.show();
   const updateZoomButtons = () => syncZoomButtons(mapView, byId<HTMLButtonElement>('zoom-in'), byId<HTMLButtonElement>('zoom-out'));
@@ -2509,9 +2520,9 @@ function openFromAddress() {
 }
 setupTooltips(byId('control-tooltip'));
 showTheme();
-const rememberedAvoid = new Set(readDriveAvoid());
-for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
-  input.checked = rememberedAvoid.has(input.value as DriveAvoidOption);
+const rememberedAvoid = new Set(readAvoid());
+for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="avoid"]')) {
+  input.checked = rememberedAvoid.has(input.value as AvoidOption);
 }
 routeStops.update();
 setPanelOpen(true);

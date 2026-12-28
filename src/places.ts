@@ -45,13 +45,18 @@ type Catalog = {
   poiOrder?: Map<Place, number>;
 };
 
+// The server's own list (server/crates/wayline-search/src/categories.rs) has six of these. The web app only asks it for
+// kinds, so the others need nothing from it.
 export const categories = {
   food: { title: 'Restaurants', icon: 'utensils', kinds: ['restaurant', 'fast_food', 'food_court'] },
   hotels: { title: 'Hotels', icon: 'bed-double', kinds: ['hotel', 'motel', 'hostel', 'guest_house', 'resort'] },
   bars: { title: 'Bars and pubs', icon: 'martini', kinds: ['bar', 'pub', 'biergarten'] },
   coffee: { title: 'Coffee', icon: 'coffee', kinds: ['cafe', 'coffee_shop'] },
+  sights: { title: 'Things to do', icon: 'ticket', kinds: ['attraction', 'museum', 'gallery', 'viewpoint', 'zoo', 'aquarium', 'theme_park'] },
   parks: { title: 'Parks', icon: 'trees', kinds: ['park', 'nature_reserve', 'garden'] },
+  museums: { title: 'Museums', icon: 'landmark', kinds: ['museum'] },
   transit: { title: 'Transit', icon: 'tram-front', kinds: ['bus_stop', 'station', 'tram_stop', 'railway_station', 'light_rail', 'platform', 'stop'] },
+  pharmacies: { title: 'Pharmacies', icon: 'pill', kinds: ['pharmacy'] },
 } as const;
 export type Category = keyof typeof categories;
 const businessKinds = new Set([

@@ -10,6 +10,8 @@ const browseCategories = new Map<string, Category>([
   ['bar', 'bars'], ['bars', 'bars'], ['pub', 'bars'], ['pubs', 'bars'], ['bars and pubs', 'bars'],
   ['cafe', 'coffee'], ['cafes', 'coffee'], ['coffee', 'coffee'], ['coffee shop', 'coffee'], ['coffee shops', 'coffee'],
   ['park', 'parks'], ['parks', 'parks'], ['transit', 'transit'],
+  ['things to do', 'sights'], ['attractions', 'sights'], ['tourist attractions', 'sights'], ['museum', 'museums'], ['museums', 'museums'],
+  ['pharmacy', 'pharmacies'], ['pharmacies', 'pharmacies'], ['drugstore', 'pharmacies'], ['drug store', 'pharmacies'],
 ]);
 
 type BrowseTerm = Pick<BrowseQuery, 'category' | 'kind' | 'cuisine'>;
@@ -22,6 +24,11 @@ for (const [kind, names] of Object.entries({
   toilets: ['toilet', 'toilets', 'restroom', 'restrooms', 'washroom', 'washrooms'],
   fitness_centre: ['gym', 'gyms', 'fitness center', 'fitness centers'],
   veterinary: ['vet', 'vets'],
+  library: ['library', 'libraries'],
+  bank: ['bank', 'banks'],
+  atm: ['atm', 'atms'],
+  hospital: ['hospital', 'hospitals'],
+  bakery: ['bakery', 'bakeries'],
   parking: ['car park', 'car parks', 'parkade', 'parkades'],
 })) {
   for (const name of names) browseTerms.set(name, { kind });
@@ -54,6 +61,26 @@ export function loadBrowseTerms() {
     return browseTerms;
   });
   return indexedTerms;
+}
+
+/**
+ * Kinds of place to offer as searches while someone types: the words themselves when they name one ("coffee"), or else
+ * the names they are the start of ("cof"), each kind once.
+ */
+export function suggestedSearches(input: string, terms: Map<string, BrowseTerm>, limit = 2) {
+  const query = normalize(input);
+  if (query.length < 3) return [];
+  if (terms.has(query)) return [query];
+  const meanings = new Set<string>();
+  const found: string[] = [];
+  for (const [term, { category, kind, cuisine }] of terms) {
+    const meaning = [category, kind, cuisine].join(':');
+    if (!term.startsWith(query) || meanings.has(meaning)) continue;
+    meanings.add(meaning);
+    found.push(term);
+    if (found.length === limit) break;
+  }
+  return found;
 }
 
 function similarTerm(query: string, terms: Map<string, BrowseTerm>) {
@@ -120,11 +147,15 @@ function searchFields(place: Place) {
   return cached;
 }
 
-// Every query word must match. Weaker rules only decide ties within a text tier.
+/** Whether a name has the typed words side by side and in order, as "Stanley Park Drive" has "stanley pa". */
+const hasPhrase = (query: Field, candidate: Field) => (' ' + candidate.value).includes(' ' + query.value);
+
+// Every query word must match. Weaker rules only decide ties within a text tier. A name with the words apart or in
+// another order comes after those with the phrase as typed: "stanley park" isn't first of all a Lord Stanley by a park.
 function matchTier(query: Field, candidate: Field) {
   if (candidate.value === query.value) return 0;
-  if (query.words.every((word) => candidate.words.includes(word))) return 1;
-  if (query.words.every((word) => candidate.words.some((token) => token.startsWith(word)))) return 2;
+  if (query.words.every((word) => candidate.words.includes(word))) return hasPhrase(query, candidate) ? 1 : 1.5;
+  if (query.words.every((word) => candidate.words.some((token) => token.startsWith(word)))) return hasPhrase(query, candidate) ? 2 : 2.5;
   if (query.words.every((word) => candidate.value.includes(word))) return 3;
   const misspelled = query.words.filter((word) => !candidate.words.includes(word));
   if (misspelled.length === 1 && candidate.words.some((token) => oneEdit(misspelled[0], token))) return 4;
@@ -243,6 +274,25 @@ function rankMatches(input: string, center: Point, places: Place[]) {
     } else ranked.set(key, result);
   }
   return [...ranked.values()].sort(compare);
+}
+
+/**
+ * Suggestions with the names that begin with what was typed first, the best known of them leading, as someone typing
+ * "water" is likelier to want Waterfront Station than a Blue Water Cafe. The rest, and places found beyond the area,
+ * keep the order they came in. A name repeated at the same spot, such as a station's entrances, is listed once.
+ */
+export function orderSuggestions(input: string, places: Place[], limit: number) {
+  const query = normalize(input);
+  const kept: Place[] = [];
+  const order = (place: Place) => place.source !== 'world' && normalize(place.name).startsWith(query)
+    ? importance(place) : Infinity;
+  for (const { place } of places.map((item) => ({ place: item, order: order(item) }))
+    .sort((a, b) => a.order === b.order ? 0 : a.order - b.order)) {
+    if (kept.some((other) => normalize(other.name) === normalize(place.name)
+      && metres(proximityTo(other.point)(place.point)) < 150)) continue;
+    kept.push(place);
+  }
+  return kept.slice(0, limit);
 }
 
 function rankPlaces(input: string, center: Point, places: Place[], limit: number) {

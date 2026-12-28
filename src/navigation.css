@@ -92,16 +92,34 @@
   width: auto;
   max-width: min(32rem, 100%);
 }
-.nav-speed {
+/* Speed on one side and the report button on the other, just above the trip summary. */
+.nav-side {
   display: flex;
-  align-items: center;
-  gap: 0.4rem;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.6rem;
   width: min(32rem, 100%);
   margin: auto auto 0;
   pointer-events: none;
 }
+.nav-speed { display: flex; align-items: center; gap: 0.4rem; }
+.nav-report {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3.25rem;
+  margin-inline-start: auto;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-weight: 650;
+  pointer-events: auto;
+}
+.nav-report[hidden] { display: none; }
 .nav-speed[hidden], .nav-limit[hidden], .nav-speed-now[hidden] { display: none; }
-.nav-speed:not([hidden]) ~ :is(.nav-along, .nav-arrival-card, .nav-footer) { margin-top: 0; }
+.nav-side ~ :is(.nav-along, .nav-arrival-card, .nav-footer) { margin-top: 0; }
 /* Signs look the same by day and night, like the ones beside the road. */
 .nav-limit {
   display: grid;

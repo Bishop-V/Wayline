@@ -1675,7 +1675,8 @@ export interface components {
             providers: components["schemas"]["Provider"][];
             /**
              * @description OSRM route objects, with legs, steps, `bannerInstructions` and `voiceInstructions`, and
-             *     lines as encoded polylines with precision 6.
+             *     lines as encoded polylines with precision 6. As in `POST /routes`, `avoid_unmet` lists what
+             *     a route was asked to avoid and has all the same.
              */
             routes: Record<string, never>[];
             /** @description The server that answered. */
@@ -2174,6 +2175,11 @@ export interface components {
         /** @description One way to travel between all the stops. */
         Route: {
             /**
+             * @description What the route was asked to avoid and has all the same, as nothing else leads there or the
+             *     way round is far too long: `unpaved`, `busy-roads` or `stairs`. The others aren't checked.
+             */
+            avoid_unmet?: components["schemas"]["RouteAvoid"][];
+            /**
              * Format: double
              * @description The whole length, in metres.
              */
@@ -2189,10 +2195,11 @@ export interface components {
             shape: string;
         };
         /**
-         * @description Something a driving route keeps away from where it can.
+         * @description Something a route keeps away from where it can. Each is for the ways of travelling it names, and
+         *     ignored for the others.
          * @enum {string}
          */
-        RouteAvoid: "tolls" | "highways" | "ferries";
+        RouteAvoid: "tolls" | "highways" | "ferries" | "unpaved" | "busy-roads" | "stairs";
         /** @description The part of a route between one stop and the next. */
         RouteLeg: {
             /**
@@ -2224,7 +2231,11 @@ export interface components {
         RouteRequest: {
             /** @description Up to two other routes as well, when there are exactly two stops. */
             alternatives?: boolean;
-            /** @description What a driving route keeps away from. Ignored for cycling and walking. */
+            /**
+             * @description What the route keeps away from where it can. A choice for another way of travelling is
+             *     ignored. Each route lists what it still has of `unpaved`, `busy-roads` and `stairs` in
+             *     `avoid_unmet`.
+             */
             avoid?: components["schemas"]["RouteAvoid"][];
             /**
              * Format: double

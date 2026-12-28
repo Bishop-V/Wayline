@@ -435,6 +435,15 @@ The search index and the offline areas now hold the couriers and posts each plac
 
 Until that sync, searches work as before.
 
+## Road alerts
+
+A new stage, `road-alerts`, gathers the railway crossings, speed bumps and school zones on roads, for alerts while driving. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new stage runs by itself. If the settings have a `data.stages` list, it needs `"road-alerts"`.
+2. **Check:** the sync's log has a line `wrote road alert cells` with how many of each it found. `/maps/road-alerts/cells.json` on your site lists the cells.
+
+Until then guidance works as before, without these alerts.
+
 ## Streets with two names
 
 A street with two names has both in one OpenStreetMap tag, as in `8 Avenue SW;Stephen Avenue`. The `addresses`, `places` and `search-index` stages now split them, so an address shows the first name and searches find it by either. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new versions of the stages run by themselves. Until then those addresses show the tag as written.

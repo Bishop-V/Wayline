@@ -4873,7 +4873,7 @@
             "items": {
               "type": "object"
             },
-            "description": "OSRM route objects, with legs, steps, `bannerInstructions` and `voiceInstructions`, and\nlines as encoded polylines with precision 6."
+            "description": "OSRM route objects, with legs, steps, `bannerInstructions` and `voiceInstructions`, and\nlines as encoded polylines with precision 6. As in `POST /routes`, `avoid_unmet` lists what\na route was asked to avoid and has all the same."
           },
           "source": {
             "$ref": "#/components/schemas/Source",
@@ -6033,6 +6033,13 @@
           "legs"
         ],
         "properties": {
+          "avoid_unmet": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteAvoid"
+            },
+            "description": "What the route was asked to avoid and has all the same, as nothing else leads there or the\nway round is far too long: `unpaved`, `busy-roads` or `stairs`. The others aren't checked."
+          },
           "distance_m": {
             "type": "number",
             "format": "double",
@@ -6058,11 +6065,14 @@
       },
       "RouteAvoid": {
         "type": "string",
-        "description": "Something a driving route keeps away from where it can.",
+        "description": "Something a route keeps away from where it can. Each is for the ways of travelling it names, and\nignored for the others.",
         "enum": [
           "tolls",
           "highways",
-          "ferries"
+          "ferries",
+          "unpaved",
+          "busy-roads",
+          "stairs"
         ]
       },
       "RouteLeg": {
@@ -6129,7 +6139,7 @@
             "items": {
               "$ref": "#/components/schemas/RouteAvoid"
             },
-            "description": "What a driving route keeps away from. Ignored for cycling and walking."
+            "description": "What the route keeps away from where it can. A choice for another way of travelling is\nignored. Each route lists what it still has of `unpaved`, `busy-roads` and `stairs` in\n`avoid_unmet`."
           },
           "heading": {
             "type": [

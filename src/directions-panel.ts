@@ -1,6 +1,5 @@
 // The directions panel: planning a trip across modes, caching mode tab times, listing route choices,
 // showing step-by-step details and starting navigation.
-import { parseDriveAvoid } from './drive-options';
 import type { MapView } from './map-renderer';
 import { createModeTimes, noTripReason, showModeTime, travelModes } from './mode-times';
 import { geocodeTrip, hasRouteElevation, PlannerUnavailable } from './motis';
@@ -8,9 +7,11 @@ import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
 import { canNavigate, startNavigation, stopNavigation } from './navigation-start';
 import { parseCoordinates } from './places';
 import type { Place } from './places';
+import { avoidFor, parseAvoid } from './route-avoid';
 import type { RenderTime } from './trip-clock';
 import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, routeNames, transitCredit } from './route-presentation';
 import type { Endpoint } from './route-stops';
+import { savedTurnsButton } from './saved-turns';
 import { action, element, message } from './ui';
 import { valhallaServes as defaultValhallaServes } from './valhalla';
 
@@ -98,6 +99,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   const along = part('route-along');
   const results = part('route-results');
   const detail = part('route-details');
+  status.after(savedTurnsButton());
   const geocode = host.geocode ?? geocodeTrip;
   const valhallaServes = host.valhallaServes ?? ((travelMode: Mode) => defaultValhallaServes(travelMode as 'WALK' | 'BIKE' | 'CAR'));
 
@@ -109,16 +111,19 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   let chooseJourney: ((journey: Journey, details?: boolean) => void) | undefined;
   let returnToJourneys: (() => void) | undefined;
 
+  const chosenAvoid = () => parseAvoid([...form.querySelectorAll<HTMLInputElement>('input[name="avoid"]:checked')]
+    .map(({ value }) => value));
+
   /** The options a mode plans with; other tabs use each mode's default preference. */
   function routeOptionsFor(travelMode: Mode, preference: RouteOptions['preference'] = 'recommended'): RouteOptions {
     // Read checked boxes even while their group is hidden, so other tabs keep the saved choices.
     const checked = (name: string) => [...form.querySelectorAll<HTMLInputElement>('input[name="' + name + '"]:checked')]
       .map((input) => input.value);
-    const avoid = parseDriveAvoid(checked('drive-avoid'));
+    const avoid = avoidFor(travelMode, chosenAvoid());
     return {
       transitServices: checked('transit-service'),
       preference,
-      ...(travelMode === 'CAR' && avoid.length ? { avoid } : {}),
+      ...(avoid.length ? { avoid } : {}),
     };
   }
 
@@ -130,7 +135,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     return JSON.stringify([
       points.map((point) => point!.map((value) => value.toFixed(6))),
       timingSelect.value === 'depart' || timingSelect.value === 'arrive' ? [timingSelect.value, dateInput.value] : 'now',
-      options.transitServices, options.avoid ?? [],
+      options.transitServices, chosenAvoid(),
     ]);
   }
 

@@ -8,7 +8,7 @@
  * only as the start or the destination), or `lat,lon`, then optionally `|reference` (an OSM
  * feature or catalog id) and `|name`.
  */
-import type { DriveAvoidOption } from './drive-options';
+import type { AvoidOption } from './route-avoid';
 
 export type LinkMode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
 export type LinkStop =
@@ -18,7 +18,7 @@ export type RouteLink = {
   stops: LinkStop[];
   mode: LinkMode;
   timing?: { kind: 'depart' | 'arrive'; at: string };
-  avoid?: DriveAvoidOption[];
+  avoid?: AvoidOption[];
   preference?: string;
 };
 
@@ -30,9 +30,11 @@ const preferences = new Set(['transfers', 'walking', 'accessible', 'climbing', '
 const referencePattern = /^(?:(?:node|way|relation)\/\d+|(?:pois|places):\d+)$/;
 const localTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const maxNameLength = 120;
-const avoidOptions: DriveAvoidOption[] = ['tolls', 'highways', 'ferries'];
+const avoidOptions: Record<LinkMode, AvoidOption[]> = {
+  CAR: ['tolls', 'highways', 'ferries', 'unpaved'], BIKE: ['busy-roads'], WALK: ['stairs'], TRANSIT: [],
+};
 // Kept here rather than imported, so this module has no runtime imports and its tests run without a bundler.
-const parseAvoid = (values: readonly string[]) => avoidOptions.filter((option) => values.includes(option));
+const parseAvoid = (mode: LinkMode, values: readonly string[]) => avoidOptions[mode].filter((option) => values.includes(option));
 
 function cleanName(name: string | undefined) {
   const text = name?.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -82,7 +84,7 @@ export function routeLinkHash(link: RouteLink) {
     params.set('when', link.timing.kind);
     params.set('at', link.timing.at);
   }
-  const avoid = link.mode === 'CAR' ? parseAvoid(link.avoid ?? []) : [];
+  const avoid = parseAvoid(link.mode, link.avoid ?? []);
   if (avoid.length) params.set('avoid', avoid.join(','));
   if (link.preference && preferences.has(link.preference)) params.set('prefer', link.preference);
   return params.toString();
@@ -110,7 +112,7 @@ export function parseRouteLink(hash: string): RouteLink | undefined {
   const kind = params.get('when');
   const at = params.get('at') ?? '';
   if ((kind === 'depart' || kind === 'arrive') && localTime.test(at)) link.timing = { kind, at };
-  const avoid = mode === 'CAR' ? parseAvoid((params.get('avoid') ?? '').split(',')) : [];
+  const avoid = parseAvoid(mode, (params.get('avoid') ?? '').split(','));
   if (avoid.length) link.avoid = avoid;
   const preference = params.get('prefer');
   if (preference && preferences.has(preference)) link.preference = preference;

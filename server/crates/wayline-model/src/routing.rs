@@ -29,16 +29,23 @@ pub enum RoutePreference {
     Accessible,
 }
 
-/// Something a driving route keeps away from where it can.
+/// Something a route keeps away from where it can. Each is for the ways of travelling it names, and
+/// ignored for the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum RouteAvoid {
-    /// Toll roads.
+    /// Toll roads (driving).
     Tolls,
-    /// Motorways and other highways.
+    /// Motorways and other highways (driving).
     Highways,
-    /// Ferries.
+    /// Ferries (driving).
     Ferries,
+    /// Gravel, dirt and other unpaved roads (driving).
+    Unpaved,
+    /// Main roads, going by the type of road and not by the traffic on it (cycling).
+    BusyRoads,
+    /// Stairs (walking).
+    Stairs,
 }
 
 /// How distances are written in spoken and banner instructions.
@@ -68,7 +75,9 @@ pub struct RouteRequest {
     /// What the route favours. The default is `fastest`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preference: Option<RoutePreference>,
-    /// What a driving route keeps away from. Ignored for cycling and walking.
+    /// What the route keeps away from where it can. A choice for another way of travelling is
+    /// ignored. Each route lists what it still has of `unpaved`, `busy-roads` and `stairs` in
+    /// `avoid_unmet`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub avoid: Vec<RouteAvoid>,
     /// Up to two other routes as well, when there are exactly two stops.
@@ -106,6 +115,10 @@ pub struct Route {
     pub shape: String,
     /// One leg between each stop and the next.
     pub legs: Vec<RouteLeg>,
+    /// What the route was asked to avoid and has all the same, as nothing else leads there or the
+    /// way round is far too long: `unpaved`, `busy-roads` or `stairs`. The others aren't checked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub avoid_unmet: Vec<RouteAvoid>,
 }
 
 /// The part of a route between one stop and the next.
@@ -160,7 +173,8 @@ pub struct NavigationRoutes {
     /// Who made the routes, and the map data they follow.
     pub providers: Vec<Provider>,
     /// OSRM route objects, with legs, steps, `bannerInstructions` and `voiceInstructions`, and
-    /// lines as encoded polylines with precision 6.
+    /// lines as encoded polylines with precision 6. As in `POST /routes`, `avoid_unmet` lists what
+    /// a route was asked to avoid and has all the same.
     #[schema(value_type = Vec<Object>)]
     pub routes: Vec<serde_json::Value>,
     /// OSRM waypoint objects: where each stop met the road.

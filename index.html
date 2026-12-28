@@ -58,8 +58,12 @@
         <div id="category-list" class="category-list chip-list" aria-label="Browse nearby places" role="group">
           <button type="button" data-category="food" aria-pressed="false"><i data-lucide="utensils"></i> Restaurants</button>
           <button type="button" data-category="coffee" aria-pressed="false"><i data-lucide="coffee"></i> Coffee</button>
+          <button type="button" data-category="hotels" aria-pressed="false"><i data-lucide="bed-double"></i> Hotels</button>
+          <button type="button" data-category="sights" aria-pressed="false"><i data-lucide="ticket"></i> Things to do</button>
           <button type="button" data-category="parks" aria-pressed="false"><i data-lucide="trees"></i> Parks</button>
+          <button type="button" data-category="museums" aria-pressed="false"><i data-lucide="landmark"></i> Museums</button>
           <button type="button" data-category="transit" aria-pressed="false"><i data-lucide="tram-front"></i> Transit</button>
+          <button type="button" data-category="pharmacies" aria-pressed="false"><i data-lucide="pill"></i> Pharmacies</button>
         </div>
         <button id="category-next" class="category-scroll" type="button" aria-label="More categories" aria-controls="category-list" hidden><i data-lucide="chevron-right"></i></button>
       </div>
@@ -97,8 +101,11 @@
             <option value="hotels">Hotels</option>
             <option value="bars">Bars and pubs</option>
             <option value="coffee">Coffee</option>
+            <option value="sights">Things to do</option>
             <option value="parks">Parks</option>
+            <option value="museums">Museums</option>
             <option value="transit">Transit</option>
+            <option value="pharmacies">Pharmacies</option>
           </select>
           <label class="sr-only" for="browse-type">Type</label>
           <select id="browse-type"><option value="">All types</option></select>
@@ -194,11 +201,14 @@
                       <label><input type="checkbox" name="transit-service" value="HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN"> Train</label>
                       <label><input type="checkbox" name="transit-service" value="TRAM"> Tram and light rail</label>
                     </fieldset>
-                    <fieldset id="route-drive-avoid" hidden>
+                    <fieldset id="route-avoid" hidden>
                       <legend>Avoid</legend>
-                      <label><input type="checkbox" name="drive-avoid" value="tolls"> Tolls</label>
-                      <label><input type="checkbox" name="drive-avoid" value="highways"> Highways</label>
-                      <label><input type="checkbox" name="drive-avoid" value="ferries"> Ferries</label>
+                      <label data-avoid-mode="CAR"><input type="checkbox" name="avoid" value="tolls"> Tolls</label>
+                      <label data-avoid-mode="CAR"><input type="checkbox" name="avoid" value="highways"> Highways</label>
+                      <label data-avoid-mode="CAR"><input type="checkbox" name="avoid" value="ferries"> Ferries</label>
+                      <label data-avoid-mode="CAR"><input type="checkbox" name="avoid" value="unpaved"> Unpaved roads</label>
+                      <label data-avoid-mode="BIKE"><input type="checkbox" name="avoid" value="busy-roads"> <span>Busy roads<small class="muted">By type of road, not live traffic</small></span></label>
+                      <label data-avoid-mode="WALK"><input type="checkbox" name="avoid" value="stairs"> Stairs</label>
                     </fieldset>
                     <fieldset id="route-preferences">
                       <legend>Prefer</legend>
@@ -399,6 +409,9 @@
       <fieldset class="settings-group" aria-describedby="drive-alerts-note">
         <legend>Alerts while driving</legend>
         <label class="settings-row"><span>Lower speed limits</span><input data-drive-alert="limit" type="checkbox" role="switch" checked></label>
+        <label class="settings-row"><span>Railway crossings</span><input data-drive-alert="crossing" type="checkbox" role="switch" checked></label>
+        <label class="settings-row"><span>Speed bumps</span><input data-drive-alert="bump" type="checkbox" role="switch" checked></label>
+        <label class="settings-row"><span>School zones</span><input data-drive-alert="school" type="checkbox" role="switch" checked></label>
         <p id="drive-alerts-note" class="muted">From OpenStreetMap, which doesn’t have everything. Keep watching the road and its signs.</p>
       </fieldset>
     </dialog>

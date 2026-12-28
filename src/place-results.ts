@@ -33,13 +33,32 @@ export function suggestionSubtitle(
   return [kindLabel(place), distance].filter(Boolean).join(' · ');
 }
 
-export function resultRow(glyph: Element, title: string, subtitle: string | undefined, choose: () => void, note?: string) {
+/** A name with the parts that were typed in bold, so it's clear why it is listed. */
+export function typedInBold(name: string, typed: string): (Node | string)[] {
+  // One plain letter for each of the name's, so that places in the two match up: "Café" is found by "cafe".
+  const letters = Array.from(name);
+  const plain = letters.map((letter) => letter.normalize('NFD')[0].toLowerCase()).join('');
+  const words = normalize(typed).split(' ').filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!words.length) return [name];
+  const parts: (Node | string)[] = [];
+  let end = 0;
+  // Only at the start of a word. What is typed has nothing but letters and digits once normalized.
+  for (const { 0: { length }, index } of plain.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|')})`, 'gu'))) {
+    parts.push(letters.slice(end, index).join(''), element('b', '', letters.slice(index, index + length).join('')));
+    end = index + length;
+  }
+  return [...parts, letters.slice(end).join('')];
+}
+
+export function resultRow(glyph: Element, title: string, subtitle: string | undefined, choose: () => void, note?: string, typed = '') {
   const button = element('button', 'result-row');
   button.type = 'button';
   const visual = element('span', 'result-icon');
   visual.append(glyph);
   const label = element('span', 'result-label');
-  label.append(element('strong', '', title));
+  const name = element('strong');
+  name.append(...typedInBold(title, typed));
+  label.append(name);
   if (subtitle) label.append(element('small', '', subtitle));
   if (note) label.append(element('small', 'result-note', note));
   button.append(visual, label);
@@ -48,13 +67,13 @@ export function resultRow(glyph: Element, title: string, subtitle: string | unde
 }
 
 export function renderRows(list: HTMLElement, places: Place[], choose: (place: Place) => void,
-  subtitle = (place: Place) => place.area || kindLabel(place), note?: (place: Place) => string | undefined) {
+  subtitle = (place: Place) => place.area || kindLabel(place), note?: (place: Place) => string | undefined, typed = '') {
   const focused = document.activeElement;
   const restoreKey = focused instanceof HTMLButtonElement && list.contains(focused) ? focused.dataset.placeKey : undefined;
   let restoreFocus: HTMLButtonElement | undefined;
   list.replaceChildren(...places.map((place) => {
     const row = element('li');
-    const button = resultRow(poiIcon(place), place.name, subtitle(place), () => choose(place), note?.(place));
+    const button = resultRow(poiIcon(place), place.name, subtitle(place), () => choose(place), note?.(place), typed);
     button.dataset.placeKey = osmFeature(place) ?? place.id;
     if (restoreKey === button.dataset.placeKey) restoreFocus = button;
     row.append(button);
