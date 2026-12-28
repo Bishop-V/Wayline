@@ -264,10 +264,10 @@ async fn files_from_the_current_data_release_come_first() {
 }
 
 /// Everything a basemap's streets need of an archive: that it opens and reaches zoom 15.
-fn basemap(folder: &std::path::Path) {
+fn basemap(folder: &std::path::Path, shop: &str) {
     let shop = wayline_basemap::fixture::Point {
         node: 1,
-        name: "Shop",
+        name: shop,
         kind: "books",
         lon: -123.1,
         lat: 49.28,
@@ -285,7 +285,7 @@ async fn street_tiles_come_from_the_basemap_the_server_has() {
     let data = root.with_file_name(format!("{}-folder", root.display()));
     let _ = fs::remove_dir_all(&data);
     let release = |name: &str| {
-        basemap(&data.join("releases").join(name).join("site"));
+        basemap(&data.join("releases").join(name).join("site"), name);
         let _ = fs::remove_file(data.join("current"));
         std::os::unix::fs::symlink(format!("releases/{name}"), data.join("current"))
             .expect("current");
@@ -315,10 +315,10 @@ async fn street_tiles_come_from_the_basemap_the_server_has() {
             serde_json::from_slice(&body(about).await).expect("a description");
         about["version"].as_str().expect("a version").to_owned()
     };
-    // A new release has them at once, under a version of its own.
+    // A new release has them at once, under another version when its map is another.
     release("one");
     let first = version().await;
-    release("two");
+    release("second");
     let second = version().await;
     assert_ne!(first, second);
 
