@@ -24,7 +24,9 @@ mod mvt;
 #[cfg(test)]
 mod path_tests;
 mod plane;
+mod plaza;
 mod roadbed;
+mod shade;
 mod slab;
 mod source;
 #[cfg(test)]
@@ -143,6 +145,8 @@ pub struct Ways {
     pub walkways: Vec<Styled<Line>>,
     /// Paved areas. The map doesn't tell a bridge's outline from a square.
     pub areas: Vec<Area>,
+    /// Squares that say what they are paved with.
+    pub squares: Vec<Styled<Shape>>,
     /// Streets in tunnels.
     pub tunnels: Vec<Street>,
     /// Sidewalks.
@@ -173,6 +177,8 @@ pub struct Shapes {
     pub road: Vec<Shape>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
+    /// Squares, by what they are paved with.
+    pub square: Vec<Styled<Vec<Shape>>>,
     /// Lowered kerbs, where a lane crosses a sidewalk or people cross a road.
     pub kerb: Vec<Shape>,
     /// The slopes at a lowered kerb's sides.
@@ -399,14 +405,16 @@ pub fn shapes(ways: &Ways) -> Shapes {
             .filter(|path| path.covered == covered && path.is_cycleway());
         middles(&run_on(paths.map(|path| path.line.clone())))
     });
+    let path = footpaths(ways, &curbs, &walks, &bed);
     Shapes {
         cycle: middles(&run_on(cycle.map(|path| path.line.clone()))),
         bridge_cycle: on_bridges,
         span,
         walkway,
         bridge,
+        square: plaza::squares(&ways.squares, &solid, &paved, &path),
         edge: edges(&paved, &solid),
-        path: footpaths(ways, &curbs, &walks, &bed),
+        path,
         crossing,
         kerb: lowered.kerb,
         slope: lowered.slope,

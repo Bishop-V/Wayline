@@ -193,6 +193,100 @@ fn a_crosswalk_mapped_twice_is_drawn_once_from_curb_to_curb() {
 }
 
 #[test]
+fn a_crosswalk_over_a_street_mapped_as_two_is_one_but_for_an_island() {
+    // The two ways of a street, whose roadbeds touch or leave an island between them.
+    for (apart, count) in [(WIDTH - 0.5, 1), (WIDTH + 6.0, 2)] {
+        let y = apart / 2.0;
+        let ways = Ways {
+            streets: vec![
+                street(&[[-60.0, y], [60.0, y]]),
+                street(&[[60.0, -y], [-60.0, -y]]),
+            ],
+            // Each mapped short of the other, as the data build makes them.
+            crossings: [y, -y]
+                .map(|y| Crossing {
+                    line: vec![[0.0, y - 2.5], [0.3, y + 2.5]],
+                    style: Some("lines".into()),
+                })
+                .to_vec(),
+            ..Ways::default()
+        };
+        let drawn = shapes(&ways).crossing;
+        assert_eq!(drawn.len(), count, "{apart}");
+        if count == 1 {
+            for [_, end] in &drawn[0].line {
+                let curb = y + WIDTH / 2.0;
+                assert!((end.abs() - curb).abs() < 1.0, "{end} of {curb}");
+            }
+        }
+    }
+}
+
+#[test]
+fn no_shadow_folds_over_itself_at_the_tip_of_a_gap() {
+    // Down one side of a gap 2 m wide, round its tip, and back up, with the bridge on the left.
+    let tip = (0..=8).map(|i| {
+        let turn = f64::from(i) * std::f64::consts::PI / 8.0;
+        [-turn.cos(), turn.sin()]
+    });
+    let mut line: Line = vec![[-1.0, -20.0]];
+    line.extend(tip);
+    line.push([1.0, -20.0]);
+    let edge = Edge {
+        line,
+        fades: [5.0, 0.0],
+    };
+    let shade = crate::shade::shaded(&edge);
+    assert_eq!(shade.len(), 2);
+    assert_eq!(shade[0].fades, [5.0, 0.0]);
+    for [_, y] in shade.iter().flat_map(|part| &part.line) {
+        assert!(*y < 0.6, "{y}");
+    }
+    // Round the outside of the same bend it lies flat.
+    let outside = Edge {
+        line: edge.line.iter().rev().copied().collect(),
+        fades: [0.0, 0.0],
+    };
+    assert_eq!(crate::shade::shaded(&outside).len(), 1);
+}
+
+#[test]
+fn a_square_is_paved_up_to_the_sidewalk_beside_it() {
+    let curb = WIDTH / 2.0 + SIDEWALK;
+    // Its corner is cut off, and its sides stop a little short of the sidewalk.
+    let (near, far) = (curb + 1.0, 30.0);
+    let outline = vec![
+        [near + 5.0, near],
+        [far, near],
+        [far, far],
+        [near, far],
+        [near, near + 5.0],
+    ];
+    let mut ways = crossroads(2.0);
+    ways.squares.push(Styled {
+        of: vec![outline],
+        style: Some("brick".into()),
+    });
+    let drawn = shapes(&ways);
+    assert_eq!(drawn.square.len(), 1);
+    let square = Cutter::new(&drawn.square[0].of);
+    for place in [
+        [20.0, curb + 0.2],
+        [curb + 0.2, 20.0],
+        [near + 1.5, near + 1.5],
+        [20.0, 20.0],
+        [far - 0.2, 15.0],
+    ] {
+        assert!(square.holds(place), "{place:?}");
+    }
+    // Not over the sidewalk, nor beyond its other sides.
+    for place in [[20.0, curb - 0.2], [far + 0.3, 15.0], [15.0, far + 0.3]] {
+        assert!(!square.holds(place), "{place:?}");
+    }
+    assert!(total(&intersection(&drawn.square[0].of, &walks(&drawn))) < 0.05);
+}
+
+#[test]
 fn an_unmarked_crossing_paints_nothing() {
     let mut ways = crossroads(2.0);
     let line = vec![[20.0, -7.0], [20.0, 7.0]];

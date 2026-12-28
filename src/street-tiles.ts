@@ -121,12 +121,13 @@ const joint = (id: string, color: string | ExpressionSpecification, filter: Expr
   line(id, 'joint', { 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 17.5, 0.75, 18.5, 1, 20, 1.8] },
     { minzoom: 17.5, filter });
 
-/** The ground of the streets, over the basemap's own lines for them. */
-export function streetGroundLayers(palette: Palette): LayerSpecification[] {
+/** The ground of the streets, over the basemap's own lines for them. `lots` go over the road and under the sidewalks. */
+export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] = []): LayerSpecification[] {
   return [
     // Drawn by nobody: it only has the map ask for the tiles.
     { id: 'street_ready', type: 'fill', source: streetTilesSource, 'source-layer': 'road', minzoom: aheadZoom, maxzoom: streetTilesZoom, paint: { 'fill-opacity': 0 } },
     area('street_road', 'road', palette.streetClose),
+    ...lots,
     line('street_sidewalk_edge', 'edge', { 'line-color': palette.sidewalkEdge, 'line-width': 1.6 }),
     area('street_sidewalk', 'sidewalk', surface(palette, 0, palette.sidewalk)),
     area('street_kerb', 'kerb', palette.kerbApron),
@@ -157,7 +158,7 @@ export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecificat
   return ['low', '0', '1', '2', '3', '4'].flatMap((level) => {
     const only = { filter: ['==', ['get', 'level'], level], layout: { 'line-join': 'round', 'line-cap': 'butt' } };
     return [
-      line(`street_bridge_shadow_${level}`, 'deck_edge', { ...shadow, 'line-width': wide, 'line-opacity': faded }, only),
+      line(`street_bridge_shadow_${level}`, 'deck_shade', { ...shadow, 'line-width': wide, 'line-opacity': faded }, { ...only, layout: { ...only.layout, 'line-join': 'bevel' } }),
       // A whole bridge, where its outline is mapped, lies under all the streets on it. A low one has only paths, and goes under those.
       ...(level === 'low' || level === '0' ? [{ ...area(`street_span_${level}`, 'span', palette.pedestrian), filter: only.filter } as LayerSpecification] : []),
       ...(level === 'low' ? lowPathLayers(palette) : [{ ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification]),

@@ -33,6 +33,7 @@ import type { ArrivalGuidance } from './arrival';
 import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
+import { groundAreaImages, spotSignLayer } from './ground-areas';
 import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
 import { streetMarkingsAround, streetMarkingsFetchZoom, streetMarkingsSource } from './street-markings';
 import { mapPinLayer } from './map-pin-layer';
@@ -431,7 +432,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     // Images are drawn at the map's own pixel density, so they stay sharp on 1x, 1.25x and 1.5x screens too.
     const pixelRatio = map.getPixelRatio();
     const details = mapDetailImages(theme, pixelRatio);
-    for (const { id, image } of details.images) map.addImage(id, image, { pixelRatio });
+    for (const { id, image } of [...details.images, ...groundAreaImages(theme, pixelRatio)]) map.addImage(id, image, { pixelRatio });
     mapDetailsKey = undefined;
     showMapDetails();
     streetMarkingsKey = undefined;
@@ -449,7 +450,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         if (map.getLayer(layer)) map.setLayoutProperty(layer, 'icon-image', icon);
       }
     }).catch((error) => console.warn('Could not load Wayline POI pins', error));
-    const symbols = map.getStyle().layers.filter((layer) => layer.type === 'symbol');
+    // The signs painted on parking spots are part of the ground, not among the names and pins.
+    const symbols = map.getStyle().layers.filter((layer) => layer.type === 'symbol').filter(({ id }) => id !== spotSignLayer);
     const firstSymbol = symbols[0]?.id;
     basemapLabels = new Set(symbols.filter((layer) => layer.layout?.['text-field']).map((layer) => layer.id));
     const neighbourhood = symbols.find((layer) => layer.id === neighbourhoodLayer);

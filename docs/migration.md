@@ -444,6 +444,10 @@ A new stage, `road-alerts`, gathers the railway crossings, speed bumps and schoo
 
 Until then guidance works as before, without these alerts.
 
+## Parking spots and paved squares
+
+From December 28, 2026 on the `unstable` branch, the web map draws each parking spot that is mapped by itself, and squares by what they are paved with. The `street-markings` stage reads them from the extract, so run `wayline data sync` once after upgrading. Until then lots have their new colour, without spots, and squares stay plain.
+
 ## Finding streets by name
 
 Search finds a street by its name, above the shops named after it. A new stage, `streets`, gathers the named streets and paths, and the `search-index` stage adds them to the index. After upgrading:

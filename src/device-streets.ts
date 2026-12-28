@@ -57,7 +57,8 @@ export async function deviceStreets(x: number, y: number, signal: AbortSignal): 
   try {
     // The view may have moved on while this waited its turn.
     signal.throwIfAborted();
-    const near = features.filter(({ geometry }) => touches(geometry, bounds));
+    // Parking spots shape no street, and there are many.
+    const near = features.filter(({ geometry, properties }) => properties.marking !== 'spot' && touches(geometry, bounds));
     return await new Promise((resolve, reject) => {
       drawing.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
         if (data.tile) resolve(data.tile);
@@ -74,10 +75,10 @@ export async function deviceStreets(x: number, y: number, signal: AbortSignal): 
   }
 }
 
-/** Whether a line or point may be in the box. A site without grid cells gives the markings of its whole area. */
+/** Whether a line, point or outline may be in the box. A site without grid cells gives the markings of its whole area. */
 function touches(geometry: GeoJSON.Geometry, [west, south, east, north]: readonly number[]): boolean {
-  if (geometry.type !== 'LineString' && geometry.type !== 'Point') return false;
-  const points = geometry.type === 'Point' ? [geometry.coordinates] : geometry.coordinates;
+  if (geometry.type !== 'LineString' && geometry.type !== 'Point' && geometry.type !== 'Polygon') return false;
+  const points = geometry.type === 'Point' ? [geometry.coordinates] : geometry.type === 'Polygon' ? geometry.coordinates[0] : geometry.coordinates;
   const within = (axis: 0 | 1, low: number, high: number) =>
     points.some((point) => point[axis] <= high) && points.some((point) => point[axis] >= low);
   return within(0, west, east) && within(1, south, north);

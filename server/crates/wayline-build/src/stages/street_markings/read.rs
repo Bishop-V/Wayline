@@ -1,5 +1,6 @@
 //! Reads the roads and crossings the markings need out of the extract.
 
+use super::areas::{Plaza, Spot, plaza, plaza_markings, spot, spot_markings};
 use super::*;
 
 /// A road that is drawn along, as the Node script's Osmium export gave it.
@@ -51,6 +52,8 @@ pub(super) struct Roads {
     pub(super) paths: Vec<Marking>,
     /// Explicitly mapped lowered or flush pedestrian kerbs.
     pub(super) kerbs: Vec<Marking>,
+    /// Parking spots and paved squares.
+    pub(super) areas: Vec<Marking>,
 }
 
 const LANE_KEYS: [&str; 4] = [
@@ -100,6 +103,28 @@ struct Mapped {
     paths: Vec<SurfacedPath>,
     /// Explicitly mapped lowered or flush pedestrian kerbs: `(node_id, kerb, tactile)`.
     kerbs: Vec<(i64, &'static str, bool)>,
+    spots: Vec<Spot>,
+    plazas: Vec<Plaza>,
+}
+
+impl Mapped {
+    /// Keeps a way that outlines a parking spot or a paved square.
+    fn read_area(&mut self, way: &osmpbf::Way<'_>) {
+        let tag = |key: &str| way.tags().find(|(k, _)| *k == key).map(|(_, v)| v);
+        if tag("amenity").is_none() && tag("area").is_none() && tag("area:highway").is_none() {
+            return;
+        }
+        let nodes: Vec<i64> = way.refs().collect();
+        self.spots.extend(spot(&nodes, tag));
+        self.plazas.extend(plaza(&nodes, tag));
+    }
+
+    /// The nodes of the outlines.
+    fn area_nodes(&self) -> impl Iterator<Item = i64> + '_ {
+        let spots = self.spots.iter().flat_map(|spot| &spot.nodes);
+        let plazas = self.plazas.iter().flat_map(|plaza| &plaza.nodes);
+        spots.chain(plazas).copied()
+    }
 }
 
 fn open_extract(extract: &Path) -> anyhow::Result<ElementReader<std::io::BufReader<fs::File>>> {
@@ -156,6 +181,7 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
                         surface,
                     });
                 }
+                mapped.read_area(&way);
                 if tag("highway").is_some_and(is_junction_road) && is_one_way(tag) {
                     mapped.one_way.extend(way.refs());
                 }
@@ -358,6 +384,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
                     .flat_map(|path| path.nodes.iter().copied()),
             )
             .chain(kerb_nodes.iter().map(|(id, _, _)| *id))
+            .chain(mapped.area_nodes())
             .chain(passing.iter().flat_map(|(id, roads)| {
                 roads.iter().flat_map(|road| [*id, road.before, road.after])
             }))
@@ -411,6 +438,8 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
             })
         })
         .collect();
+    let mut areas = plaza_markings(&mapped.plazas, &positions);
+    areas.extend(spot_markings(&mapped.spots, &positions));
     let roads = mapped
         .roads
         .into_iter()
@@ -429,6 +458,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         junctions,
         paths,
         kerbs,
+        areas,
     })
 }
 
