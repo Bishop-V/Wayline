@@ -31,59 +31,53 @@ const afterTurnMetres = 30;
 /** A stretch this short, at its own limit, is over before its alert would be. */
 const shortStretchSeconds = 8;
 
-type Stretch = {
-  at: number;
-  point: LonLat;
-  /** Nothing where the road is known to have no limit. */
-  limit?: SpeedLimit;
-  /** The known stretch before it, unless a slow turn lies between: past one, the old road says nothing about this one. */
-  before?: Stretch;
-  atTurn: boolean;
-};
+/** Where a limit starts. It has none where the road is known to have no limit. */
+type Start = { at: number; point: LonLat; limit?: SpeedLimit };
 
 /** Whether a limit is lower, by more than two countries' units differ by. */
 const lowerThan = (limit: SpeedLimit | undefined, before: SpeedLimit | undefined) =>
   !!limit && (!before || metresPerSecond(limit) < metresPerSecond(before) - 0.5);
+const sameLimit = (one: Start, other: Start) => !lowerThan(one.limit, other.limit) && !lowerThan(other.limit, one.limit);
 
-/** The trip as stretches of one limit. Those nobody has mapped are left out. */
-function stretches(trip: NavTrip) {
-  const found: Stretch[] = [];
-  let turnedAt = -Infinity;
-  let before: Stretch | undefined;
-  for (const navStep of trip.steps) {
-    if (slowsDown(navStep)) {
-      turnedAt = navStep.start;
-      before = undefined;
-    }
-    for (const [index, posted] of (navStep.limits ?? []).entries()) {
-      const limit = postedLimit(navStep.step, posted);
-      if (!limit && !posted.none) continue;
-      if (before && !lowerThan(limit, before.limit) && !lowerThan(before.limit, limit)
-        && !limit === !before.limit) continue;
-      const at = navStep.start + navStep.offsets[index];
-      before = { at, point: navStep.points[index], limit, before, atTurn: at - turnedAt <= afterTurnMetres };
-      found.push(before);
-    }
+/** The trip's steps from one slow turn to the next. Past one, the old road says nothing about the new one. */
+function roads(trip: NavTrip) {
+  const found: NavStep[][] = [];
+  for (const step of trip.steps) {
+    if (!found.length || slowsDown(step)) found.push([]);
+    found.at(-1)!.push(step);
   }
   return found;
 }
 
-/** Every lower limit on the trip, in order. Limits that drop again right away are one alert, for the last of them. */
-export function lowerLimits(trip: NavTrip): DriveAlert[] {
-  const all = stretches(trip);
+/** The segments of a step whose limit is known. Those nobody has mapped are left out. */
+const knownLimits = ({ step, start, offsets, points, limits = [] }: NavStep) => limits.flatMap((posted, index): Start[] => {
+  const limit = postedLimit(step, posted);
+  return limit || posted.none ? [{ at: start + offsets[index], point: points[index], limit }] : [];
+});
+
+/** Whether a limit is over so soon that its alert would run into the next one's. */
+const shortUntil = ({ at, limit }: Start, next: Start) => !!limit && next.at - at < metresPerSecond(limit) * shortStretchSeconds;
+
+/** The lower limits on one road. Limits that drop again right away are one alert, for the last of them. */
+function lowerLimitsOn(road: NavStep[]) {
+  const known = road.flatMap(knownLimits);
+  const starts = known.filter((start, index) => !index || !sameLimit(start, known[index - 1]));
   const alerts: DriveAlert[] = [];
-  for (let index = 0; index < all.length; index++) {
-    const { at, point, limit, before, atTurn } = all[index];
-    if (!limit || atTurn || before && !lowerThan(limit, before.limit)) continue;
-    let last = limit;
-    for (let next = all[index + 1]; next?.before === all[index] && lowerThan(next.limit, last)
-      && next.at - all[index].at < metresPerSecond(last) * shortStretchSeconds; next = all[index + 1]) {
-      last = next.limit!;
-      index++;
-    }
-    alerts.push({ kind: 'limit', at, point, limit: last, lower: !!before });
-  }
+  let alerted: Start | undefined;
+  starts.forEach((start, index) => {
+    const { at, point, limit } = start;
+    const before = starts[index - 1];
+    if (!limit || at - road[0].start <= afterTurnMetres || index && !lowerThan(limit, before.limit)) return;
+    if (index && alerted === before && shortUntil(before, start)) alerts.at(-1)!.limit = limit;
+    else alerts.push({ kind: 'limit', at, point, limit, lower: index > 0 });
+    alerted = start;
+  });
   return alerts;
+}
+
+/** Every lower limit on the trip, in order. */
+export function lowerLimits(trip: NavTrip) {
+  return roads(trip).flatMap(lowerLimitsOn);
 }
 
 /** Time to hear the alert and react, then to brake gently. */
@@ -95,6 +89,20 @@ const [nearest, farthest] = [60, 600];
 export function alertDistance(from: number, to: number) {
   const braking = Math.max(0, from * from - to * to) / (2 * brakingMetresPerSecond2);
   return Math.min(farthest, Math.max(nearest, from * reactionSeconds + braking));
+}
+
+/** Nobody needs telling who already drives slowly enough. Without a speed, only what the road says counts. */
+const tooFast = ({ limit, lower }: DriveAlert, speed: number | undefined) =>
+  speed == null ? lower : shownSpeed(speed, limit.unit) > limit.value;
+
+/** Whether there is a turn to slow down for first. */
+const turnBefore = ({ steps }: NavTrip, along: number, at: number) =>
+  steps.some((step) => step.start > along && step.start <= at && slowsDown(step));
+
+/** The speed the route expects at a point of the trip. */
+function paceAt({ steps }: NavTrip, along: number) {
+  const { step: { distance: metres, duration } } = steps.filter((step) => step.start <= along).at(-1) ?? steps[0];
+  return duration ? metres / duration : 0;
 }
 
 /** The words of an alert, on the screen and aloud. */
@@ -136,19 +144,13 @@ export class DriveAlerts {
     const shown = this.alerts.find((alert) => alert.at > along && this.given.has(alert));
     if (shown) return { alert: shown, metres: shown.at - along, fresh: false };
     const next = this.alerts.find((alert) => alert.at > along);
-    if (!next || !this.due(next, along, speed)) return undefined;
+    if (!next || !this.due(next, along, Number.isFinite(speed) ? speed : undefined)) return undefined;
     this.given.add(next);
     return { alert: next, metres: next.at - along, fresh: true };
   }
 
-  private due({ at, limit, lower }: DriveAlert, along: number, speed: number | undefined) {
-    const { steps } = this.trip!;
-    // Nobody needs telling who already drives slowly enough, or who has a turn to slow down for first.
-    const known = speed != null && Number.isFinite(speed);
-    if (known ? shownSpeed(speed, limit.unit) <= limit.value : !lower) return false;
-    if (steps.some((step) => step.start > along && step.start <= at && slowsDown(step))) return false;
-    const here = steps.filter((step) => step.start <= along).at(-1) ?? steps[0];
-    const pace = known ? speed : here.step.duration ? here.step.distance / here.step.duration : 0;
-    return at - along <= alertDistance(pace, metresPerSecond(limit));
+  private due(alert: DriveAlert, along: number, speed: number | undefined) {
+    return tooFast(alert, speed) && !turnBefore(this.trip!, along, alert.at)
+      && alert.at - along <= alertDistance(speed ?? paceAt(this.trip!, along), metresPerSecond(alert.limit));
   }
 }
