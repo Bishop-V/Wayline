@@ -10,8 +10,8 @@
 use crate::{
     Deck, Line, Point, Shape, Street, Ways,
     plane::{
-        Cutter, Measured, Near, along, boxed, crossing_at, dot, grow, intersection, length,
-        nearest, start, stroke, sub, union, unit,
+        Cutter, Measured, Near, along, boxed, crossing_at, difference, dot, grow, intersection,
+        length, nearest, start, stroke, sub, union, unit,
     },
 };
 
@@ -87,6 +87,14 @@ fn passes_over(one: &Deck, other: &Deck) -> bool {
                 .is_none_or(|(a, b)| dot(a, b).abs() > 0.995);
             !along && !meet(at, a, b) && above(one, other, heading(s), heading(t))
         })
+    })
+}
+
+/// Whether two lines cross somewhere without meeting there.
+fn crosses(one: &Line, other: &Line) -> bool {
+    one.windows(2).any(|s| {
+        let mut steps = other.windows(2);
+        steps.any(|t| crossing_at(s, t).is_some_and(|at| !meet(at, one, other)))
     })
 }
 
@@ -183,7 +191,19 @@ fn landings(ways: &Ways, decks: &[Deck], road: &[Shape]) -> Vec<Shape> {
     let mut ground = strokes(&mut ways.lanes.iter().filter(|lane| lane.line.len() >= 2));
     ground.extend_from_slice(road);
     let on_deck = union(&strokes(&mut decks.iter().map(|deck| &deck.street)));
-    for shape in intersection(&on_deck, &union(&ground)) {
+    // What a bridge passes over is under it, however soon it comes down after that.
+    let under: Vec<Shape> = decks
+        .iter()
+        .flat_map(|deck| {
+            let streets = ways.streets.iter().chain(&ways.lanes);
+            let mut crossed = streets.filter(|street| crosses(&deck.street.line, &street.line));
+            let crossed = union(&strokes(&mut crossed));
+            let shape = union(&stroke(&deck.street.line, deck.street.width + 1.0));
+            intersection(&shape, &crossed)
+        })
+        .collect();
+    let beside = difference(&intersection(&on_deck, &union(&ground)), &union(&under));
+    for shape in beside {
         let shape = vec![shape];
         let near = Cutter::new(&grow(&shape, 0.5));
         let around: Vec<Shape> = down

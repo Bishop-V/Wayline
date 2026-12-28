@@ -41,7 +41,7 @@ import { locationZoom, tooFarToAnimate } from './start-view';
 import type { StartView } from './start-view';
 import { createMapOverlays } from './map-overlays';
 import { followStreetShapes } from './street-shapes';
-import { streetTiles } from './street-tiles';
+import { followStreetTiles, hasStreetTiles, streetTilesSource } from './street-tiles';
 import { serverPlacesArea } from './server-area';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
@@ -95,7 +95,18 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     // Local PMTiles archives never expire; don't re-request tiles that are already cached.
     refreshExpiredTiles: false,
   });
-  if (!streetTiles) followStreetShapes(map);
+  const restyle = () => {
+    map.getCanvas().classList.remove('neighbourhood-hover');
+    basemapLabels.clear();
+    poi.hoverAt();
+    map.setStyle(mapStyle(theme), { diff: false });
+  };
+  // Where the server doesn't work the streets out, the browser does.
+  const styledWithTiles = hasStreetTiles();
+  followStreetTiles(() => {
+    if (styledWithTiles) restyle();
+    followStreetShapes(map);
+  });
   const canvas = map.getCanvas();
   let keyboardPanning = false;
   map.on('moveend', () => { keyboardPanning = false; });
@@ -768,8 +779,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
   map.on('error', (event) => {
     // Without the zoomed-out highways the map still works, with the basemap's own main roads, and without the side
-    // streets as it was before them.
-    if ('sourceId' in event && (event.sourceId === mainRoadsSource || event.sourceId === sideStreetsSource)) return;
+    // streets as it was before them. A street whose shapes didn't come is still drawn as a line.
+    if ('sourceId' in event && (event.sourceId === mainRoadsSource || event.sourceId === sideStreetsSource || event.sourceId === streetTilesSource)) return;
     if (('sourceId' in event && event.sourceId === 'basemap') || /pmtiles|magic number|206|range.*request/i.test(event.error.message)) {
       basemapFailed = true;
       showMapStatus('Basemap unavailable. Run the data setup and use a host with byte-range support.');
@@ -944,10 +955,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     setTheme(value: Theme) {
       theme = value;
       highlightAreaLabel();
-      map.getCanvas().classList.remove('neighbourhood-hover');
-      basemapLabels.clear();
-      poi.hoverAt();
-      map.setStyle(mapStyle(value), { diff: false });
+      restyle();
     },
     setResultPins: poi.setResults,
     setSavedPins: poi.setSaved,

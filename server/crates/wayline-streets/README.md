@@ -2,7 +2,7 @@
 
 Works out what lies on the ground of a street from its centre lines: the roadbed with rounded corners, sidewalks along the curb, lowered kerbs where lanes cross them, the lines between slabs, and crosswalks from curb to curb, and the edges of bridges. Layer 2.
 
-`wayline serve` hands them out as vector tiles at `maps/streets/16/{x}/{y}.pbf`, beside the web app's other map files. The web app draws them only when it's built with `WAYLINE_STREET_TILES=server`.
+`wayline serve` hands them out as vector tiles at `maps/streets/16/{x}/{y}.pbf`, beside the web app's other map files. A web app built with `WAYLINE_DATA=server` draws them from zoom 17 (`src/street-tiles.ts`). Where a server has none, as before this crate, or can't be reached, the browser works the streets out as it did.
 
 ## How it works
 
@@ -50,7 +50,7 @@ Lane lines and bike lanes cut to the roadbed, `layer` from the street markings, 
 cargo run --release -p wayline-streets --example tiles -- map.pmtiles street-markings/ west,south,east,north build/maps/streets
 ```
 
-It says how long the tiles of an area take and how big they are. With them inside a web build made with `WAYLINE_STREET_TILES=server`, `scripts/street-pictures.mjs --after build` draws them.
+It says how long the tiles of an area take and how big they are. For pictures of them, point `scripts/street-pictures.mjs --site` at a `wayline serve` of your own.
 
 ## Depends on
 

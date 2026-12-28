@@ -88,7 +88,6 @@ export default defineConfig(async ({ command }) => {
       'import.meta.env.WAYLINE_MAIN_ROADS': JSON.stringify(mainRoads),
       'import.meta.env.WAYLINE_SIDE_STREETS': JSON.stringify(sideStreets),
       'import.meta.env.WAYLINE_SERVER_DATA': JSON.stringify(serverData),
-      'import.meta.env.WAYLINE_STREET_TILES': JSON.stringify(process.env.WAYLINE_STREET_TILES === 'server'),
     },
     plugins: [
       {
