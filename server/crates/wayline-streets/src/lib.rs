@@ -31,7 +31,7 @@ mod source_tests;
 mod tests;
 pub mod tile;
 
-pub use deck::Bridge;
+pub use deck::{Bridge, Edge, Span};
 pub use plane::{Line, Point, Shape};
 pub use source::StreetTiles;
 
@@ -83,6 +83,14 @@ pub struct Crossing {
     /// What is painted, or nothing when the map doesn't say. `none` is an unmarked one.
     pub style: Option<String>,
 }
+/// A paved area, as one tile has it.
+#[derive(Debug, Clone, Default)]
+pub struct Area {
+    /// Its outline, and its holes.
+    pub shape: Shape,
+    /// The tile, which cuts off what is outside it.
+    pub tile: [u32; 2],
+}
 /// A kerb that is mapped as lowered for people on foot.
 #[derive(Debug, Clone, Copy)]
 pub struct Kerb {
@@ -100,6 +108,10 @@ pub struct Ways {
     pub lanes: Vec<Street>,
     /// Streets and lanes on bridges.
     pub decks: Vec<Deck>,
+    /// Footpaths and bike paths on bridges, by kind.
+    pub walkways: Vec<Styled<Line>>,
+    /// Paved areas. The map doesn't tell a bridge's outline from a square.
+    pub areas: Vec<Area>,
     /// Streets in tunnels.
     pub tunnels: Vec<Street>,
     /// Sidewalks.
@@ -138,13 +150,17 @@ pub struct Shapes {
     pub tactile: Vec<Shape>,
     /// The sidewalks' edges away from the road.
     pub edge: Vec<Line>,
-    /// The lines between slabs. Those down the sides of a lowered kerb are `wing`.
+    /// The lines between slabs. Those down the sides of a lowered kerb and over it are `wing`.
     pub joint: Vec<Styled<Line>>,
     /// Footpaths outside the roadbed, joined to the sidewalks they lead to.
     pub path: Vec<Path>,
     /// Crosswalks, from curb to curb.
     pub crossing: Vec<Crossing>,
-    /// Bridges, the lowest first.
+    /// Whole bridges, where the map has their outlines.
+    pub span: Vec<Span>,
+    /// Paths on bridges, by kind, but for where a street on a bridge goes over them.
+    pub walkway: Vec<Styled<Line>>,
+    /// The streets on bridges, the lowest first.
     pub bridge: Vec<Bridge>,
 }
 
@@ -231,16 +247,23 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let lowered = kerb::lowered(ways, &paved, &curbs);
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
-    let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk);
+    let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk, &lowered.kerb);
     joint.extend(lowered.seams.into_iter().map(|of| Styled {
         of,
         style: Some("wing".to_owned()),
     }));
+    let deck::Bridges {
+        span,
+        walkway,
+        bridge,
+    } = deck::bridges(ways, &road);
     Shapes {
+        span,
+        walkway,
+        bridge,
         edge: edges(&paved, &solid),
         path: footpaths(ways, &curbs, &walks, &bed),
         crossing: crossing::crossings(ways, &Cutter::new(&road)),
-        bridge: deck::bridges(ways, &road),
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,

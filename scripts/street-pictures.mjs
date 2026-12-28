@@ -51,6 +51,8 @@ async function serve(folder) {
       const file = path.startsWith(root + sep) ? await readFile(path).catch(() => undefined) : undefined;
       if (file) { response.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' }).end(file); return; }
     }
+    // The site's own street tiles would hide what the build does, so the build works streets out itself.
+    if (url.pathname.startsWith(site.pathname + 'maps/streets/')) { response.writeHead(404).end(); return; }
     await passOn(request, url, response);
   });
   await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });

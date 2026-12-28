@@ -1,7 +1,7 @@
 //! Reads the streets out of the basemap's vector tiles and writes the shapes as one.
 
 use crate::{
-    Crossing, Deck, Line, Path, Point, Shape, Shapes, Street, Walk, Ways,
+    Area, Crossing, Deck, Line, Path, Point, Shape, Shapes, Street, Styled, Walk, Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
     plane::{Cutter, intersection, ring_area, union},
 };
@@ -115,6 +115,23 @@ impl Frame {
 pub fn read(ways: &mut Ways, frame: Frame, tile: &[u8], x: u32, y: u32) -> anyhow::Result<()> {
     let across = f64::from(1_u32 << BASEMAP_ZOOM);
     for layer in layers(tile)? {
+        if layer.name == b"landuse" {
+            for feature in layer.features() {
+                let feature = feature?;
+                if feature.text("kind") == "pedestrian" {
+                    let rings = layer.lines(feature.geometry, x, y, across)?.into_iter();
+                    let metres = |ring: Line| ring.into_iter().map(|p| frame.metres(p)).collect();
+                    let rings: Shape = rings.map(metres).collect();
+                    if rings.iter().any(|ring| frame.reaches(ring)) {
+                        ways.areas.push(Area {
+                            shape: rings,
+                            tile: [x, y],
+                        });
+                    }
+                }
+            }
+            continue;
+        }
         let of: fn(&mut Ways, Frame, &FeatureIn<'_>, Line) = match layer.name {
             b"roads" => file,
             b"buildings" => building,
@@ -174,7 +191,14 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
         }
         return;
     }
-    if bridge || tunnel || feature.text("kind") != "path" {
+    if tunnel || feature.text("kind") != "path" {
+        return;
+    }
+    if bridge {
+        ways.walkways.push(Styled {
+            of: line,
+            style: Some(feature.text("kind_detail").to_owned()),
+        });
         return;
     }
     let surface = None;
@@ -312,22 +336,43 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
         }
     });
+    tile.layer("span", |tile, layer| {
+        for span in &shapes.span {
+            tile.areas(layer, &span.shape, &[("level", span.level())]);
+        }
+    });
     tile.layer("deck", |tile, layer| {
         for bridge in &shapes.bridge {
-            tile.areas(layer, &bridge.shape, &[("level", digit(bridge.level))]);
+            tile.areas(layer, &bridge.shape, &[("level", numeral(bridge.level))]);
+        }
+    });
+    tile.layer("walkway", |tile, layer| {
+        for path in &shapes.walkway {
+            tile.line(layer, &path.of, &style(path.style.as_deref()));
         }
     });
     tile.layer("deck_edge", |tile, layer| {
-        for bridge in &shapes.bridge {
-            for (line, faded) in &bridge.edge {
-                let said = [("level", digit(bridge.level)), ("faded", digit(*faded))];
-                tile.line(layer, line, &said);
+        let spans = shapes.span.iter().map(|span| (span.level(), &span.edge));
+        let decks = shapes
+            .bridge
+            .iter()
+            .map(|deck| (numeral(deck.level), &deck.edge));
+        for (level, edges) in spans.chain(decks) {
+            let pieces = edges
+                .iter()
+                .flat_map(|edge| edge.pieces(tile.frame.size / EXTENT));
+            for (line, faded) in pieces {
+                let said = [("level", level), ("faded", numeral(faded))];
+                tile.line(layer, &line, &said);
             }
         }
     });
     tile.out
 }
 
-fn digit(number: u8) -> &'static str {
-    ["0", "1", "2", "3", "4"][usize::from(number).min(4)]
+fn numeral(number: u8) -> &'static str {
+    const NUMERALS: [&str; 17] = [
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+    ];
+    NUMERALS[usize::from(number).min(16)]
 }

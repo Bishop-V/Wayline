@@ -13598,16 +13598,19 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
      "in",
@@ -13659,16 +13662,19 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
      "in",
@@ -13718,24 +13724,32 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
-     "==",
+     "in",
      [
       "get",
       "kind_detail"
      ],
-     "sidewalk"
+     [
+      "literal",
+      [
+       "sidewalk"
+      ]
+     ]
     ]
    ],
    "layout": {
@@ -13771,24 +13785,32 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
-     "==",
+     "in",
      [
       "get",
       "kind_detail"
      ],
-     "sidewalk"
+     [
+      "literal",
+      [
+       "sidewalk"
+      ]
+     ]
     ]
    ],
    "layout": {
@@ -13824,16 +13846,19 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
      "in",
@@ -13883,16 +13908,19 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
      "in",
@@ -13942,24 +13970,32 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
-     "==",
+     "in",
      [
       "get",
       "kind_detail"
      ],
-     "steps"
+     [
+      "literal",
+      [
+       "steps"
+      ]
+     ]
     ]
    ],
    "layout": {
@@ -13995,24 +14031,32 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
-     "==",
+     "in",
      [
       "get",
       "kind_detail"
      ],
-     "steps"
+     [
+      "literal",
+      [
+       "steps"
+      ]
+     ]
     ]
    ],
    "layout": {
@@ -14048,16 +14092,19 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
      "in",
@@ -14112,24 +14159,32 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
-     "==",
+     "in",
      [
       "get",
       "kind_detail"
      ],
-     "steps"
+     [
+      "literal",
+      [
+       "steps"
+      ]
+     ]
     ]
    ],
    "layout": {
@@ -14170,24 +14225,32 @@
    "filter": [
     "all",
     [
-     "has",
-     "is_bridge"
-    ],
-    [
-     "==",
+     "all",
      [
-      "get",
-      "kind"
+      "has",
+      "is_bridge"
      ],
-     "path"
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "path"
+     ]
     ],
     [
-     "==",
+     "in",
      [
       "get",
       "kind_detail"
      ],
-     "cycleway"
+     [
+      "literal",
+      [
+       "cycleway"
+      ]
+     ]
     ]
    ],
    "layout": {

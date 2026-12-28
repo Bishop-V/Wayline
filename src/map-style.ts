@@ -459,6 +459,48 @@ function surfaceCrossing(plain: { color: string; width: ExpressionSpecification 
   } as LayerSpecification;
 }
 
+/** The sidewalks, footpaths, bike paths and trails on bridges. `closeTiles` says whether the map has the streets' own tiles. */
+function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: boolean): LayerSpecification[] {
+  // Close in, the streets' own tiles have the paths, without the parts that another bridge covers.
+  type On = Pick<LineLayerSpecification, 'source' | 'source-layer'> & { of: ExpressionSpecification; kind: ExpressionSpecification };
+  const onBasemap: On = { source: 'basemap', 'source-layer': 'roads', of: ['all', ['has', 'is_bridge'], ['==', ['get', 'kind'], 'path']], kind: ['get', 'kind_detail'] };
+  const close: On = closeTiles ? { source: streetTilesSource, 'source-layer': 'walkway', of: ['has', 'style'], kind: ['get', 'style'] } : onBasemap;
+  const isKind = (on: On, ...kinds: string[]): ExpressionSpecification => ['in', on.kind, ['literal', kinds]];
+  const bridgeBase = ({ of, kind: _, ...on }: On, id: string, minzoom: number, filter: ExpressionSpecification): LineLayerSpecification =>
+    ({ id, type: 'line', ...on, minzoom, filter: ['all', of, filter] });
+  /** One layer for all zooms, or two where the paths come from other tiles close in. */
+  const bothWays = (layer: (on: On) => LineLayerSpecification): LayerSpecification[] => (close === onBasemap ? [layer(onBasemap)]
+    : [{ ...layer(onBasemap), maxzoom: streetTilesZoom }, { ...layer(close), id: `${layer(close).id}_close`, minzoom: streetTilesZoom }]);
+  const bridgeWalkwayFar: LayerSpecification = {
+    ...bridgeBase(onBasemap, 'bridge_walkway_far', roadBands.walkway.zoom, isKind(onBasemap, 'footway', 'pedestrian', 'steps')),
+    maxzoom: streetTilesZoom,
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': palette.walkway, 'line-width': widthCurve(pathWidth) },
+  };
+  const bridgeTrails = bothWays((on) => ({
+    ...bridgeBase(on, 'bridge_trails', roadBands.trail.zoom, isKind(on, 'bridleway', 'path')),
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': palette.footpath, 'line-width': widthCurve(pathWidth) },
+  }));
+  const bridgeCycleway = bothWays((on) => ({
+    ...bridgeBase(on, 'bridge_cycleway', roadBands.trail.zoom, isKind(on, 'cycleway')),
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint: { 'line-color': palette.bikeLane, 'line-width': widthCurve(bikeLaneWidth), 'line-dasharray': [2, 1.8], 'line-opacity': 0.78 },
+  }));
+  const bridgeSidewalk = sidewalkLayers(
+    bridgeBase(close, 'bridge_sidewalk', streetTilesZoom, isKind(close, 'sidewalk')),
+    palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' },
+  );
+  const bridgeFootpath = footpathLayers(
+    bridgeBase(close, 'bridge_footpath', streetTilesZoom, isKind(close, 'footway', 'pedestrian', 'steps')),
+    palette, 'bridge_footpath', {
+      flatFilter: ['all', close.of, isKind(close, 'footway', 'pedestrian')],
+      stepsFilter: ['all', close.of, isKind(close, 'steps')],
+    },
+  );
+  return [bridgeWalkwayFar, ...bridgeTrails, ...bridgeSidewalk, ...bridgeFootpath, ...bridgeCycleway];
+}
+
 export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage } = {}): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: language });
@@ -707,39 +749,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   }
   // Replace raw dashed blue-grey bridge path layers with clean Wayline bridge sidewalks, footpaths, cycleways, and trails.
   const bridgeHighwayAt = styled.findIndex((layer) => layer.id === 'roads_bridges_highway');
-  if (bridgeHighwayAt >= 0) {
-    const onBridge: ExpressionSpecification = ['has', 'is_bridge'];
-    const bridgeBase = (id: string, minzoom: number, ...filter: ExpressionSpecification[]): LineLayerSpecification =>
-      ({ id, type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom, filter: ['all', onBridge, ['==', ['get', 'kind'], 'path'], ...filter] });
-    const bridgeWalkwayFar: LayerSpecification = {
-      ...bridgeBase('bridge_walkway_far', roadBands.walkway.zoom, ['in', ['get', 'kind_detail'], ['literal', ['footway', 'pedestrian', 'steps']]]),
-      maxzoom: streetTilesZoom,
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': palette.walkway, 'line-width': widthCurve(pathWidth) },
-    };
-    const bridgeTrails: LayerSpecification = {
-      ...bridgeBase('bridge_trails', roadBands.trail.zoom, ['in', ['get', 'kind_detail'], ['literal', ['bridleway', 'path']]]),
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': palette.footpath, 'line-width': widthCurve(pathWidth) },
-    };
-    const bridgeCycleway: LayerSpecification = {
-      ...bridgeBase('bridge_cycleway', roadBands.trail.zoom, ['==', ['get', 'kind_detail'], 'cycleway']),
-      layout: { 'line-join': 'round', 'line-cap': 'butt' },
-      paint: { 'line-color': palette.bikeLane, 'line-width': widthCurve(bikeLaneWidth), 'line-dasharray': [2, 1.8], 'line-opacity': 0.78 },
-    };
-    const bridgeSidewalk = sidewalkLayers(
-      bridgeBase('bridge_sidewalk', streetTilesZoom, ['==', ['get', 'kind_detail'], 'sidewalk']),
-      palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' },
-    );
-    const bridgeFootpath = footpathLayers(
-      bridgeBase('bridge_footpath', streetTilesZoom, ['in', ['get', 'kind_detail'], ['literal', ['footway', 'pedestrian', 'steps']]]),
-      palette, 'bridge_footpath', {
-        flatFilter: ['all', onBridge, ['==', ['get', 'kind'], 'path'], ['in', ['get', 'kind_detail'], ['literal', ['footway', 'pedestrian']]]],
-        stepsFilter: ['all', onBridge, ['==', ['get', 'kind'], 'path'], ['==', ['get', 'kind_detail'], 'steps']],
-      },
-    );
-    styled.splice(bridgeHighwayAt + 1, 0, bridgeWalkwayFar, bridgeTrails, ...bridgeSidewalk, ...bridgeFootpath, bridgeCycleway);
-  }
+  if (bridgeHighwayAt >= 0) styled.splice(bridgeHighwayAt + 1, 0, ...bridgePathLayers(palette, lazyDetails));
   // Ambient elevation drop shadows sit beneath bridge parapet casings and decks so overpasses visibly float above
   // ground streets, crosswalks, and buildings. Highway bridge shadows sit above lower bridges.
   const bridgeCasingIds = ['roads_bridges_other_casing', 'roads_bridges_link_casing', 'roads_bridges_minor_casing', 'roads_bridges_major_casing'];
