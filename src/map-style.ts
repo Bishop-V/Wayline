@@ -14,6 +14,7 @@ import {
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
+import { farLotLayers, lotLayers, squareLayers } from './ground-areas';
 import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
@@ -755,7 +756,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
   const surfaceMarkings = [
-    ...(lazyDetails ? streetGroundLayers(palette) : []),
+    ...(lazyDetails ? streetGroundLayers(palette, lotLayers(theme)) : []),
     ...bikeLaneLayers(palette, lazyDetails),
     ...(lazyDetails ? [] : [surfaceCrossing(crossing)]),
     ...streetMarkingLayers(theme, crossing, lazyDetails),
@@ -795,6 +796,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...footpathFills,
     ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetTilesZoom,
       ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette, 'footpath'),
+    ...(lazyDetails ? squareLayers(theme) : []),
     ...sidewalkFills,
     ...(!lazyDetails ? surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette) : []),
   );
@@ -853,7 +855,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       const { minzoom: _, ...overview } = layer;
       return [{ ...overview, id: layer.id + '_overview', source: mainRoadsSource, maxzoom: overviewHighwayZoom }, basemap];
     }
-    if (layer.id === 'roads_minor_service') return [...roadLayers(layer, palette), parkingAisleLayer(theme, lazyDetails)];
+    if (layer.id === 'roads_minor_service') {
+      return [...roadLayers(layer, palette), parkingAisleLayer(theme, lazyDetails), ...(lazyDetails ? farLotLayers(theme) : [])];
+    }
     if (layer.id === 'roads_rail' && layer.type === 'line') return [layer, {
       ...layer, id: 'roads_rail_ticks', minzoom: railTicks.zoom,
       filter: ['all', layer.filter as ExpressionSpecification, ['!', ['has', 'is_tunnel']]],
@@ -864,7 +868,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
         [railTicks.thickness / railTicks.length, (railTicks.every - railTicks.thickness) / railTicks.length] },
     }];
     if (layer.id === 'buildings' && layer.type === 'fill') return [
-      ...parkingLayers(theme),
+      ...(lazyDetails ? [] : parkingLayers(theme)),
       // An underground station or car park is mapped as a building too, and would cover the streets above it.
       { ...layer, filter: ['all', ['==', 'kind', 'building'], ['any', ['!has', 'layer'], ['>=', 'layer', 0]]] },
       { ...layer, id: 'building_parts', minzoom: mapDetail.buildingPart,

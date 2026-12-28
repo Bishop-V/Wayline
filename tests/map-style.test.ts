@@ -81,7 +81,7 @@ test('roads meet as one shape, and parking and traffic lights sit at the right d
     const lane = ['roads_minor_service', 'roads_other'].includes(layer.id);
     assert.deepEqual(layer.layout?.['line-cap'], ['step', ['zoom'], 'round', 16, lane ? 'square' : 'butt'], layer.id);
   }
-  assert.ok(index('parking') < index('parking_hatch') && index('parking_hatch') < index('buildings'));
+  assert.ok(index('parking') < index('buildings'));
   assert.ok(index('parking_aisles') > index('roads_minor_service') && index('parking_aisles') < index('roads_minor'));
   // Traffic lights are placed before every label, so names make room for them.
   const firstSymbol = style.layers.findIndex(({ type }) => type === 'symbol');
@@ -684,4 +684,36 @@ test('nothing for a covered way is drawn over a building', () => {
   for (const id of ['roads_oneway', 'roads_oneway_local', 'roads_labels_major', 'roads_labels_minor']) {
     assert.match(JSON.stringify(mapStyle('light').layers.find((layer) => layer.id === id)), /\["!has","is_tunnel"\]/, id);
   }
+});
+
+test('a parking lot is one surface over the lanes in it, with its spots, lines and signs on top', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const { layers } = mapStyle(theme);
+    const at = (id: string) => layers.findIndex((layer) => layer.id === id);
+    const order = ['parking_aisles', 'parking', 'roads_minor', 'street_road', 'parking_close', 'parking_spots', 'parking_spot_lines',
+      'parking_spot_signs', 'street_sidewalk', 'buildings'];
+    order.forEach((id, i) => assert.ok(at(id) > (i ? at(order[i - 1]) : -1), id));
+    // A shade off the streets, not their very colour.
+    const lot = layers[at('parking_close')];
+    assert.ok(lot.type === 'fill');
+    const step = contrast(String(lot.paint?.['fill-color']), mapPalette(theme).streetClose);
+    assert.ok(step > 1.08 && step < 1.5, `${theme} ${step}`);
+    // The phones' map keeps its white lots.
+    const phone = mapStyle(theme, { lazyDetails: false }).layers.map((layer) => layer.id);
+    assert.ok(phone.includes('parking_hatch') && !phone.includes('parking_spots') && !phone.includes('squares'));
+  }
+});
+
+test('a square shows what it is paved with, over the paths across it and under sidewalks and buildings', () => {
+  const { layers } = mapStyle('light');
+  const at = (id: string) => layers.findIndex((layer) => layer.id === id);
+  assert.ok(at('street_paths_dots') < at('squares_edge') && at('squares_edge') < at('squares') && at('squares') < at('squares_paving'));
+  assert.ok(at('squares_paving') < at('street_sidewalk') && at('squares_paving') < at('buildings'));
+  const squares = layers[at('squares')];
+  assert.ok(squares.type === 'fill');
+  const color = createPropertyExpression(squares.paint!['fill-color'] as never, latest.paint_fill['fill-color'] as never);
+  assert.equal(color.result, 'success');
+  const shown = (surface: string) => String((color.value as { evaluate: (...args: unknown[]) => unknown })
+    .evaluate({ zoom: 18 }, { type: 3, properties: { style: surface } }));
+  assert.notEqual(shown('brick'), shown('stone'));
 });
