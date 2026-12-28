@@ -359,12 +359,17 @@
 }
 .journey-overview {
   display: grid;
-  gap: 0.35rem;
-  padding: 1rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  padding: 0.75rem 0.6rem 0.85rem 1rem;
   border-bottom: 1px solid var(--border);
 }
-.journey-overview .journey-export { justify-self: start; margin: 0.25rem 0 0; }
-.journey-duration { font-size: 1.15rem; }
+.journey-overview > :not(.journey-total, .journey-tools) { grid-column: 1 / -1; }
+.journey-overview .journey-export { justify-self: start; margin: 0.35rem 0 0; }
+.journey-total { font-size: 1.25rem; line-height: 1.2; }
+.journey-total .muted { font-size: 1rem; }
+.journey-tools { display: flex; }
 .route-legs {
   list-style: none;
   padding: 0.75rem 1rem;
@@ -455,9 +460,38 @@
   margin-top: 0.3rem;
 }
 .route-leg summary { color: var(--accent); cursor: pointer; }
-.steps { padding-left: 1.1rem; }
-.steps li { margin: 0.35rem 0; }
-.steps li::first-letter { text-transform: capitalize; }
+/* Each turn has its arrow, and under it how far to go before the next. */
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps li {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.35rem 0.75rem;
+  padding-top: 0.55rem;
+  color: var(--ink);
+}
+.steps .lucide { width: 1.05rem; height: 1.05rem; margin-top: 0.1rem; }
+.step-text { font-size: 0.9375rem; line-height: 1.35; }
+.step-text::first-letter { text-transform: capitalize; }
+.steps .step-distance {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.step-distance::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+/* A drive, walk or ride is one leg between stops, so its turns need no timeline beside them. */
+.route-legs-street {
+  & .route-leg { margin: 0; padding: 0 0 0.75rem; border: 0; }
+  & .route-timeline-point { grid-template-columns: minmax(0, 1fr) auto; padding: 0.35rem 0; font-size: 1rem; }
+  & .route-timeline-point::before { display: none; }
+  & .route-timeline-point :is(strong, time) { grid-row: 1; }
+  & .route-timeline-point strong { grid-column: 1; }
+  & .route-timeline-point time { grid-column: 2; font-size: 0.8125rem; }
+}
 .journey-export {
   display: inline-flex;
   align-items: center;

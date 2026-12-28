@@ -1614,6 +1614,8 @@ const directions = createDirectionsPanel(byId('view-route'), {
   setEndpoint: (side, place) => setEndpoint(side, place),
   rememberPlace: (place) => routeSuggestions.remember(place),
   searchPlaces,
+  // The same sources as the suggestions, so Enter finds what the list would have offered.
+  geocode: (query, center, signal) => geocodeEverywhere(query, center, signal).all,
   coverageProblem,
   planRoute,
   saveJourney: (journey, currentMode) => saveJourney(journey, currentMode, transitCredit),
