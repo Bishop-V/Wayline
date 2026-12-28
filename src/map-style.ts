@@ -531,8 +531,9 @@ function closeBridgePathLayers(palette: ReturnType<typeof mapPalette>): LayerSpe
   ];
 }
 
-/** The sidewalks, footpaths, bike paths and trails on bridges, from the basemap alone. */
-function bridgePathLayers(palette: ReturnType<typeof mapPalette>): LayerSpecification[] {
+/** The sidewalks, footpaths, bike paths and trails on bridges. `closeTiles` says whether the map has the streets' own tiles. */
+function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: boolean): LayerSpecification[] {
+  if (closeTiles) return closeBridgePathLayers(palette);
   const onBridge: ExpressionSpecification = ['all', ['has', 'is_bridge'], ['==', ['get', 'kind'], 'path']];
   const isKind = (...kinds: string[]): ExpressionSpecification => ['in', ['get', 'kind_detail'], ['literal', kinds]];
   const bridgeBase = (id: string, minzoom: number, filter: ExpressionSpecification): LineLayerSpecification =>
@@ -563,6 +564,12 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>): LayerSpecific
     },
   );
   return [bridgeWalkwayFar, bridgeTrails, ...bridgeSidewalk, ...bridgeFootpath, bridgeCycleway];
+}
+
+/** Takes a layer out of the list, or nothing when the list lacks it. */
+function takeLayer(styled: LayerSpecification[], id: string): LayerSpecification[] {
+  const at = styled.findIndex((layer) => layer.id === id);
+  return at >= 0 ? styled.splice(at, 1) : [];
 }
 
 export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage } = {}): StyleSpecification {
@@ -762,11 +769,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const [sidewalkLine] = styled.splice(sidewalkIndex, 1);
   const mapped = sidewalkLine as LineLayerSpecification;
   // Pull green park trails below pedestrian fills so trails never poke into the middle of a footpath.
-  const trailIndex = styled.findIndex((layer) => layer.id === 'roads_other_path');
-  const parkTrails = trailIndex >= 0 ? styled.splice(trailIndex, 1) : [];
+  const parkTrails = takeLayer(styled, 'roads_other_path');
   // The web map draws every kind of path in one place, so none has a look of its own.
-  const walkwayIndex = styled.findIndex((layer) => layer.id === 'roads_other_walkway');
-  if (lazyDetails && walkwayIndex >= 0) styled.splice(walkwayIndex, 1);
+  if (lazyDetails) takeLayer(styled, 'roads_other_walkway');
   // Streets whose sidewalks are only a tag have them as lines beside the road in the street markings.
   const tagged: LineLayerSpecification = { id: 'street_sidewalks', type: 'line', source: streetMarkingsSource,
     minzoom: roadBands.sidewalk.zoom, filter: ['==', ['get', 'marking'], 'sidewalk'] };
@@ -802,7 +807,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   }
   // Replace raw dashed blue-grey bridge path layers with clean Wayline bridge sidewalks, footpaths, cycleways, and trails.
   const bridgeHighwayAt = styled.findIndex((layer) => layer.id === 'roads_bridges_highway');
-  if (bridgeHighwayAt >= 0) styled.splice(bridgeHighwayAt + 1, 0, ...(lazyDetails ? closeBridgePathLayers(palette) : bridgePathLayers(palette)));
+  if (bridgeHighwayAt >= 0) styled.splice(bridgeHighwayAt + 1, 0, ...bridgePathLayers(palette, lazyDetails));
   // Ambient elevation drop shadows sit beneath bridge parapet casings and decks so overpasses visibly float above
   // ground streets, crosswalks, and buildings. Highway bridge shadows sit above lower bridges.
   const bridgeCasingIds = ['roads_bridges_other_casing', 'roads_bridges_link_casing', 'roads_bridges_minor_casing', 'roads_bridges_major_casing'];
