@@ -8,8 +8,8 @@ use std::{
 };
 
 use axum::{
-    Router,
-    body::{Body, Bytes, to_bytes},
+    Json, Router,
+    body::{Body, to_bytes},
     extract::State,
     http::{HeaderMap, Request, StatusCode, header},
     response::{IntoResponse, Response},
@@ -42,22 +42,25 @@ struct Fake {
 
 type Shared_ = Arc<Mutex<Fake>>;
 
-fn record(fake: &Shared_, path: &str, headers: HeaderMap, body: &Bytes) -> Option<&'static str> {
+fn record(fake: &Shared_, path: &str, headers: HeaderMap, body: Value) -> Option<&'static str> {
     let mut fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
     fake.paths.push(path.to_owned());
-    fake.bodies
-        .push(serde_json::from_slice(body).unwrap_or(Value::Null));
+    fake.bodies.push(body);
     fake.headers.push(headers);
     fake.error
 }
 
-async fn route(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> Response {
-    let error = record(&fake, "/route", headers, &body);
+async fn route(
+    State(fake): State<Shared_>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let paved_only = body["costing_options"]["auto"]["exclude_unpaved"] == true;
+    let error = record(&fake, "/route", headers, body);
     let only_unpaved = fake
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .only_unpaved;
-    let paved_only = String::from_utf8_lossy(&body).contains(r#""exclude_unpaved":true"#);
     match error.or((only_unpaved && paved_only).then_some(NO_PATH)) {
         Some(error) => (
             StatusCode::BAD_REQUEST,
@@ -69,20 +72,28 @@ async fn route(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> 
     }
 }
 
-async fn isochrone(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> Response {
-    record(&fake, "/isochrone", headers, &body);
+async fn isochrone(
+    State(fake): State<Shared_>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    record(&fake, "/isochrone", headers, body);
     ([(header::CONTENT_TYPE, "application/json")], ISOCHRONE).into_response()
 }
 
-async fn trace(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> Response {
-    record(&fake, "/trace_attributes", headers, &body);
+async fn trace(
+    State(fake): State<Shared_>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    record(&fake, "/trace_attributes", headers, body);
     let ways = fake
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .ways
         .clone();
     match ways {
-        Some(edges) => axum::Json(json!({ "edges": edges })).into_response(),
+        Some(edges) => Json(json!({ "edges": edges })).into_response(),
         None => (StatusCode::BAD_REQUEST, r#"{"error_code":443}"#).into_response(),
     }
 }
