@@ -1,0 +1,301 @@
+//! Reads the streets out of the basemap's vector tiles and writes the shapes as one.
+
+use crate::{
+    Crossing, Deck, Line, Path, Point, Shape, Shapes, Street, Walk, Ways,
+    mvt::{FeatureIn, LayerOut, Said, Units, layers},
+    plane::{Cutter, intersection, ring_area},
+};
+
+/// The basemap's closest zoom, which the streets are read from.
+pub const BASEMAP_ZOOM: u8 = 15;
+/// The zoom of the tiles written: fine enough that a unit is a pixel at the closest zoom.
+pub const ZOOM: u8 = 16;
+/// Units across a written tile.
+const EXTENT: f64 = 8192.0;
+/// How far past its edges a tile is written, in its units.
+const BUFFER: f64 = 128.0;
+/// How far, in metres, a tile's shapes depend on what is around it.
+pub const MARGIN: f64 = 60.0;
+const CIRCUMFERENCE: f64 = 40_075_016.686;
+/// `roadWidth` of `src/map-detail.ts`, in pixels at zoom 18.
+const PIXELS: [(&str, f64); 4] = [
+    ("local", 36.0),
+    ("major", 60.0),
+    ("highway", 62.0),
+    ("service", 24.0),
+];
+
+/// Where a written tile is, and how to turn places on the map into metres around its middle.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    x: u32,
+    y: u32,
+    /// Metres on the ground across the tile.
+    size: f64,
+}
+
+impl Frame {
+    /// The tile at zoom [`ZOOM`].
+    pub fn new(x: u32, y: u32) -> Self {
+        let across = f64::from(1_u32 << ZOOM);
+        let north = std::f64::consts::PI * (1.0 - 2.0 * (f64::from(y) + 0.5) / across);
+        let cos = 1.0 / north.cosh();
+        Self {
+            x,
+            y,
+            size: CIRCUMFERENCE * cos / across,
+        }
+    }
+    /// Metres from the middle of the tile, for a place in fractions of the world.
+    pub fn metres(self, [x, y]: Point) -> Point {
+        let across = f64::from(1_u32 << ZOOM);
+        [
+            (x * across - f64::from(self.x) - 0.5) * self.size,
+            -(y * across - f64::from(self.y) - 0.5) * self.size,
+        ]
+    }
+    fn pixels(self, name: &str) -> f64 {
+        let pixels = PIXELS
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map_or(0.0, |(_, p)| *p);
+        // A tile of this zoom is 512 pixels across, and four times that at 18.
+        pixels * self.size / (512.0 * 4.0)
+    }
+    /// The basemap tiles whose streets reach this one.
+    pub fn sources(self) -> Vec<(u32, u32)> {
+        let reach = (MARGIN + 10.0) / self.size;
+        let (x, y) = (f64::from(self.x), f64::from(self.y));
+        let mut out = Vec::new();
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "tile numbers"
+        )]
+        for tx in ((x - reach) / 2.0) as u32..=((x + 1.0 + reach) / 2.0) as u32 {
+            for ty in ((y - reach) / 2.0) as u32..=((y + 1.0 + reach) / 2.0) as u32 {
+                out.push((tx, ty));
+            }
+        }
+        out
+    }
+    fn reaches(self, line: &Line) -> bool {
+        let far = self.size / 2.0 + MARGIN;
+        let bound = |axis: usize| {
+            let low = line.iter().map(|p| p[axis]).fold(f64::MAX, f64::min);
+            let high = line.iter().map(|p| p[axis]).fold(f64::MIN, f64::max);
+            low <= far && high >= -far
+        };
+        bound(0) && bound(1)
+    }
+}
+
+/// Adds the streets of one unpacked basemap tile to what is around `frame`.
+pub fn read(ways: &mut Ways, frame: Frame, tile: &[u8], x: u32, y: u32) -> anyhow::Result<()> {
+    let across = f64::from(1_u32 << BASEMAP_ZOOM);
+    for layer in layers(tile)? {
+        let of: fn(&mut Ways, Frame, &FeatureIn<'_>, Line) = match layer.name {
+            b"roads" => file,
+            b"buildings" => building,
+            _ => continue,
+        };
+        for feature in layer.features() {
+            let feature = feature?;
+            for line in layer.lines(feature.geometry, x, y, across)? {
+                let line: Line = line.into_iter().map(|p| frame.metres(p)).collect();
+                if frame.reaches(&line) {
+                    of(ways, frame, &feature, line);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn building(ways: &mut Ways, _: Frame, feature: &FeatureIn<'_>, line: Line) {
+    if feature.text("kind") == "building" {
+        ways.buildings.push(line);
+    }
+}
+
+/// The width class of a street and which of two bridges is likelier on top, or nothing for what
+/// isn't a street. Ramps mostly fly over what they lead to.
+fn class(feature: &FeatureIn<'_>) -> Option<(&'static str, u8)> {
+    let (kind, detail) = (feature.text("kind"), feature.text("kind_detail"));
+    Some(match kind {
+        "highway" | "major_road" | "minor_road" if feature.has("is_link") => ("local", 4),
+        "other" => ("service", 0),
+        "minor_road" if detail == "service" => ("service", 0),
+        "minor_road" => ("local", 1),
+        "major_road" if detail != "trunk" => ("major", 2),
+        "highway" | "major_road" => ("highway", 3),
+        _ => return None,
+    })
+}
+
+/// Puts a line of the basemap's roads where its kind belongs.
+fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
+    let (bridge, tunnel) = (feature.has("is_bridge"), feature.has("is_tunnel"));
+    if let Some((class, rank)) = class(feature) {
+        let width = frame.pixels(class);
+        let street = Street { line, width };
+        let lane = class == "service";
+        match (bridge, tunnel) {
+            (true, _) => ways.decks.push(Deck {
+                street,
+                rank,
+                layer: None,
+            }),
+            (_, true) if lane => {}
+            (_, true) => ways.tunnels.push(street),
+            _ if lane => ways.lanes.push(street),
+            _ => ways.streets.push(street),
+        }
+        return;
+    }
+    if bridge || tunnel || feature.text("kind") != "path" {
+        return;
+    }
+    let surface = None;
+    match feature.text("kind_detail") {
+        "sidewalk" => ways.sidewalks.push(Walk { line, surface }),
+        "crossing" => ways.crossings.push(Crossing { line, style: None }),
+        detail @ ("footway" | "pedestrian" | "steps") => ways.paths.push(Path {
+            line,
+            steps: detail == "steps",
+        }),
+        _ => {}
+    }
+}
+
+/// Writes one tile, a layer at a time.
+struct Writer {
+    frame: Frame,
+    /// The tile and a little around it.
+    bounds: Vec<Shape>,
+    inside: Cutter,
+    out: Vec<u8>,
+}
+
+impl Writer {
+    fn new(frame: Frame) -> Self {
+        let half = frame.size / 2.0 * (1.0 + 2.0 * BUFFER / EXTENT);
+        let corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
+        let bounds = vec![vec![corners.to_vec()]];
+        Self {
+            frame,
+            inside: Cutter::new(&bounds),
+            bounds,
+            out: Vec::new(),
+        }
+    }
+    #[allow(clippy::cast_possible_truncation, reason = "units of a tile")]
+    fn units(&self, line: &[Point]) -> Units {
+        let size = self.frame.size;
+        let unit = |[x, y]: &Point| {
+            [
+                ((x / size + 0.5) * EXTENT).round() as i64,
+                ((0.5 - y / size) * EXTENT).round() as i64,
+            ]
+        };
+        let mut out: Units = line.iter().map(unit).collect();
+        out.dedup();
+        out
+    }
+    fn areas(&self, layer: &mut LayerOut, shapes: &Vec<Shape>, said: &Said<'_>) {
+        for shape in intersection(shapes, &self.bounds) {
+            let rings: Vec<Units> = shape
+                .iter()
+                .filter(|ring| ring_area(ring).abs() > 0.02)
+                .map(|ring| self.units(ring))
+                .filter(|ring| ring.len() >= 3)
+                .collect();
+            layer.add(true, &rings, said);
+        }
+    }
+    fn line(&self, layer: &mut LayerOut, line: &[Point], said: &Said<'_>) {
+        for part in self.inside.clip(line, true) {
+            let part = self.units(&part);
+            if part.len() >= 2 {
+                layer.add(false, &[part], said);
+            }
+        }
+    }
+    /// Adds a layer that `fill` puts features in.
+    fn layer(&mut self, name: &'static str, fill: impl FnOnce(&Self, &mut LayerOut)) {
+        let mut layer = LayerOut::new(name);
+        fill(self, &mut layer);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a whole number"
+        )]
+        layer.finish(EXTENT as u64, &mut self.out);
+    }
+}
+
+fn style(style: Option<&str>) -> Vec<(&'static str, &str)> {
+    style.map(|style| ("style", style)).into_iter().collect()
+}
+
+/// The shapes that fall on the tile, as a vector tile, or nothing when none do.
+pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
+    let mut tile = Writer::new(frame);
+    for (name, areas) in [
+        ("road", &shapes.road),
+        ("kerb", &shapes.kerb),
+        ("slope", &shapes.slope),
+        ("tactile", &shapes.tactile),
+    ] {
+        tile.layer(name, |tile, layer| tile.areas(layer, areas, &[]));
+    }
+    tile.layer("sidewalk", |tile, layer| {
+        for part in &shapes.sidewalk {
+            tile.areas(layer, &part.of, &style(part.style.as_deref()));
+        }
+    });
+    tile.layer("edge", |tile, layer| {
+        shapes
+            .edge
+            .iter()
+            .for_each(|line| tile.line(layer, line, &[]));
+    });
+    tile.layer("joint", |tile, layer| {
+        for joint in &shapes.joint {
+            tile.line(layer, &joint.of, &style(joint.style.as_deref()));
+        }
+    });
+    tile.layer("path", |tile, layer| {
+        for path in &shapes.path {
+            tile.line(layer, &path.line, &style(path.steps.then_some("steps")));
+        }
+    });
+    // Whole, so a crosswalk's stripes start from its curb in every tile that holds it.
+    tile.layer("crossing", |tile, layer| {
+        for Crossing { line, style: paint } in &shapes.crossing {
+            if !tile.inside.clip(line, true).is_empty() {
+                // One whose paint nobody has mapped is most likely striped.
+                let paint = paint.as_deref().filter(|paint| *paint != "unknown");
+                layer.add(false, &[tile.units(line)], &style(paint.or(Some("zebra"))));
+            }
+        }
+    });
+    tile.layer("deck", |tile, layer| {
+        for bridge in &shapes.bridge {
+            tile.areas(layer, &bridge.shape, &[("level", digit(bridge.level))]);
+        }
+    });
+    tile.layer("deck_edge", |tile, layer| {
+        for bridge in &shapes.bridge {
+            for (line, faded) in &bridge.edge {
+                let said = [("level", digit(bridge.level)), ("faded", digit(*faded))];
+                tile.line(layer, line, &said);
+            }
+        }
+    });
+    tile.out
+}
+
+fn digit(number: u8) -> &'static str {
+    ["0", "1", "2", "3", "4"][usize::from(number).min(4)]
+}

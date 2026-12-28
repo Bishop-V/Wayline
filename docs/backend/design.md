@@ -74,6 +74,7 @@ server/
   crates/
     wayline-model/        API types and error types
     wayline-basemap/      reads places out of the basemap
+    wayline-streets/      the shapes of streets, sidewalks and crossings
     wayline-kit/          shared plumbing: config, HTTP client, caches, telemetry, privacy types
     wayline-core/         logic that also runs on devices (no I/O)
     wayline-search/       search module
@@ -110,7 +111,7 @@ Status says whether the crate or module exists in the repository; it does not me
 | Layer | Crates | May depend on | Holds | Status |
 | --- | --- | --- | --- | --- |
 | 0. Types | `wayline-model` | nothing in the workspace | API request and response types, IDs, the error catalogue, OpenAPI schema derives | Present |
-| 1. Shared | `wayline-core`, `wayline-kit`, `wayline-basemap` | layer 0 | `core`: pure logic with no I/O, no async, no server code, so it builds for WebAssembly and phones. `kit`: config loading, the shared HTTP client, caches, rate limiting, telemetry, the `Module` trait, privacy wrapper types. `basemap`: reads named places out of the map archive | `wayline-core`: planned; `wayline-kit`: present |
+| 1. Shared | `wayline-core`, `wayline-kit`, `wayline-basemap`, `wayline-streets` | layer 0 | `core`: pure logic with no I/O, no async, no server code, so it builds for WebAssembly and phones. `kit`: config loading, the shared HTTP client, caches, rate limiting, telemetry, the `Module` trait, privacy wrapper types. `basemap`: reads named places out of the map archive. `streets`: works out the shapes of streets and sidewalks | `wayline-core`: planned; `wayline-kit`: present |
 | 2. Modules | `wayline-search`, `wayline-places`, `wayline-routing`, `wayline-transit`, `wayline-live`, `wayline-packs`, `wayline-accounts`, `wayline-context` | layers 0 and 1 | One feature area each: routes, handlers, services, storage access, engine adapters | Search, places, routing, transit, live, accounts, context and packs: present |
 | 3. Builders and bindings | `wayline-build`, `wayline-ffi` | any lower layer | `build`: the data build's stages, the release folder and `data sync`, and the `wayline-build` program. `ffi`: bindings for the apps | Build: present; FFI: planned |
 | 4. The program | `wayline-server` | any lower layer | The `wayline` command: `serve`, `data sync`, `init`, `check`, `doctor`. Wiring only. No feature logic | Present |

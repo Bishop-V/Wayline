@@ -1,12 +1,13 @@
 import { language_script_pairs, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { bikeLaneWidth, closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadCap, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, worldView } from './map-detail';
+import { bikeLaneWidth, bridgeEdgeWidth, closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadCap, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, worldView } from './map-detail';
 import type { WidthStops } from './map-detail';
 import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './region';
 import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
+import { streetBridgeLayers, streetGroundLayers, streetPathLayers, streetTiles, streetTilesSource, streetTilesSpec, streetTilesZoom } from './street-tiles';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, crossingDepth, streetMarkingColors, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
@@ -305,7 +306,6 @@ const closeBridgeFills = /^roads_bridges_(?:other|minor|minor_access|link|major|
 const closeBridgeCasings = /^roads_bridges_(?:other|minor|link|major|highway)_casing$/;
 /** Tunnel layers styled close in as subtle recessed underground passages in the same slate family. */
 const closeTunnels = /^roads_tunnels_(?:minor|major|highway|link)(?:_casing)?$/;
-const bridgeEdgeWidth: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.7, 16, 1.2, 17, 1.6, 20, 2.8];
 function stepToClose(color: unknown, close: string): ExpressionSpecification {
   if (Array.isArray(color) && (color[0] === 'step' || color[0] === 'interpolate')) {
     return [...color, closeColorZooms[1], close] as ExpressionSpecification;
@@ -409,6 +409,23 @@ function worldLook(layer: LayerSpecification, palette: ReturnType<typeof mapPale
       'text-max-width': ['step', ['zoom'], ['case', ocean, 6, 9], far, 9],
     });
   }
+}
+
+/** Swaps the layers for shapes worked out in the browser for the ones in the server's street tiles. */
+function useStreetTiles(styled: LayerSpecification[], palette: ReturnType<typeof mapPalette>) {
+  const from = (layer: LayerSpecification, ...sources: string[]) => 'source' in layer && sources.includes(layer.source);
+  const at = styled.findIndex((layer) => layer.id === 'street_corners');
+  styled.splice(at, 1, ...streetGroundLayers(palette));
+  styled.splice(styled.findIndex((layer) => from(layer, curbSidewalksSource)), 0, ...streetPathLayers(palette));
+  const { 'line-gap-width': _, ...shadow } = (styled.find(({ id }) => id === 'roads_bridges_highway_shadow') as LineLayerSpecification).paint!;
+  styled.splice(styled.findIndex(({ id }) => id === 'roads_bridges_highway') + 1, 0, ...streetBridgeLayers(palette, shadow));
+  // The lines of the bridges keep their decks, for a view whose tiles haven't come yet.
+  for (const layer of styled) if (/^roads_bridges_\w+_(?:casing|shadow)$/.test(layer.id)) layer.maxzoom = streetTilesZoom;
+  const kept = styled.filter((layer) => !from(layer, curbSidewalksSource)).map((layer): LayerSpecification =>
+    (from(layer, curbCrossingsSource) ? { ...layer, source: streetTilesSource, 'source-layer': 'crossing',
+      filter: JSON.parse(JSON.stringify((layer as { filter: unknown }).filter).replace('["==",["get","marking"],"crossing"]', 'true')) } as LayerSpecification
+      : from(layer, streetClearSource) ? { ...layer, source: streetMarkingsSource } as LayerSpecification : layer));
+  styled.splice(0, styled.length, ...kept);
 }
 
 /** Farther out than `worldView.roads` the map shows countries and their land, without a web of highways over it. */
@@ -826,6 +843,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ];
     return roadLayers(layer, palette);
   }
+  if (lazyDetails && streetTiles) useStreetTiles(styled, palette);
   // Under every road the basemap draws.
   if (sideStreetsArchive) styled.splice(styled.findIndex((layer) => 'source-layer' in layer && layer['source-layer'] === 'roads'), 0,
     sideStreetsLayer(palette.minor_far));
@@ -839,7 +857,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       ...(mainRoadsArchive ? { [mainRoadsSource]: { type: 'vector', url: 'pmtiles://' + mainRoadsArchive } as const } : {}),
       ...(sideStreetsArchive ? { [sideStreetsSource]: { type: 'vector', url: 'pmtiles://' + sideStreetsArchive } as const } : {}),
       [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
-      ...corners.sources,
+      ...(lazyDetails && streetTiles ? { [streetTilesSource]: streetTilesSpec() } : corners.sources),
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
     layers: [

@@ -1,0 +1,168 @@
+//! Lowered kerbs: where a lane crosses a sidewalk to reach the street, and where people cross.
+
+use crate::{
+    Kerb, Line, Point, SIDEWALK, Shape, Street, Ways,
+    curb::Curbs,
+    plane::{
+        Cutter, along, boxed, difference, dot, intersection, line_length, nearest, ring_area,
+        stroke, sub, union, unit,
+    },
+};
+
+/// How far the slope at each side of a lane's kerb runs along the curb.
+const SLOPE: f64 = 0.8;
+/// Half as wide as a kerb for people is, and how far it reaches in from the curb.
+const RAMP: [f64; 2] = [0.55, 1.1];
+/// The slope at each side of it.
+const RAMP_SLOPE: f64 = 0.3;
+/// Where the strip to feel underfoot starts and ends, in from the curb.
+const TACTILE: [f64; 2] = [0.12, 0.37];
+
+/// All the lowered kerbs.
+#[derive(Default)]
+pub(crate) struct Lowered {
+    pub(crate) kerb: Vec<Shape>,
+    pub(crate) slope: Vec<Shape>,
+    pub(crate) tactile: Vec<Shape>,
+    /// The lines down the sides.
+    pub(crate) seams: Vec<Line>,
+    /// Where the slopes meet the curb.
+    pub(crate) sides: Vec<Point>,
+}
+
+/// The three corners of a slope, whichever way round they came.
+fn slope(back: Point, curb: Point, foot: Point) -> Shape {
+    let mut ring = vec![back, curb, foot];
+    if ring_area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    vec![ring]
+}
+
+fn to_curb(curbs: &Curbs, p: Point) -> f64 {
+    let found = curbs.near.nearest(p, SIDEWALK * 2.0);
+    found.map_or(f64::MAX, |(_, distance, _)| distance)
+}
+
+/// A line over a sidewalk with its end at the curb first, when it does go from the curb straight
+/// through to the far side, not along the sidewalk or into it.
+fn through(part: &Line, curbs: &Curbs) -> Option<(Point, Point)> {
+    let (first, last) = (*part.first()?, *part.last()?);
+    let (from_first, from_last) = (to_curb(curbs, first), to_curb(curbs, last));
+    let is = from_first.min(from_last) <= 0.3
+        && from_first.max(from_last) >= SIDEWALK * 0.8
+        && line_length(part) <= SIDEWALK * 2.2;
+    is.then_some(if from_first < from_last {
+        (first, last)
+    } else {
+        (last, first)
+    })
+}
+
+/// Lowers the kerb where a lane crosses the sidewalk from `curb` to `back`.
+fn lower_for_lane(out: &mut Lowered, width: f64, ends: (Point, Point), at: (&Cutter, &Curbs)) {
+    let ((curb, back), (paved, curbs)) = (ends, at);
+    let Some(inward) = unit(sub(back, curb)) else {
+        return;
+    };
+    let across = [-inward[1], inward[0]];
+    let half = width / 2.0;
+    // Straight on both ways, so the kerb's sides carry on the lane's own at any angle.
+    let middle = vec![along(curb, inward, -half), along(back, inward, half)];
+    out.kerb.extend(stroke(&middle, width));
+    for side in [-1.0, 1.0] {
+        let line: Line = middle
+            .iter()
+            .map(|p| along(*p, across, half * side))
+            .collect();
+        for seam in paved.clip(&line, true) {
+            if line_length(&seam) < SIDEWALK * 0.6 {
+                continue;
+            }
+            let ends = (seam[0], seam[seam.len() - 1]);
+            let (curb, back) = if to_curb(curbs, ends.0) < to_curb(curbs, ends.1) {
+                ends
+            } else {
+                (ends.1, ends.0)
+            };
+            if let Some((_, _, (p, q, _))) = curbs.near.nearest(curb, 1.0)
+                && let Some(tangent) = unit(sub(*q, *p))
+            {
+                let away = SLOPE * (dot(tangent, across) * side).signum();
+                let foot = along(curb, tangent, away);
+                out.slope.push(slope(back, curb, foot));
+                out.sides.push(foot);
+            }
+            out.seams.push(seam);
+        }
+    }
+}
+
+/// Lowers the kerb for people, at the curb nearest to where it was mapped.
+fn lower_for_people(out: &mut Lowered, kerb: Kerb, lanes: &Cutter, curbs: &Curbs) {
+    let reach = SIDEWALK + 1.8;
+    let Some((curb, _, (p, q, _))) = curbs.near.nearest(kerb.at, reach) else {
+        return;
+    };
+    let Some(way) = unit(sub(*q, *p)) else {
+        return;
+    };
+    let [half, deep] = RAMP;
+    let land = [way[1], -way[0]];
+    let taken = out
+        .sides
+        .iter()
+        .any(|side| nearest(*side, curb, curb).1 < 1.5);
+    if taken || lanes.holds(along(curb, land, 0.5)) {
+        return;
+    }
+    out.kerb.push(boxed(curb, way, [-half, half], [-0.1, deep]));
+    if kerb.tactile {
+        out.tactile.push(boxed(curb, way, [-half, half], TACTILE));
+    }
+    for side in [-half, half] {
+        let foot = along(curb, way, side + RAMP_SLOPE * side.signum());
+        let (at, back) = (
+            along(curb, way, side),
+            along(along(curb, way, side), land, deep),
+        );
+        out.slope.push(slope(back, at, foot));
+        out.seams.push(vec![at, back]);
+        out.sides.push(foot);
+    }
+}
+
+pub(crate) fn lowered(ways: &Ways, paved: &Vec<Shape>, curbs: &Curbs) -> Lowered {
+    let ground = Cutter::new(paved);
+    let walls: Vec<Shape> = ways
+        .buildings
+        .iter()
+        .map(|ring| vec![ring.clone()])
+        .collect();
+    let walls = Cutter::new(&walls);
+    let mut out = Lowered::default();
+    for Street { line, width } in &ways.lanes {
+        for part in ground.clip(line, true) {
+            let Some((curb, back)) = through(&part, curbs) else {
+                continue;
+            };
+            // A lane that is under a building right behind the sidewalk has no opening to the
+            // street that anyone could see.
+            let inside = unit(sub(back, curb)).map(|way| along(back, way, 1.0));
+            if !inside.is_some_and(|p| walls.holds(p)) {
+                lower_for_lane(&mut out, *width, (curb, back), (&ground, curbs));
+            }
+        }
+    }
+    let lanes = Cutter::new(&union(&out.kerb));
+    for kerb in &ways.kerbs {
+        lower_for_people(&mut out, *kerb, &lanes, curbs);
+    }
+    out.kerb = intersection(&union(&out.kerb), paved);
+    out.slope = difference(&intersection(&union(&out.slope), paved), &out.kerb);
+    out.tactile = intersection(&union(&out.tactile), &out.kerb);
+    let seams = std::mem::take(&mut out.seams);
+    let inside = seams.iter().flat_map(|seam| ground.clip(seam, true));
+    out.seams = inside.collect();
+    out
+}

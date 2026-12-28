@@ -1,0 +1,87 @@
+import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, VectorSourceSpecification } from 'maplibre-gl';
+import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
+import type { mapPalette } from './map-palette';
+import { asset } from './region';
+
+/**
+ * Streets, sidewalks, lowered kerbs and crosswalks as finished shapes, worked out by the server from whole streets
+ * (server/crates/wayline-streets). The map only gives them colours: it moves, cuts and joins nothing. No two of the
+ * areas overlap, so their order can't change how a street looks.
+ */
+export const streetTilesSource = 'streets';
+/** Built with WAYLINE_STREET_TILES=server, for a server that has them. */
+export const streetTiles = import.meta.env.WAYLINE_STREET_TILES === true;
+/** Lines give way to shapes here, where the basemap's street widths become true to the ground. */
+export const streetTilesZoom = 17;
+
+export function streetTilesSpec(): VectorSourceSpecification {
+  return { type: 'vector', tiles: [asset('streets/16/').replace(/16\/$/, '{z}/{x}/{y}.pbf')], minzoom: 16, maxzoom: 16 };
+}
+
+const grow = (size: number): ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'], 17, size / 2, 20, size * 4];
+
+type Palette = ReturnType<typeof mapPalette>;
+const line = (id: string, layer: string, paint: Record<string, unknown>, more: object = {}) => ({
+  id, type: 'line', source: streetTilesSource, 'source-layer': layer, minzoom: streetTilesZoom, paint, ...more,
+}) as LayerSpecification;
+const area = (id: string, layer: string, color: string | ExpressionSpecification) => ({
+  id, type: 'fill', source: streetTilesSource, 'source-layer': layer, minzoom: streetTilesZoom, paint: { 'fill-color': color },
+}) as LayerSpecification;
+
+/** Footpaths, which lie under the streets and sidewalks they lead to. */
+export function streetPathLayers(palette: Palette): LayerSpecification[] {
+  const width = (size: (width: number) => number): ExpressionSpecification =>
+    ['interpolate', ['exponential', 2], ['zoom'], ...footpathWidthBand.flatMap(([zoom, value]) => [zoom, size(value)])] as ExpressionSpecification;
+  const steps: ExpressionSpecification = ['==', ['get', 'style'], 'steps'];
+  const round = { layout: { 'line-join': 'round', 'line-cap': 'round' } };
+  return [
+    line('street_paths_edge', 'path', { 'line-color': palette.sidewalkEdge, 'line-width': width((value) => value + 1.2) }, round),
+    line('street_paths', 'path', { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, round),
+    line('street_paths_dots', 'path', { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
+      { ...round, minzoom: 17.5, filter: ['!', steps] }),
+    line('street_paths_treads', 'path', { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value * 0.85), 'line-dasharray': [0.09, 0.21] },
+      { minzoom: 17.5, filter: steps }),
+  ];
+}
+
+/** The ground of the streets, over the basemap's own lines for them. */
+export function streetGroundLayers(palette: Palette): LayerSpecification[] {
+  return [
+    // Asks for the tiles a little early, so they are there at the zoom that draws them.
+    { id: 'street_ready', type: 'fill', source: streetTilesSource, 'source-layer': 'road', minzoom: 16, maxzoom: streetTilesZoom, paint: { 'fill-opacity': 0 } },
+    area('street_road', 'road', palette.streetClose),
+    line('street_sidewalk_edge', 'edge', { 'line-color': palette.sidewalkEdge, 'line-width': 1.6 }),
+    area('street_sidewalk', 'sidewalk', surface(palette, 0, palette.sidewalk)),
+    area('street_kerb', 'kerb', palette.kerbApron),
+    area('street_kerb_slope', 'slope', palette.kerbSlope),
+    area('street_kerb_tactile', 'tactile', palette.kerbTactile),
+    line('street_joint', 'joint', { 'line-color': surface(palette, 1, palette.sidewalkJoint, { wing: palette.kerbWing }), 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 17.5, 0.75, 18.5, 1, 20, 1.8] },
+      { minzoom: 17.5 }),
+  ];
+}
+
+/** The colour of what a sidewalk is made of (0), or of the lines on it (1). */
+function surface(palette: Palette, shade: 0 | 1, usual: string, more: Record<string, string> = {}) {
+  const made = Object.entries(palette.surfaces).map(([name, shades]) => [name, shades[shade]]);
+  return ['match', ['get', 'style'], ...[...made, ...Object.entries(more)].flat(), usual] as unknown as ExpressionSpecification;
+}
+
+/**
+ * Bridges, the lowest first, so one that passes over another covers it. Each has a soft shadow, a deck in the streets'
+ * own colour and a dark edge along its sides that fades out where the bridge comes down to the ground.
+ */
+export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecification['paint']): LayerSpecification[] {
+  // A line along a side is half under the deck, so the shadow is drawn twice as wide as it shows.
+  const wide = (shadow!['line-width'] as unknown[]).map((part, i) => (i > 2 && i % 2 === 0 ? (part as number) * 2 : part));
+  const faded = ['match', ['get', 'faded'], '0', 1, '1', 0.8, '2', 0.6, '3', 0.4, 0.2];
+  return ['0', '1', '2', '3', '4'].flatMap((level) => {
+    const only = { filter: ['==', ['get', 'level'], level], layout: { 'line-join': 'round', 'line-cap': 'butt' } };
+    return [
+      line(`street_bridge_shadow_${level}`, 'deck_edge', { ...shadow, 'line-width': wide, 'line-opacity': faded }, only),
+      { ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification,
+      line(`street_bridge_edge_${level}`, 'deck_edge', {
+        'line-color': palette.streetCloseBridgeCasing, 'line-width': bridgeEdgeWidth, 'line-opacity': faded,
+      }, only),
+    ];
+  });
+}

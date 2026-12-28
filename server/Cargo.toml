@@ -24,6 +24,7 @@ wayline-routing = { path = "crates/wayline-routing" }
 wayline-transit = { path = "crates/wayline-transit" }
 wayline-live = { path = "crates/wayline-live" }
 wayline-build = { path = "crates/wayline-build" }
+wayline-streets = { path = "crates/wayline-streets" }
 
 # Shared versions for outside crates. Crates refer to these with `workspace = true`.
 anyhow = "1"
@@ -42,6 +43,8 @@ jiff = { version = "1", features = ["tzdb-bundle-always"] }
 # GTFS timetables, which are zip files.
 zip = { version = "9", default-features = false, features = ["deflate"] }
 httpdate = "1"
+# Joining, growing and cutting polygons, for the shapes of streets. Pure Rust.
+i_overlay = "9"
 clap = { version = "4", features = ["derive", "env"] }
 # Gzip for the map archives the data build writes. Pure Rust (miniz_oxide).
 fs4 = "0.13"
