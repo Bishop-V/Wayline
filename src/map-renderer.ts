@@ -2,6 +2,7 @@
 // the panels leave, route lines and measuring points. The map itself is in map-view.ts, its pins in pin-placement.ts.
 import type { FeatureCollection, LineString, Point as GeoJSONPoint, Polygon } from 'geojson';
 import type { Theme } from './map-style';
+import { formatModeTime } from './mode-times';
 import { decodeLine } from './motis';
 import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
@@ -207,7 +208,7 @@ export function routeChoiceBadges(choices: Journey[], active: Journey | undefine
     const button = document.createElement('button');
     button.className = 'route-choice-badge';
     button.type = 'button';
-    button.textContent = Math.max(1, Math.round(journey.duration / 60)) + ' min';
+    button.textContent = formatModeTime(journey.duration);
     button.setAttribute('aria-label', 'Show route ' + (index + 1) + ', ' + button.textContent);
     button.setAttribute('aria-pressed', String(journey === active));
     button.addEventListener('click', (event) => {

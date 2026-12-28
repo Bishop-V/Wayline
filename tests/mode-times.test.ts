@@ -17,6 +17,7 @@ test('formats tab times in minutes and hours', () => {
   assert.equal(formatModeTime(20), '1 min');
   assert.equal(formatModeTime(42 * 60), '42 min');
   assert.equal(formatModeTime(65 * 60), '1 h 5 min');
+  assert.equal(formatModeTime(65 * 60, true), '1 h 5');
   assert.equal(formatModeTime(120 * 60), '2 h');
 });
 

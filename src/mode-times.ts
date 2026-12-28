@@ -25,13 +25,13 @@ export function fastestSeconds(trips: readonly Trip[]) {
   return best;
 }
 
-/** Short time for a mode tab: "42 min", "1 h 5 min", "2 h". */
-export function formatModeTime(seconds: number) {
+/** How long a trip takes: "42 min", "1 h 5 min", "2 h". `short` leaves out the last "min" after hours, for a narrow tab. */
+export function formatModeTime(seconds: number, short = false) {
   const minutes = Math.max(1, Math.round(seconds / 60));
   if (minutes < 60) return minutes + ' min';
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return hours + ' h' + (rest ? ' ' + rest + ' min' : '');
+  return hours + ' h' + (rest ? ' ' + rest + (short ? '' : ' min') : '');
 }
 
 export function noTripReason(mode: TravelMode) {
@@ -187,7 +187,7 @@ export function showModeTime(container: ParentNode, travelMode: TravelMode, time
   label.dataset.state = time.state;
   label.removeAttribute('title');
   if (time.state === 'ready') {
-    label.textContent = formatModeTime(time.seconds);
+    label.textContent = formatModeTime(time.seconds, true);
   } else if (time.state === 'none') {
     label.title = time.reason;
     const dash = span('—');
