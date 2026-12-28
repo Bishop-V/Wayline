@@ -7,7 +7,7 @@ import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './r
 import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
-import { streetGroundLayers, streetPathLayers, streetTiles, streetTilesSource, streetTilesSpec } from './street-tiles';
+import { streetBridgeLayers, streetGroundLayers, streetPathLayers, streetTiles, streetTilesSource, streetTilesSpec, streetTilesZoom } from './street-tiles';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, crossingDepth, streetMarkingColors, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
@@ -418,6 +418,10 @@ function useStreetTiles(styled: LayerSpecification[], palette: ReturnType<typeof
   const at = styled.findIndex((layer) => layer.id === 'street_corners');
   styled.splice(at, 1, ...streetGroundLayers(palette));
   styled.splice(styled.findIndex((layer) => from(layer, curbSidewalksSource)), 0, ...streetPathLayers(palette));
+  const { 'line-gap-width': _, ...shadow } = (styled.find(({ id }) => id === 'roads_bridges_highway_shadow') as LineLayerSpecification).paint!;
+  styled.splice(styled.findIndex(({ id }) => id === 'roads_bridges_highway') + 1, 0, ...streetBridgeLayers(palette, shadow));
+  // The lines of the bridges keep their decks, for a view whose tiles haven't come yet.
+  for (const layer of styled) if (/^roads_bridges_\w+_(?:casing|shadow)$/.test(layer.id)) layer.maxzoom = streetTilesZoom;
   const kept = styled.filter((layer) => !from(layer, curbSidewalksSource)).map((layer): LayerSpecification =>
     (from(layer, curbCrossingsSource) ? { ...layer, source: streetTilesSource, 'source-layer': 'crossing',
       filter: JSON.parse(JSON.stringify((layer as { filter: unknown }).filter).replace('["==",["get","marking"],"crossing"]', 'true')) } as LayerSpecification

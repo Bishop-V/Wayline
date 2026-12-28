@@ -46,6 +46,35 @@ pub(crate) fn line_length(line: &[Point]) -> f64 {
     line.windows(2).map(|s| length(sub(s[1], s[0]))).sum()
 }
 
+/// The first `reach` metres of a line.
+pub(crate) fn start(line: &[Point], reach: f64) -> Line {
+    let mut out = Line::new();
+    let mut left = reach;
+    for s in line.windows(2) {
+        out.push(s[0]);
+        let size = length(sub(s[1], s[0]));
+        if size >= left {
+            out.push(along(s[0], sub(s[1], s[0]), left / size.max(1e-9)));
+            return out;
+        }
+        left -= size;
+    }
+    out.extend(line.last());
+    out
+}
+/// Where two steps cross.
+pub(crate) fn crossing_at(s: &[Point], t: &[Point]) -> Option<Point> {
+    let (d, e) = (sub(s[1], s[0]), sub(t[1], t[0]));
+    let across = cross(d, e);
+    if across == 0.0 {
+        return None;
+    }
+    let from = sub(t[0], s[0]);
+    let (on, other) = (cross(from, e) / across, cross(from, d) / across);
+    let inside = -0.02..=1.02;
+    (inside.contains(&on) && inside.contains(&other)).then(|| along(s[0], d, on))
+}
+
 /// The nearest point of the segment `a` to `b`, and how far it is.
 pub(crate) fn nearest(p: Point, a: Point, b: Point) -> (Point, f64) {
     let d = sub(b, a);
@@ -148,6 +177,65 @@ pub(crate) fn grow(shapes: &Vec<Shape>, distance: f64) -> Vec<Shape> {
     }
     shapes.outline(&OutlineStyle::new(distance).line_join(LineJoin::Round(ROUND)))
 }
+/// A line with how far along it each of its points is.
+pub(crate) struct Measured<'a> {
+    pub(crate) points: &'a Line,
+    pub(crate) at: Vec<f64>,
+}
+
+impl<'a> Measured<'a> {
+    pub(crate) fn new(points: &'a Line) -> Self {
+        let mut at = vec![0.0];
+        for s in points.windows(2) {
+            at.push(at[at.len() - 1] + length(sub(s[1], s[0])));
+        }
+        Self { points, at }
+    }
+    pub(crate) fn total(&self) -> f64 {
+        self.at[self.at.len() - 1]
+    }
+    pub(crate) fn point(&self, far: f64) -> Point {
+        let far = far.clamp(0.0, self.total());
+        let i = self.at.partition_point(|d| *d <= far);
+        let i = i.clamp(1, self.points.len() - 1);
+        let size = (self.at[i] - self.at[i - 1]).max(1e-9);
+        let (a, b) = (self.points[i - 1], self.points[i]);
+        along(a, sub(b, a), (far - self.at[i - 1]) / size)
+    }
+    /// How far along a point beside the line is.
+    pub(crate) fn place(&self, p: Point) -> Option<f64> {
+        let steps = self.points.windows(2).enumerate();
+        let (i, (on, distance)) = steps
+            .map(|(i, s)| (i, nearest(p, s[0], s[1])))
+            .min_by(|a, b| a.1.1.total_cmp(&b.1.1))?;
+        (distance < 0.4).then(|| self.at[i] + length(sub(on, self.points[i])))
+    }
+    /// The part between two places along the line, as far as it goes.
+    pub(crate) fn between(&self, from: f64, to: f64) -> Line {
+        let (from, to) = (from.max(0.0), to.min(self.total()));
+        if to - from < 0.05 {
+            return Line::new();
+        }
+        let inside = self.points.iter().zip(&self.at);
+        let inside = inside.filter(|(_, at)| **at > from && **at < to);
+        let mut out = vec![self.point(from)];
+        out.extend(inside.map(|(p, _)| *p));
+        out.push(self.point(to));
+        out
+    }
+}
+
+/// The corners of a box: `long` metres on from `at`, and `wide` metres to the right of that way.
+pub(crate) fn boxed(at: Point, way: Point, long: [f64; 2], wide: [f64; 2]) -> Shape {
+    let right = [way[1], -way[0]];
+    let corner = |l: f64, w: f64| along(along(at, way, l), right, w);
+    vec![vec![
+        corner(long[0], wide[1]),
+        corner(long[1], wide[1]),
+        corner(long[1], wide[0]),
+        corner(long[0], wide[0]),
+    ]]
+}
 /// Shapes that lines are cut by. Many short lines are cut by few large shapes, so their edges are
 /// filed by place once.
 pub(crate) struct Cutter {
@@ -184,6 +272,27 @@ impl Cutter {
             % 2
             == 1
     }
+    /// How far along a step the shapes' edges cross it, as shares of its length.
+    fn cuts(&self, from: Point, span: Point) -> Vec<f64> {
+        let size = length(span);
+        let mut cuts: Vec<f64> = self
+            .edges
+            .around(along(from, span, 0.5), size / 2.0)
+            .filter_map(|(a, b, _)| {
+                let edge = sub(*b, *a);
+                let across = cross(span, edge);
+                if across == 0.0 {
+                    return None;
+                }
+                let t = cross(sub(*a, from), edge) / across;
+                let u = cross(sub(*a, from), span) / across;
+                (t > 0.0 && t < 1.0 && (0.0..=1.0).contains(&u)).then_some(t)
+            })
+            .collect();
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|a, b| (*a - *b) * size < 1e-6);
+        cuts
+    }
     /// The parts of a line inside the shapes, or outside them.
     pub(crate) fn clip(&self, line: &[Point], inside: bool) -> Vec<Line> {
         let mut parts: Vec<Line> = Vec::new();
@@ -191,53 +300,43 @@ impl Cutter {
         let mut known: Option<bool> = None;
         for s in line.windows(2) {
             let span = sub(s[1], s[0]);
-            let size = length(span);
-            if size < 1e-9 {
+            if length(span) < 1e-9 {
                 continue;
             }
-            let middle = along(s[0], span, 0.5);
-            let mut cuts: Vec<f64> = self
-                .edges
-                .around(middle, size / 2.0)
-                .filter_map(|(a, b, _)| {
-                    let edge = sub(*b, *a);
-                    let across = cross(span, edge);
-                    if across == 0.0 {
-                        return None;
-                    }
-                    let t = cross(sub(*a, s[0]), edge) / across;
-                    let u = cross(sub(*a, s[0]), span) / across;
-                    (t > 0.0 && t < 1.0 && (0.0..=1.0).contains(&u)).then_some(t)
-                })
-                .collect();
-            cuts.sort_by(f64::total_cmp);
-            cuts.dedup_by(|a, b| (*a - *b) * size < 1e-6);
-            if cuts.is_empty() && known.is_none() {
-                known = Some(self.holds(middle));
-            }
+            let cuts = self.cuts(s[0], span);
             let mut from = 0.0;
             for to in cuts.iter().copied().chain([1.0]) {
-                let holds = if cuts.is_empty() {
-                    known.unwrap_or_default()
-                } else {
-                    self.holds(along(s[0], span, (from + to) / 2.0))
-                };
+                // Only an edge changes the answer.
+                let holds = known
+                    .filter(|_| cuts.is_empty())
+                    .unwrap_or_else(|| self.holds(along(s[0], span, f64::midpoint(from, to))));
                 if holds == inside {
                     if part.is_empty() {
                         part.push(along(s[0], span, from));
                     }
                     part.push(along(s[0], span, to));
-                } else if part.len() >= 2 {
-                    parts.push(std::mem::take(&mut part));
                 } else {
-                    part.clear();
+                    parts.push(std::mem::take(&mut part));
                 }
                 known = Some(holds);
                 from = to;
             }
         }
-        if part.len() >= 2 {
-            parts.push(part);
+        parts.push(part);
+        parts.retain(|part| part.len() >= 2);
+        parts
+    }
+    /// The parts of a ring inside the shapes, or outside them. One that runs on past the ring's
+    /// first point is one part.
+    pub(crate) fn clip_ring(&self, ring: &[Point], inside: bool) -> Vec<Line> {
+        let mut line = ring.to_vec();
+        line.extend(ring.first());
+        let mut parts = self.clip(&line, inside);
+        let last = parts.last().and_then(|part| part.last());
+        if parts.len() > 1 && last == ring.first() && parts[0].first() == ring.first() {
+            let first = parts.swap_remove(0);
+            // The last part is the first now.
+            parts[0].extend_from_slice(&first[1..]);
         }
         parts
     }

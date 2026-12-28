@@ -1,0 +1,315 @@
+//! Bridges.
+//!
+//! A bridge has the colour of the streets with a dark edge down each side, so nobody can tell
+//! where a street runs onto one, and it stands out from what it passes over. The map draws every
+//! bridge as a line, over all the streets on the ground. That leaves two things to work out here:
+//! where the edges are, open where streets join and fading out where the bridge comes down, and
+//! which bridges have to be drawn once more because they pass over another. Lines that meet share
+//! a point, and those of two bridges over each other don't.
+
+use crate::{
+    Deck, Line, Point, Shape, Street, Ways,
+    plane::{
+        Cutter, Measured, Near, along, boxed, crossing_at, dot, grow, intersection, length,
+        nearest, start, stroke, sub, union, unit,
+    },
+};
+
+/// No interchange has more bridges over each other than this.
+const LEVELS: u8 = 4;
+/// Lines meet when they are this close.
+const MEETS: f64 = 0.8;
+/// A bridge that comes down beside a street and joins it has no edge to it this far from there.
+const LANDING: f64 = 45.0;
+/// A gap between two bridges side by side that is no wider is only a gap in the drawing.
+const HALVES: f64 = 2.5;
+/// An edge fades in from the ground over this many metres.
+const FADE: f64 = 8.0;
+/// It does so in this many steps.
+const STEPS: u8 = 4;
+
+/// One bridge, or a stretch of it.
+#[derive(Debug, Clone, Default)]
+pub struct Bridge {
+    /// How many bridges are below it, at the most.
+    pub level: u8,
+    /// Its deck.
+    pub shape: Vec<Shape>,
+    /// Its edges, with the deck on their left, each with how far it has faded, from 0 to 4.
+    pub edge: Vec<(Line, u8)>,
+}
+
+/// Which of two bridges is on top where they cross, heading `a` and `b` there. The answer has to
+/// be the same in every tile, so it can't depend on their order or their length.
+fn above(one: &Deck, other: &Deck, a: f64, b: f64) -> bool {
+    match (one.layer, other.layer) {
+        (Some(a), Some(b)) if a != b => a > b,
+        _ if one.rank != other.rank => one.rank > other.rank,
+        _ => a > b,
+    }
+}
+
+/// Where a line's step heads, the same both ways along it.
+fn heading(step: &[Point]) -> f64 {
+    let [x, y] = sub(step[1], step[0]);
+    y.atan2(x).rem_euclid(std::f64::consts::PI)
+}
+
+/// How far a point is from a line.
+fn apart(p: Point, line: &Line) -> f64 {
+    let steps = line.windows(2).map(|s| nearest(p, s[0], s[1]).1);
+    steps.fold(f64::MAX, f64::min)
+}
+fn ends(line: &Line) -> [Point; 2] {
+    [line[0], line[line.len() - 1]]
+}
+/// Whether two lines that cross at `p` meet there: one of them ends, or both have a point.
+fn meet(p: Point, a: &Line, b: &Line) -> bool {
+    let has = |line: &Line, reach: f64| line.iter().any(|q| length(sub(*q, p)) < reach);
+    ends(a)
+        .iter()
+        .chain(&ends(b))
+        .any(|q| length(sub(*q, p)) < 1.5)
+        || has(a, MEETS) && has(b, MEETS)
+}
+
+/// Whether the first bridge passes over the second somewhere.
+fn passes_over(one: &Deck, other: &Deck) -> bool {
+    let (a, b) = (&one.street.line, &other.street.line);
+    a.windows(2).any(|s| {
+        b.windows(2).any(|t| {
+            let Some(at) = crossing_at(s, t) else {
+                return false;
+            };
+            // Lines that run along with each other are the same bridge from two tiles.
+            let along = unit(sub(s[1], s[0]))
+                .zip(unit(sub(t[1], t[0])))
+                .is_none_or(|(a, b)| dot(a, b).abs() > 0.995);
+            !along && !meet(at, a, b) && above(one, other, heading(s), heading(t))
+        })
+    })
+}
+
+/// `one` carried on by `other` where that starts at, or runs on past, the end of `one`.
+fn carried_on(one: &Line, other: &Line) -> Option<Line> {
+    let (end, before) = (one[one.len() - 1], one[one.len() - 2]);
+    let way = unit(sub(end, before))?;
+    let (at, step) = other
+        .windows(2)
+        .enumerate()
+        .find(|(_, s)| nearest(end, s[0], s[1]).1 < 0.4 && length(sub(s[1], end)) > 0.4)?;
+    let on = unit(sub(step[1], step[0]))?;
+    if dot(way, on) < 0.9 || apart(other[other.len() - 1], one) < 0.4 {
+        return None;
+    }
+    let mut out = one.clone();
+    out.extend(&other[at + 1..]);
+    Some(out)
+}
+
+/// Joins the pieces that tiles and the map cut bridges into, and drops what comes twice.
+fn whole(decks: &[Deck]) -> Vec<Deck> {
+    let mut left: Vec<Deck> = decks
+        .iter()
+        .filter(|deck| deck.street.line.len() >= 2)
+        .cloned()
+        .collect();
+    let mut out: Vec<Deck> = Vec::new();
+    while let Some(mut deck) = left.pop() {
+        let alike = |other: &Deck| {
+            (other.rank, other.layer) == (deck.rank, deck.layer)
+                && (other.street.width - deck.street.width).abs() < 0.01
+        };
+        let joined = left
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| alike(o))
+            .find_map(|(at, other)| {
+                let (one, two) = (&deck.street.line, &other.street.line);
+                let turned = |line: &Line| -> Line { line.iter().rev().copied().collect() };
+                if two.iter().all(|p| apart(*p, one) < 0.4) {
+                    return Some((at, one.clone()));
+                }
+                if one.iter().all(|p| apart(*p, two) < 0.4) {
+                    return Some((at, two.clone()));
+                }
+                [one.clone(), turned(one)].iter().find_map(|one| {
+                    let line = carried_on(one, two).or_else(|| carried_on(one, &turned(two)))?;
+                    Some((at, line))
+                })
+            });
+        if let Some((at, line)) = joined {
+            left.swap_remove(at);
+            deck.street.line = line;
+            left.push(deck);
+        } else {
+            out.push(deck);
+        }
+    }
+    out
+}
+
+/// Where the bridges come down: their first metres, and the ground beside them that they join.
+/// They have no edges there.
+fn landings(ways: &Ways, decks: &[Deck], road: &[Shape]) -> Vec<Shape> {
+    let mut middles = Near::default();
+    for street in ways.streets.iter().chain(&ways.lanes) {
+        middles.add_line(&street.line, 0);
+    }
+    // The end of a ramp on a bridge is up there, whatever is right below it.
+    let up_there = |end: Point| {
+        decks.iter().map(|deck| &deck.street.line).any(|line| {
+            let far = |q: &Point| length(sub(*q, end)) > MEETS;
+            apart(end, line) < MEETS && ends(line).iter().all(far)
+        })
+    };
+    let mut out = Vec::new();
+    let mut down: Vec<Point> = Vec::new();
+    for Street { line, width } in decks.iter().map(|deck| &deck.street) {
+        let back: Line = line.iter().rev().copied().collect();
+        for line in [line, &back] {
+            if middles.nearest(line[0], MEETS).is_some() && !up_there(line[0]) {
+                down.push(line[0]);
+                out.extend(stroke(&start(line, 1.0), *width + 1.0));
+            }
+        }
+    }
+    if down.is_empty() {
+        return out;
+    }
+    let strokes = |streets: &mut dyn Iterator<Item = &Street>| -> Vec<Shape> {
+        streets.flat_map(|s| stroke(&s.line, s.width)).collect()
+    };
+    let mut ground = strokes(&mut ways.lanes.iter().filter(|lane| lane.line.len() >= 2));
+    ground.extend_from_slice(road);
+    let on_deck = union(&strokes(&mut decks.iter().map(|deck| &deck.street)));
+    for shape in intersection(&on_deck, &union(&ground)) {
+        let shape = vec![shape];
+        let near = Cutter::new(&grow(&shape, 0.5));
+        let around: Vec<Shape> = down
+            .iter()
+            .filter(|p| near.holds(**p))
+            .map(|p| boxed(*p, [1.0, 0.0], [-LANDING, LANDING], [-LANDING, LANDING]))
+            .collect();
+        out.extend(intersection(&shape, &union(&around)));
+    }
+    grow(&union(&out), 0.3)
+}
+
+/// Where another bridge opens the edges of `deck`: all over it when they lie side by side, and
+/// only around the place where they meet when one also passes over the other.
+fn opened(deck: &Deck, other: &Deck, cross: bool) -> Vec<Shape> {
+    let (one, two) = (&deck.street.line, &other.street.line);
+    let meets = |a: &Line, b: &Line| {
+        ends(a)
+            .into_iter()
+            .filter(|p| apart(*p, b) < MEETS)
+            .collect()
+    };
+    let mut places: Vec<Point> = meets(one, two);
+    places.extend::<Vec<Point>>(meets(two, one));
+    // The two halves of a divided bridge have hardly a gap between them, and no edges in there.
+    let more = if places.is_empty() {
+        HALVES * 2.0
+    } else {
+        HALVES
+    };
+    let body = stroke(two, other.street.width + more);
+    if !cross {
+        return body;
+    }
+    let around: Vec<Shape> = places
+        .into_iter()
+        .map(|p| boxed(p, [1.0, 0.0], [-LANDING, LANDING], [-LANDING, LANDING]))
+        .collect();
+    intersection(&body, &union(&around))
+}
+
+/// A deck's two sides, without what is inside `open`.
+fn sides(deck: &Deck, shape: &[Shape], mut open: Vec<Shape>) -> Vec<Line> {
+    let line = &deck.street.line;
+    let n = line.len();
+    for (end, before) in [(line[0], line[1]), (line[n - 1], line[n - 2])] {
+        if let Some(way) = unit(sub(end, before)) {
+            let across = vec![along(end, way, -0.05), along(end, way, 0.05)];
+            open.extend(stroke(&across, deck.street.width - 0.1));
+        }
+    }
+    let open = Cutter::new(&union(&open));
+    shape
+        .iter()
+        .flatten()
+        .flat_map(|ring| open.clip_ring(ring, false))
+        .collect()
+}
+
+/// A side without its parts on the ground, fading in from there.
+fn edges(side: &Line, landings: &Cutter) -> Vec<(Line, u8)> {
+    let measured = Measured::new(side);
+    let mut out = Vec::new();
+    for part in landings.clip(side, false) {
+        let place = |p: Point| measured.place(p).unwrap_or_default();
+        let [from, to] = ends(&part).map(place);
+        // An end of the side itself is where the edge of another bridge carries on.
+        let fades = |cut: bool| {
+            if cut {
+                FADE.min((to - from) * 0.3)
+            } else {
+                0.0
+            }
+        };
+        let (first, last) = (fades(from > 0.01), fades(to < measured.total() - 0.01));
+        for faded in 1..=STEPS {
+            let near = |k: u8| f64::from(STEPS - k) / f64::from(STEPS);
+            let (a, b) = (near(faded), near(faded - 1));
+            out.push((measured.between(from + first * a, from + first * b), faded));
+            out.push((measured.between(to - last * b, to - last * a), faded));
+        }
+        out.push((measured.between(from + first, to - last), 0));
+    }
+    out.retain(|(line, _)| line.len() >= 2);
+    out
+}
+
+/// The bridges, the lowest first. `road` is the roadbed under them.
+pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Vec<Bridge> {
+    let decks = whole(&ways.decks);
+    if decks.is_empty() {
+        return Vec::new();
+    }
+    let landings = Cutter::new(&landings(ways, &decks, road));
+    let under: Vec<Vec<usize>> = decks
+        .iter()
+        .map(|one| {
+            let others = decks.iter().enumerate();
+            let below = others.filter(|(_, other)| passes_over(one, other));
+            below.map(|(at, _)| at).collect()
+        })
+        .collect();
+    let mut level = vec![0_u8; decks.len()];
+    for _ in 0..LEVELS {
+        for (at, below) in under.iter().enumerate() {
+            let highest = below.iter().map(|other| level[*other] + 1).max();
+            level[at] = highest.unwrap_or(0).min(LEVELS);
+        }
+    }
+    let mut out: Vec<Bridge> = Vec::new();
+    for (at, deck) in decks.iter().enumerate() {
+        let mut open: Vec<Shape> = Vec::new();
+        for (other, beside) in decks.iter().enumerate().filter(|(other, _)| *other != at) {
+            let cross = under[at].contains(&other) || under[other].contains(&at);
+            open.extend(opened(deck, beside, cross));
+        }
+        let shape = union(&stroke(&deck.street.line, deck.street.width));
+        out.push(Bridge {
+            level: level[at],
+            edge: sides(deck, &shape, open)
+                .iter()
+                .flat_map(|side| edges(side, &landings))
+                .collect(),
+            shape,
+        });
+    }
+    out.sort_by_key(|bridge| bridge.level);
+    out
+}
