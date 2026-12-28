@@ -57,6 +57,10 @@
 .contribute-changes li { display: grid; gap: 0.15rem; padding: 0.55rem 0.75rem; font-size: 0.875rem; overflow-wrap: anywhere; }
 .contribute-changes li + li { border-top: 1px solid var(--border); }
 .report-turn-spot { display: grid; justify-items: start; gap: 0.3rem; }
+.saved-turns { margin-bottom: 0; padding: 0; list-style: none; }
+.saved-turns li { display: flex; align-items: center; gap: 0.25rem; padding: 0.4rem 0; border-top: 1px solid var(--border); }
+.saved-turns li > span { flex: 1; display: grid; min-width: 0; overflow-wrap: anywhere; }
+.saved-turns button { min-height: 2.75rem; }
 .contribute-field .note-preview { margin: 0; max-height: 12rem; overflow: auto; padding: 0.5rem 0.6rem; border-inline-start: 3px solid var(--border); font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
 .contribute-status:empty { display: none; }
 .contribute-status { font-size: 0.875rem; }

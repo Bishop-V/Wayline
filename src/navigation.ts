@@ -17,9 +17,12 @@ import {
 } from './navigation-core';
 import type { LonLat, NavInstruction, NavTrip, OsrmRoute } from './navigation-core';
 import { simulationSpeed } from './navigation-start';
+import { notesEnabled } from './osm-api';
 import type { Place } from './places';
 import { createRouteSearchPanel } from './route-search';
-import { element, icon, iconAction, setControlLabel } from './ui';
+import { nearestTurn, saveTurn, turnsAround } from './turn-reports';
+import type { Turn } from './turn-reports';
+import { action, element, icon, iconAction, setControlLabel } from './ui';
 import { routeToJourney, valhallaRoutes } from './valhalla';
 import type { StreetMode } from './valhalla';
 
@@ -131,6 +134,8 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   let simulation: number | undefined;
   let wakeLock: WakeLockSentinel | undefined;
   let finished = false;
+  /** Turns of the routes this trip has replaced, which can still be reported. */
+  let replacedTurns: Turn[] = [];
   let gpsCheck: number | undefined;
   let lastRemaining = trip.length;
   let arrivalKey: string | undefined;
@@ -174,6 +179,10 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   const speedOver = element('span', 'sr-only', 'over the limit');
   speedNow.append(speedValue, speedUnits, speedOver);
   speedPanel.append(limitSign, speedNow);
+  const report = action('Report this turn', 'flag', () => reportTurn(), 'nav-report');
+  report.hidden = !notesEnabled;
+  const side = element('div', 'nav-side');
+  side.append(speedPanel, report);
   const alongDrawer = element('section', 'nav-along');
   alongDrawer.setAttribute('aria-label', 'Search along route');
   alongDrawer.hidden = true;
@@ -200,7 +209,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   exit.type = 'button';
   exit.addEventListener('click', () => stop());
   footer.append(sound, searchButton, summary, recentre, exit);
-  overlay.append(banner, then, alertLine, notice, spokenText, speedPanel, alongDrawer, arrivalCard, footer);
+  overlay.append(banner, then, alertLine, notice, spokenText, side, alongDrawer, arrivalCard, footer);
   document.body.append(overlay);
   document.documentElement.classList.add('navigating');
   exit.focus({ preventScroll: true });
@@ -282,6 +291,21 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     notice.textContent = text;
     notice.hidden = !text;
     if (text && seconds) noticeTimer = window.setTimeout(() => showNotice(''), seconds * 1000);
+  }
+
+  const turnsHere = () => turnsAround(trip, locate(trip, currentPoint, along).stepIndex, mode);
+
+  /** Keeps the turns around here before a new route takes over, because a wrong one is often why it's needed. */
+  function keepTurns() {
+    if (along) replacedTurns = [...turnsHere(), ...replacedTurns].slice(0, 6);
+  }
+
+  /** Saves the closest turn for after the trip, so nothing has to be typed on the way. */
+  function reportTurn() {
+    const turn = nearestTurn([...replacedTurns, ...turnsHere()], currentPoint);
+    if (turn) saveTurn(turn);
+    showNotice(turn ? 'Saved to report later: ' + turn.instruction : 'There’s no turn to report here.', 5);
+    if (turn) speak('Turn saved.', true);
   }
 
   async function keepAwake() {
@@ -470,7 +494,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     bannerDistance.textContent = '';
     bannerInstruction.textContent = 'You have arrived';
     bannerLandmark.hidden = true;
-    then.hidden = true;
+    then.hidden = report.hidden = true;
     remaining.textContent = '';
     arrival.textContent = 'Arrived';
     exit.textContent = 'Done';
@@ -490,6 +514,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
         heading: (fix.speed ?? 0) > 1 && Number.isFinite(fix.heading) ? fix.heading : undefined,
       }, controller.signal);
       if (finished || controller.signal.aborted) return;
+      keepTurns();
       route = next;
       trip = createTrip(route);
       voice = new VoiceQueue();
@@ -533,6 +558,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       }, controller.signal);
       if (finished || controller.signal.aborted) return;
       destinations = nextDestinations;
+      keepTurns();
       route = next;
       trip = createTrip(route);
       voice = new VoiceQueue();

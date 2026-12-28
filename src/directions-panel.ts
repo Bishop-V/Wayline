@@ -11,6 +11,7 @@ import type { Place } from './places';
 import type { RenderTime } from './trip-clock';
 import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, routeNames, transitCredit } from './route-presentation';
 import type { Endpoint } from './route-stops';
+import { savedTurnsButton } from './saved-turns';
 import { action, element, message } from './ui';
 import { valhallaServes as defaultValhallaServes } from './valhalla';
 
@@ -98,6 +99,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   const along = part('route-along');
   const results = part('route-results');
   const detail = part('route-details');
+  status.after(savedTurnsButton());
   const geocode = host.geocode ?? geocodeTrip;
   const valhallaServes = host.valhallaServes ?? ((travelMode: Mode) => defaultValhallaServes(travelMode as 'WALK' | 'BIKE' | 'CAR'));
 
