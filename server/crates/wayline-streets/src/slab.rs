@@ -1,9 +1,9 @@
-//! The lines between a sidewalk's slabs, square to the curb.
+//! The lines between a sidewalk's slabs, square to the way it goes.
 
 use crate::{
     Line, Point, SIDEWALK, Shape, Styled,
-    curb::{Curbs, Run, turn},
-    plane::{Cutter, Measured, along, line_length, sub, unit},
+    curb::{Curbs, turn},
+    plane::{Cutter, Measured, Near, along, line_length, sub, unit},
 };
 
 /// How long a slab is.
@@ -48,19 +48,43 @@ impl Slabs<'_> {
     }
 }
 
-fn across(run: &Run, sides: &[Point]) -> Vec<Line> {
-    let slabs = Slabs(Measured::new(&run.points));
+/// The lines across a sidewalk that goes along `points`, starting `from` so far to the land side.
+fn across(points: &Line, ring: bool, sides: &[Point], from: f64) -> Vec<Line> {
+    let slabs = Slabs(Measured::new(points));
     let run_at = &slabs.0;
     slabs
         .places(sides)
         .into_iter()
-        .filter(|far| *far >= 0.5 || run.ring)
+        .filter(|far| *far >= 0.5 || ring)
         .filter_map(|far| {
             let heading = unit(sub(run_at.point(far + 0.6), run_at.point(far - 0.6)))?;
             let (p, land) = (run_at.point(far), [heading[1], -heading[0]]);
-            Some(vec![p, along(p, land, SIDEWALK)])
+            Some(vec![along(p, land, from), along(p, land, from + SIDEWALK)])
         })
         .collect()
+}
+
+/// The parts of `lines` that no longer one has: the map has some of them twice, a little apart.
+fn once(lines: &[Line]) -> Vec<Line> {
+    let mut lines: Vec<&Line> = lines.iter().collect();
+    lines.sort_by(|a, b| line_length(b).total_cmp(&line_length(a)));
+    let mut had = Near::default();
+    let mut out = Vec::new();
+    for line in lines {
+        let new: Vec<bool> = line
+            .iter()
+            .map(|p| had.nearest(*p, 1.0).is_none())
+            .collect();
+        let mut from = 0;
+        for part in new.chunk_by(|a, b| a == b) {
+            if part[0] && part.len() > 1 {
+                out.push(line[from..from + part.len()].to_vec());
+            }
+            from += part.len();
+        }
+        had.add_line(line, 0);
+    }
+    out
 }
 
 /// The lines between slabs. `sides` are where the sides of lowered kerbs meet the curb.
@@ -72,7 +96,15 @@ pub(crate) fn joints(
     let lines: Vec<Line> = curbs
         .runs
         .iter()
-        .flat_map(|run| across(run, sides))
+        .flat_map(|run| across(&run.points, run.ring, sides, 0.0))
+        // Away from a curb, a sidewalk lies evenly over its line.
+        .chain(
+            once(&curbs.elsewhere)
+                .iter()
+                .flat_map(|line| across(line, false, &[], -SIDEWALK / 2.0))
+                // Where one leads to a curb, the slabs along the curb are drawn.
+                .filter(|line| !curbs.along_curb(line[0]) && !curbs.along_curb(line[1])),
+        )
         .collect();
     let mut out = Vec::new();
     for Styled { of, style } in sidewalk {

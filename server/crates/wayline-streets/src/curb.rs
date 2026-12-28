@@ -2,7 +2,7 @@
 //! a stretch has a sidewalk is decided along it, one step after another.
 
 use crate::{
-    Ways,
+    SIDEWALK, Ways,
     plane::{
         Cutter, Line, Near, Point, Shape, along, dot, length, line_length, nearest, sub, thinned,
         unit,
@@ -175,14 +175,15 @@ impl Curbs {
     /// The stretches of curb whose sidewalk is made of something else than usual, by what it is.
     pub(crate) fn surfaced(&self, walks: &Walks) -> Vec<(String, Vec<Line>)> {
         let mut out: Vec<Vec<Line>> = vec![Vec::new(); walks.surfaces.len()];
-        for run in &self.runs {
-            let made: Vec<_> = run.points.iter().map(|p| walks.surface(*p)).collect();
+        let along_curbs = self.runs.iter().map(|run| &run.points);
+        for points in along_curbs.chain(&self.elsewhere) {
+            let made: Vec<_> = points.iter().map(|p| walks.surface(*p)).collect();
             let mut from = 0;
             for part in made.chunk_by(|a, b| a == b) {
                 if let Some(surface) = part[0]
                     && part.len() > SHORT_SURFACE
                 {
-                    out[surface].push(run.points[from..from + part.len()].to_vec());
+                    out[surface].push(points[from..from + part.len()].to_vec());
                 }
                 from += part.len();
             }
@@ -230,6 +231,11 @@ impl Curbs {
         }
         close(&mut part, None);
         parts
+    }
+
+    /// Whether a place is on a sidewalk that lies along its curb.
+    pub(crate) fn along_curb(&self, p: Point) -> bool {
+        self.walked.nearest(p, SIDEWALK).is_some()
     }
 
     /// A footpath carried on to the curb where it ends on a sidewalk that is drawn there.
