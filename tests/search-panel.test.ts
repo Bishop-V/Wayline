@@ -84,6 +84,7 @@ function setup(options: {
   const calls: string[] = [];
   const selectedPlaces: Place[] = [];
   const remembered: string[] = [];
+  const searched: string[] = [];
 
   const searchPanel = module.createSearchPanel(panel, {
     resultsPanel,
@@ -132,6 +133,7 @@ function setup(options: {
     syncBrowseFilters: () => {},
     updateBrowse: (query) => { activeBrowse = query; },
     browseCuisineLabel: (cuisine) => cuisine,
+    searchFor: (query) => { searched.push(query); },
     selectSearchResult: (value) => { selectedPlaces.push(value); },
     selectPlace: (value) => { selectedPlaces.push(value); },
     openDirectMatch: () => { calls.push('openDirectMatch'); },
@@ -163,6 +165,7 @@ function setup(options: {
     calls,
     selectedPlaces,
     remembered,
+    searched,
     browse: () => activeBrowse,
     location: () => browseLocation,
     setSubmittedSearch: (query: string | undefined) => { submittedSearch = query; },
@@ -239,6 +242,16 @@ test('displayLiveMatches toggles Photon credit and syncs search extras', () => {
   searchPanel.displayLiveMatches([place('2', 'Distant', 'world')]);
   assert.equal(liveSearchCredit.hidden, false);
   assert.equal(calls.filter((entry) => entry === 'syncSearchExtras').length, 2);
+});
+
+test('suggested searches come before places, keep the list to five and run when pressed', () => {
+  const { searchPanel, searchInput, liveSearchMatches, searched } = setup();
+  searchInput.value = 'coffee';
+  searchPanel.displayLiveMatches(Array.from({ length: 6 }, (_, index) => place(String(index), `Coffee ${index}`)), ['coffee']);
+  const rows = [...liveSearchMatches.querySelectorAll('button')];
+  assert.deepEqual(rows.map(({ textContent }) => textContent!.trim().slice(0, 8)), ['coffee', 'Coffee 0', 'Coffee 1', 'Coffee 2', 'Coffee 3']);
+  rows[0].click();
+  assert.deepEqual(searched, ['coffee']);
 });
 
 test('run handles coordinate searches inside and outside the map', async () => {

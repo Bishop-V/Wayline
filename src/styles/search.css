@@ -121,7 +121,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     & strong, & small { display: inline; }
-    & strong { font-weight: 600; }
     & small { margin: 0 0 0 0.3rem; }
     /* Why a result is listed stays on a line of its own, since after a long name it would be cut off. */
     & small.result-note { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -130,7 +129,10 @@
 .suggestions .result-list { margin: 0; }
 .suggestions .result-list li + li { border-top: 0; }
 .suggestions .result-row { gap: 0.65rem; min-height: var(--suggestion-height); padding: 0.25rem 0.65rem; border-inline-start: 3px solid transparent; border-radius: 0; }
-.suggestions .result-icon { width: 2rem; height: 2rem; border-radius: 50%; background: var(--soft); color: var(--control-icon); }
+.suggestions .result-icon { color: var(--control-icon); }
+/* Only what was typed is bold in a suggested name. */
+.suggestions .result-label strong { font-weight: 500; }
+.suggestions .result-label b { font-weight: 700; }
 .suggestions .result-row:focus-visible {
   outline: 2px solid transparent;
   outline-offset: -2px;

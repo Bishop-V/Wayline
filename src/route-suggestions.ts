@@ -18,7 +18,7 @@ type RouteSuggestionsHost = {
   /** Where a search looks from when the other end of the trip is empty. */
   biasPoint(): Point;
   geocodeEverywhere(query: string, center: Point, signal: AbortSignal): { local: Promise<Place[]>; all: Promise<Place[]> };
-  renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point): void;
+  renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point, typed?: string): void;
   deviceLocation(): Promise<Point | undefined>;
   deviceLocationLabel: string;
   isDeviceEndpoint(place?: Place): boolean;
@@ -100,7 +100,7 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
         if (!matches.some((item) => samePlace(item, place))) matches.push(place);
       }
       const suggestions = matches.slice(0, 8);
-      host.renderSuggestions(routePlaces, suggestions, (place) => chooseRoutePlace(side, place), center);
+      host.renderSuggestions(routePlaces, suggestions, (place) => chooseRoutePlace(side, place), center, query);
       routeSuggestionStatus.textContent = suggestions.length || !query ? '' : searching ? 'Searching…' : 'No matching places.';
     };
     if (!query) {

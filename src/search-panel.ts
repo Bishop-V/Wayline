@@ -9,8 +9,8 @@ import {
   parseCoordinates, partialBrowse, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse, unknownHoursBrowse } from './places';
 import type { BrowseQuery, NearbySearchArea, Place, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
-import { renderRows, suggestionSubtitle } from './place-results';
-import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame, courierNote } from './place-search';
+import { renderRows, resultRow, suggestionSubtitle } from './place-results';
+import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame, courierNote, orderSuggestions, suggestedSearches } from './place-search';
 import { placeRatings as defaultPlaceRatings } from './reviews';
 import { formatDistance } from './route-presentation';
 import { action, element, externalLink, icon, message, websiteUrl } from './ui';
@@ -18,6 +18,8 @@ import { searchedArea, worldSuggestions as defaultWorldSuggestions } from './wor
 import type { SearchedArea } from './world-search';
 
 export const liveMatchLimit = 5;
+/** How many the server is asked for, so that the ones shown can be put in a better order. */
+const suggestionPool = 10;
 export const resultsPageSize = 12;
 
 /** How far beyond an empty view the nearest matches may be; past the area the data covers, the nearest known ones can be in another province. */
@@ -79,6 +81,7 @@ export type SearchPanelHost = {
   updateBrowse: (query: BrowseQuery) => void;
   browseCuisineLabel: (cuisine: string) => string;
   /** Actions on places and searches. */
+  searchFor: (query: string) => void;
   selectSearchResult: (place: Place) => void;
   selectPlace: (place: Place) => void;
   openDirectMatch: (place: Place, query: string) => void;
@@ -109,8 +112,8 @@ export type SearchPanel = {
   updateScroll(nearEnd?: boolean): void;
   displayBrowse(places: Place[], complete?: boolean, preservePages?: boolean): void;
   displayPlaces(heading: string, result: Place[]): void;
-  renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point): void;
-  displayLiveMatches(result: Place[]): void;
+  renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point, typed?: string): void;
+  displayLiveMatches(result: Place[], searches?: string[]): void;
   loadSuggestions(query: string): Promise<void>;
   refreshArea(): void;
   run(submit?: boolean, frame?: boolean, searchArea?: boolean, parseInput?: boolean): Promise<void>;
@@ -339,7 +342,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     if (host.isExploreView()) host.syncResultPins();
   }
 
-  function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point) {
+  function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point, typed = '') {
     const counts = new Map<string, number>();
     for (const place of places) {
       const key = normalize(place.name);
@@ -348,7 +351,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     const isDuplicate = (place: Place) => (counts.get(normalize(place.name)) ?? 0) > 1;
     renderRows(list, places, choose, (place) =>
       suggestionSubtitle(place, origin, { disambiguate: isDuplicate(place) }),
-    (place) => noteFor(place, host.searchInput.value.trim()));
+    (place) => noteFor(place, host.searchInput.value.trim()), typed);
     const buttons = [...list.querySelectorAll<HTMLButtonElement>('.result-row')];
     places.forEach((place, index) => {
       const button = buttons[index];
@@ -379,8 +382,23 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     });
   }
 
-  function displayLiveMatches(result: Place[]) {
-    renderSuggestions(host.liveSearchMatches, result, host.selectSearchResult, host.biasPoint());
+  function displayLiveMatches(result: Place[], searches: string[] = []) {
+    const list = host.liveSearchMatches;
+    const typed = host.searchInput.value.trim();
+    const focused = document.activeElement;
+    const focusedSearch = focused instanceof HTMLButtonElement && list.contains(focused) ? focused.dataset.search : undefined;
+    renderSuggestions(list, result.slice(0, liveMatchLimit - searches.length), host.selectSearchResult, host.biasPoint(), typed);
+    // Searches come before places, as picking "coffee" is likelier than any one café with the word in its name.
+    list.prepend(...searches.map((search) => {
+      const row = element('li');
+      const button = resultRow(icon('search'), search, undefined, () => host.searchFor(search), undefined, typed);
+      button.dataset.search = search;
+      row.append(button);
+      return row;
+    }));
+    if (focusedSearch) {
+      [...list.querySelectorAll('button')].find(({ dataset }) => dataset.search === focusedSearch)?.focus({ preventScroll: true });
+    }
     host.liveSearchCredit.hidden = !result.some((place) => place.source === 'world');
     host.syncSearchExtras();
   }
@@ -396,26 +414,32 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     host.setCurrentSearch(controller);
     const coordinates = parseCoordinates(query);
     const bias = host.biasPoint();
-    const server = coordinates ? undefined : await worldSuggestions(query, bias, liveMatchLimit, controller.signal);
+    const [server, searches] = coordinates ? [undefined, []] : await Promise.all([
+      worldSuggestions(query, bias, suggestionPool, controller.signal),
+      loadBrowseTerms().then((terms) => suggestedSearches(query, terms)),
+    ]);
     if (controller.signal.aborted) return;
-    const result = coordinates ? (host.onMap(coordinates.point) ? [coordinates] : [])
-      : server?.length ? server : await searchPlaces(query, bias, [], liveMatchLimit).catch(() => []);
+    const nearby = coordinates ? (host.onMap(coordinates.point) ? [coordinates] : [])
+      : server?.length ? server : await searchPlaces(query, bias, [], suggestionPool).catch(() => []);
+    const result = orderSuggestions(query, nearby, liveMatchLimit);
     if (controller.signal.aborted || !host.draftingSearch()) return;
-    displayLiveMatches(result);
+    displayLiveMatches(result, searches);
     // Then look beyond the region's own index, once typing pauses, unless a place nearby already has exactly that name.
-    if (coordinates || query.length < 3 || directMatch(query, bias, result)) return;
+    if (coordinates || query.length < 3 || directMatch(query, bias, nearby)) return;
     await new Promise((resolve) => setTimeout(resolve, 250));
     if (controller.signal.aborted) return;
     const world = await host.placesWorldwide(query, bias);
     if (controller.signal.aborted || !host.draftingSearch()) return;
     const found = searchedArea(world);
     if (found?.places.length) {
-      displayLiveMatches(found.places.slice(0, liveMatchLimit));
+      displayLiveMatches(found.places, searches);
       return;
     }
     if (!world.length) return;
-    const merged = await searchPlaces(query, bias, [...result, ...world], liveMatchLimit).catch(() => result);
-    if (!controller.signal.aborted && host.draftingSearch()) displayLiveMatches(merged);
+    const merged = await searchPlaces(query, bias, [...nearby, ...world], 2 * suggestionPool).catch(() => nearby);
+    if (!controller.signal.aborted && host.draftingSearch()) {
+      displayLiveMatches(orderSuggestions(query, merged, liveMatchLimit), searches);
+    }
   }
 
   function refreshArea() {

@@ -181,9 +181,7 @@ const gallery = createPhotoViewer({
     focusMap();
   },
   search(query) {
-    searchInput.value = query;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
+    submitSearch(query);
     searchInput.focus({ preventScroll: true });
   },
 });
@@ -225,9 +223,7 @@ const recentSearches = createRecentSearches({
       selectSearchResult(entry.place);
       return;
     }
-    searchInput.value = entry.query;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
+    submitSearch(entry.query);
     searchInput.focus({ preventScroll: true });
   },
   removed() {
@@ -239,6 +235,12 @@ const recentSearches = createRecentSearches({
     openView('recents');
   },
 });
+/** Searches for words as though someone had typed them and pressed Enter. */
+function submitSearch(query: string) {
+  searchInput.value = query;
+  searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+  byId<HTMLFormElement>('search-form').requestSubmit();
+}
 function leaveRecentSearches() {
   if (searchClosePending) closeSearchPanel();
   dismissSearchExtras();
@@ -715,11 +717,7 @@ const recents = setupRecents({
     if (view === 'route') switchView('explore');
     void selectPlace(place, true, undefined, true, savedPlaceDetails);
   },
-  search: (query) => {
-    searchInput.value = query;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
-  },
+  search: submitSearch,
   directions: (places) => directionsThrough(places),
   copyLinks: (places, button) => void copyToClipboard(places.length === 1 ? placeLink(places[0])
     : places.map((place) => place.name + '\n' + placeLink(place)).join('\n\n'), 'Copy these map links', button),
@@ -1492,6 +1490,7 @@ const searchPanel = createSearchPanel(byId('view-explore'), {
   syncBrowseFilters,
   updateBrowse,
   browseCuisineLabel,
+  searchFor: submitSearch,
   selectSearchResult,
   selectPlace,
   openDirectMatch,
@@ -1946,9 +1945,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-categor
     }
     // A chip types its word into the search box and searches, exactly as if the person had typed it.
     closeNearbyChooser();
-    searchInput.value = categories[category].title;
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    byId<HTMLFormElement>('search-form').requestSubmit();
+    submitSearch(categories[category].title);
   });
 }
 browseType.addEventListener('change', () => {
