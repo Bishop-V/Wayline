@@ -108,7 +108,7 @@ export function pickQuestion(place: Place, now = Date.now()) {
   if (business && !place.openingHours) return 'hours' as const;
 }
 
-function button(text: string, click: () => void, className = 'place-question-choice') {
+export function button(text: string, click: () => void, className = 'place-question-choice') {
   const control = element('button', className, text);
   control.type = 'button';
   control.addEventListener('click', click);
@@ -217,7 +217,7 @@ function contributionDialog() {
   return dialog;
 }
 
-function labelled(label: string, control: HTMLElement, hint?: string) {
+export function labelled(label: string, control: HTMLElement, hint?: string) {
   const wrapper = element('label', 'contribute-field');
   wrapper.append(element('span', '', label), control);
   if (hint) wrapper.append(element('small', 'muted', hint));
@@ -624,6 +624,51 @@ export function locationNoteText([lon, lat]: Point, kind: string, details: strin
   return `${kind}: ${details.trim()}\n\nLocation: ${where}\nSent from Wayline by a visitor on ${today(now)}.`;
 }
 
+type SetStatus = (text: string, link?: [string, string]) => void;
+
+/** The contribution dialog with a title, ready for a form that sends a note about a spot. */
+export function noteDialog(heading: string) {
+  const modal = contributionDialog();
+  const head = element('div', 'dialog-head');
+  const title = element('h2', '', heading);
+  title.id = 'contribute-title';
+  head.append(title, iconAction('x', 'Close', () => modal.close(), 'icon-button'));
+  const body = element('div', 'contribute-body');
+  const status = element('p', 'contribute-status');
+  status.setAttribute('role', 'status');
+  modal.replaceChildren(head, body, status);
+  const setStatus: SetStatus = (text, link) => {
+    status.replaceChildren(text);
+    if (link) status.append(' ', externalLink(link[0], link[1]));
+  };
+  stopListening?.();
+  stopListening = undefined;
+  return { modal, body, setStatus };
+}
+
+export const noteThanks = 'Thanks. Your note is on OpenStreetMap for local mappers to review.';
+
+/** Who can see a note, and the name on it. */
+export function notePrivacy() {
+  const user = signedInUser();
+  return user ? `Your note will be public and show your OpenStreetMap name, ${user.name}.`
+    : 'Your note will be public. It won’t include your name.';
+}
+
+/** Sends a note about a spot, and says what happened. */
+export function sendNote(point: Point, text: string, send: HTMLButtonElement, setStatus: SetStatus, sent: (url?: string) => void) {
+  send.disabled = true;
+  setStatus('Sending your note…');
+  createNote(point, text)
+    .then(({ url }) => sent(url))
+    .catch((error: unknown) => {
+      send.disabled = false;
+      if (error instanceof OsmError && (error.status === 401 || error.status === 403) && !signedInUser()) {
+        setStatus('OpenStreetMap needs you to sign in to leave notes.', ['Open the note form', noteFormUrl(point)]);
+      } else setStatus(contributionError(error));
+    });
+}
+
 /**
  * "Report a data problem" for a spot on the map, like Google Maps' menu item. The report becomes a public
  * OpenStreetMap Note at that spot, which local mappers review. Without Notes it opens OpenStreetMap's own note form.
@@ -633,19 +678,7 @@ export function reportProblemAt(point: Point) {
     window.open(noteFormUrl(point), '_blank', 'noopener');
     return;
   }
-  const modal = contributionDialog();
-  const head = element('div', 'dialog-head');
-  const title = element('h2', '', 'Report a data problem');
-  title.id = 'contribute-title';
-  head.append(title, iconAction('x', 'Close', () => modal.close(), 'icon-button'));
-  const body = element('div', 'contribute-body');
-  const status = element('p', 'contribute-status');
-  status.setAttribute('role', 'status');
-  modal.replaceChildren(head, body, status);
-  const setStatus = (text: string, link?: [string, string]) => {
-    status.replaceChildren(text);
-    if (link) status.append(' ', externalLink(link[0], link[1]));
-  };
+  const { modal, body, setStatus } = noteDialog('Report a data problem');
   const kind = element('select');
   kind.append(...problemKinds.map((label) => element('option', '', label)));
   const text = element('textarea');
@@ -653,10 +686,7 @@ export function reportProblemAt(point: Point) {
   text.maxLength = 1800;
   text.required = true;
   text.placeholder = 'For example: this footpath is closed, or the shop here is now a café.';
-  const user = signedInUser();
-  const privacy = element('p', 'muted', user
-    ? `Your note will be public and show your OpenStreetMap name, ${user.name}.`
-    : 'Your note will be public. It won’t include your name.');
+  const privacy = element('p', 'muted', notePrivacy());
   const form = element('form', 'contribute-form');
   const send = element('button', 'primary-button', 'Send note');
   send.type = 'submit';
@@ -668,23 +698,12 @@ export function reportProblemAt(point: Point) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!text.value.trim()) return;
-    send.disabled = true;
-    setStatus('Sending your note…');
-    createNote(point, locationNoteText(point, kind.value, text.value))
-      .then(({ url }) => {
-        body.replaceChildren(element('p', '', 'Thanks. Your note is on OpenStreetMap for local mappers to review.'));
-        setStatus('', url ? ['View your note', url] : undefined);
-      })
-      .catch((error: unknown) => {
-        send.disabled = false;
-        if (error instanceof OsmError && (error.status === 401 || error.status === 403) && !signedInUser()) {
-          setStatus('OpenStreetMap needs you to sign in to leave notes.', ['Open the note form', noteFormUrl(point)]);
-        } else setStatus(contributionError(error));
-      });
+    sendNote(point, locationNoteText(point, kind.value, text.value), send, setStatus, (url) => {
+      body.replaceChildren(element('p', '', noteThanks));
+      setStatus('', url ? ['View your note', url] : undefined);
+    });
   });
   body.replaceChildren(form);
-  stopListening?.();
-  stopListening = undefined;
   if (!modal.open) modal.showModal();
   kind.focus();
 }

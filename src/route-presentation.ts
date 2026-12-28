@@ -2,6 +2,7 @@ import { formatDistanceValue } from './distance-units';
 import { decodePolyline } from './navigation-core';
 import { hasRouteElevation, routeDistance, walkingDuration } from './motis';
 import type { Journey, Mode, Step } from './motis';
+import { notesEnabled } from './osm-api';
 import type { RenderTime, TimeZones } from './trip-clock';
 import { action, element, externalLink, icon, iconAction, websiteUrl } from './ui';
 
@@ -122,6 +123,13 @@ function mergeRouteSteps(steps: Step[]) {
   return merged;
 }
 
+/** The flag beside a step whose directions can be reported as wrong. */
+function reportButton(point: [number, number], instruction: string, mode: Mode) {
+  return iconAction('flag', 'Report this turn: ' + instruction, () => {
+    void import('./report-turn').then(({ reportTurn }) => reportTurn({ point, instruction, mode }));
+  }, 'step-report', 'Report this turn');
+}
+
 const stepIcons: Record<string, string> = {
   LEFT: 'corner-up-left', HARD_LEFT: 'corner-up-left', SLIGHTLY_LEFT: 'arrow-up-left', UTURN_LEFT: 'undo-2',
   RIGHT: 'corner-up-right', HARD_RIGHT: 'corner-up-right', SLIGHTLY_RIGHT: 'arrow-up-right', UTURN_RIGHT: 'undo-2',
@@ -129,13 +137,14 @@ const stepIcons: Record<string, string> = {
 };
 
 /** The turns of a leg, each with its arrow and how far to go after it. */
-function stepList(steps: Step[]) {
+function stepList(steps: Step[], mode: Mode) {
   const list = element('ol', 'steps');
   list.append(...mergeRouteSteps(steps).map((step) => {
     let direction = step.instruction ?? step.relativeDirection.toLowerCase().replaceAll('_', ' ');
     if (step.streetName && !step.instruction) direction += (direction === 'continue' ? ' on ' : ' onto ') + step.streetName;
     const item = element('li');
     item.append(icon(stepIcons[step.relativeDirection] ?? 'arrow-up'), element('span', 'step-text', direction));
+    if (step.turnAt && step.instruction && notesEnabled) item.append(reportButton(step.turnAt, step.instruction, mode));
     if (step.distance) item.append(element('small', 'step-distance', formatDistance(step.distance)));
     return item;
   }));
@@ -212,7 +221,7 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
     if (street) {
       // The whole trip's time and distance are at the top, so a leg gives its own only when there are several.
       if (journey.legs.length > 1) item.append(element('p', 'muted', meta.join(' · ')));
-      if (leg.steps?.length) item.append(stepList(leg.steps));
+      if (leg.steps?.length) item.append(stepList(leg.steps, currentMode));
     } else {
       item.classList.toggle('route-leg-transit', transit);
       const headline = element('div', 'route-leg-title');
@@ -225,7 +234,7 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
       if (leg.steps?.length || leg.intermediateStops?.length) {
         const details = element('details', 'route-leg-more');
         details.append(element('summary', '', meta.join(' · ')));
-        if (leg.steps?.length) details.append(stepList(leg.steps));
+        if (leg.steps?.length) details.append(stepList(leg.steps, currentMode));
         if (leg.intermediateStops?.length) {
           const stops = element('ol', 'route-service-stops');
           for (const stop of leg.intermediateStops) {

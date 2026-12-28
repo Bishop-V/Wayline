@@ -27,6 +27,12 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
     await openView(page, 'route');
     await expect(page.locator('#route-from')).toBeVisible();
   },
+  'form for reporting a turn': async (page) => {
+    await page.goto('./#stop=0.020000,0.020898||Main Street&stop=0.014610,0.037966||Harbour Road&mode=car');
+    await page.getByRole('button', { name: 'Details' }).first().click();
+    await page.locator('.step-report').first().click();
+    await expect(page.getByRole('dialog', { name: 'Report this turn' })).toBeVisible();
+  },
   layers: async (page) => {
     await page.locator('#map-type-toggle').focus();
     await page.locator('#map-layer-quick').getByText('More').dispatchEvent('click');
