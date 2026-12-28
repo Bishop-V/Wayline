@@ -7,7 +7,7 @@ import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './r
 import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
-import { streetBridgeLayers, streetGroundLayers, streetPathLayers, streetTiles, streetTilesSource, streetTilesSpec, streetTilesZoom } from './street-tiles';
+import { streetBridgeLayers, hasStreetTiles, streetGroundLayers, streetPathLayers, streetTilesSource, streetTilesSpec, streetTilesZoom } from './street-tiles';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, crossingDepth, streetMarkingColors, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
@@ -484,7 +484,7 @@ function surfaceCrossing(theme: Theme, plain: { color: string; width: Expression
   } as LayerSpecification;
 }
 
-export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage } = {}): StyleSpecification {
+export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage, streetTiles = hasStreetTiles() } = {}): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: language });
   for (const layer of basemapLayers) {

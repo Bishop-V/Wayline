@@ -1,7 +1,8 @@
+import { addProtocol } from 'maplibre-gl';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, VectorSourceSpecification } from 'maplibre-gl';
 import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
 import type { mapPalette } from './map-palette';
-import { asset } from './region';
+import { asset, serverData } from './region';
 
 /**
  * Streets, sidewalks, lowered kerbs and crosswalks as finished shapes, worked out by the server from whole streets
@@ -9,13 +10,36 @@ import { asset } from './region';
  * areas overlap, so their order can't change how a street looks.
  */
 export const streetTilesSource = 'streets';
-/** Built with WAYLINE_STREET_TILES=server, for a server that has them. */
-export const streetTiles = import.meta.env.WAYLINE_STREET_TILES === true;
 /** Lines give way to shapes here, where the basemap's street widths become true to the ground. */
 export const streetTilesZoom = 17;
+/** Tiles are asked for a little sooner, so that streets are whole when their shapes start to show. */
+const aheadZoom = 16.4;
+
+let version: Promise<string> | undefined;
+let missing = !serverData;
+
+/** Whether the server works out the streets, as far as is known: it does until it turns out not to. */
+export const hasStreetTiles = () => !missing;
+
+/** Starts asking the server for its street tiles, and calls `without` if it has none, or none can be reached. */
+export function followStreetTiles(without: () => void): void {
+  if (missing) { without(); return; }
+  version ??= fetch(asset('streets/tiles.json')).then(async (response) => {
+    if (!response.ok) throw new Error('This server has no street tiles.');
+    return (await response.json() as { version: string }).version;
+  });
+  // The version in a tile's address lets browsers keep it until the server would draw it otherwise.
+  addProtocol('streets', async ({ url }, { signal }) => {
+    const tile = asset(url.replace('streets://', 'streets/')) + '?v=' + await version;
+    const response = await fetch(tile, { signal });
+    if (!response.ok) throw new Error('Could not load a street tile (' + response.status + ').');
+    return { data: await response.arrayBuffer() };
+  });
+  version.catch(() => { missing = true; without(); });
+}
 
 export function streetTilesSpec(): VectorSourceSpecification {
-  return { type: 'vector', tiles: [asset('streets/16/').replace(/16\/$/, '{z}/{x}/{y}.pbf')], minzoom: 16, maxzoom: 16 };
+  return { type: 'vector', tiles: ['streets://{z}/{x}/{y}.pbf'], minzoom: 16, maxzoom: 16 };
 }
 
 const grow = (size: number): ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'], 17, size / 2, 20, size * 4];
@@ -44,26 +68,32 @@ export function streetPathLayers(palette: Palette): LayerSpecification[] {
   ];
 }
 
+const joint = (id: string, color: string | ExpressionSpecification, filter: ExpressionSpecification) =>
+  line(id, 'joint', { 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 17.5, 0.75, 18.5, 1, 20, 1.8] },
+    { minzoom: 17.5, filter });
+
 /** The ground of the streets, over the basemap's own lines for them. */
 export function streetGroundLayers(palette: Palette): LayerSpecification[] {
   return [
-    // Asks for the tiles a little early, so they are there at the zoom that draws them.
-    { id: 'street_ready', type: 'fill', source: streetTilesSource, 'source-layer': 'road', minzoom: 16, maxzoom: streetTilesZoom, paint: { 'fill-opacity': 0 } },
+    // Drawn by nobody: it only has the map ask for the tiles.
+    { id: 'street_ready', type: 'fill', source: streetTilesSource, 'source-layer': 'road', minzoom: aheadZoom, maxzoom: streetTilesZoom, paint: { 'fill-opacity': 0 } },
     area('street_road', 'road', palette.streetClose),
     line('street_sidewalk_edge', 'edge', { 'line-color': palette.sidewalkEdge, 'line-width': 1.6 }),
     area('street_sidewalk', 'sidewalk', surface(palette, 0, palette.sidewalk)),
     area('street_kerb', 'kerb', palette.kerbApron),
     area('street_kerb_slope', 'slope', palette.kerbSlope),
     area('street_kerb_tactile', 'tactile', palette.kerbTactile),
-    line('street_joint', 'joint', { 'line-color': surface(palette, 1, palette.sidewalkJoint, { wing: palette.kerbWing }), 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 17.5, 0.75, 18.5, 1, 20, 1.8] },
-      { minzoom: 17.5 }),
+    // Most joints have one colour. Colours by surface wait for a street that has them, as they cost the map a moment.
+    joint('street_joint', palette.sidewalkJoint, ['!', ['has', 'style']]),
+    joint('street_joint_wing', palette.kerbWing, ['==', ['get', 'style'], 'wing']),
+    joint('street_joint_surface', surface(palette, 1, palette.sidewalkJoint), ['all', ['has', 'style'], ['!=', ['get', 'style'], 'wing']]),
   ];
 }
 
 /** The colour of what a sidewalk is made of (0), or of the lines on it (1). */
-function surface(palette: Palette, shade: 0 | 1, usual: string, more: Record<string, string> = {}) {
+function surface(palette: Palette, shade: 0 | 1, usual: string) {
   const made = Object.entries(palette.surfaces).map(([name, shades]) => [name, shades[shade]]);
-  return ['match', ['get', 'style'], ...[...made, ...Object.entries(more)].flat(), usual] as unknown as ExpressionSpecification;
+  return ['match', ['get', 'style'], ...made.flat(), usual] as unknown as ExpressionSpecification;
 }
 
 /**

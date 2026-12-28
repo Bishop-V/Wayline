@@ -432,3 +432,26 @@ fn a_sidewalk_mapped_the_short_way_past_a_bend_follows_the_curb() {
         assert!(paved(&drawn, x, y) || road.holds([x, y]), "{x}, {y}");
     }
 }
+
+#[test]
+fn a_short_bridge_keeps_its_edges_over_the_street_it_crosses() {
+    // A street that also joins the road on both sides of the bridge, so all of the ground is one.
+    let ways = Ways {
+        streets: vec![
+            street(&[[-90.0, 0.0], [-15.0, 0.0]]),
+            street(&[[15.0, 0.0], [90.0, 0.0]]),
+            street(&[[0.0, -60.0], [0.0, 60.0]]),
+            street(&[[0.0, 30.0], [-40.0, 30.0], [-40.0, 0.0]]),
+        ],
+        decks: vec![bridge(&[[-15.0, 0.0], [15.0, 0.0]], 1)],
+        ..Ways::default()
+    };
+    let edge = &shapes(&ways).bridge[0].edge;
+    for y in [-WIDTH / 2.0, WIDTH / 2.0] {
+        let over = |(line, faded): &(Line, u8)| {
+            let (low, high) = (line[0][0].min(line[1][0]), line[0][0].max(line[1][0]));
+            *faded == 0 && (line[0][1] - y).abs() < 0.1 && low < -1.0 && high > 1.0
+        };
+        assert!(edge.iter().any(over), "no edge at {y}: {edge:?}");
+    }
+}
