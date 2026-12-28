@@ -21,6 +21,8 @@ mod deck;
 mod kerb;
 pub mod markings;
 mod mvt;
+#[cfg(test)]
+mod path_tests;
 mod plane;
 mod roadbed;
 mod slab;
