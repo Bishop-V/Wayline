@@ -2,7 +2,7 @@ import type { GeoJSONSource, GeoJSONSourceSpecification, LayerSpecification, Map
 import { curbCrossings } from './curb-crossings';
 import type { RawCrossing } from './curb-crossings';
 import { curbSidewalks } from './curb-sidewalks';
-import type { CurbSidewalk } from './curb-sidewalks';
+import type { BuildingPoly, CurbSidewalk, ExplicitKerb } from './curb-sidewalks';
 import type { Position, Street } from './ground-geometry';
 import { dedupeAndStitch } from './line-stitch';
 import { closeColorZooms, roadWidth, sidewalkWidth, widthAt } from './map-detail';
@@ -170,6 +170,31 @@ function waysNearView(map: MapLibreMap) {
       .map((line) => ({ line, style: 'zebra', implicit: true })),
   ];
   const extraJunctions: Position[] = [];
+  const explicitKerbs: ExplicitKerb[] = [];
+  const buildings: BuildingPoly[] = [];
+
+  for (const { geometry, properties } of map.querySourceFeatures('basemap', { sourceLayer: 'buildings' })) {
+    const props = properties as { kind?: string; layer?: number };
+    if (props?.kind !== 'building') continue;
+    if (props.layer !== undefined && Number(props.layer) < 0) continue;
+    const rings: number[][][] = geometry.type === 'Polygon' ? [geometry.coordinates[0]]
+      : geometry.type === 'MultiPolygon' ? geometry.coordinates.map((poly) => poly[0]) : [];
+    for (const rawRing of rings) {
+      if (!rawRing || rawRing.length < 3 || !inside(rawRing)) continue;
+      const ring: Position[] = [];
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const [lon, lat] of rawRing) {
+        const x = lon * east;
+        const y = lat * metresPerDegree;
+        ring.push([x, y]);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      buildings.push({ minX, minY, maxX, maxY, ring });
+    }
+  }
 
   const markings = map.getSource(streetMarkingsSource) ? map.querySourceFeatures(streetMarkingsSource) : [];
   for (const { geometry, properties } of markings) {
@@ -190,6 +215,17 @@ function waysNearView(map: MapLibreMap) {
       if (lon >= box.west && lon <= box.east && lat >= box.south && lat <= box.north) {
         extraJunctions.push([lon * east, lat * metresPerDegree]);
       }
+    } else if (kind === 'kerb' && geometry.type === 'Point') {
+      const kerb = properties.kerb;
+      if (kerb !== 'lowered' && kerb !== 'flush') continue;
+      const [lon, lat] = geometry.coordinates;
+      if (lon >= box.west && lon <= box.east && lat >= box.south && lat <= box.north) {
+        explicitKerbs.push({
+          point: [lon * east, lat * metresPerDegree],
+          kerb,
+          ...(properties.tactile === true ? { tactile: true } : {}),
+        });
+      }
     }
   }
 
@@ -204,6 +240,8 @@ function waysNearView(map: MapLibreMap) {
     steps: rawSteps,
     rawCrossings,
     extraJunctions,
+    explicitKerbs,
+    buildings,
     back,
     backPoint,
     sidewalkWidth: widthAt(sidewalkWidth, 18) * metresPerPixel,
@@ -251,6 +289,8 @@ export function followStreetShapes(map: MapLibreMap) {
       steps,
       rawCrossings,
       extraJunctions,
+      explicitKerbs,
+      buildings,
       back,
       backPoint,
       sidewalkWidth: width,
@@ -274,13 +314,14 @@ export function followStreetShapes(map: MapLibreMap) {
     const extendedFootpaths = curb.extendFootpaths(footpaths, rawSidewalks);
     const extendedSteps = curb.extendFootpaths(steps, rawSidewalks);
     const crossings = curbCrossings(streets, corners, rawCrossings, { zebraPitch });
-    const kerbs = curb.loweredKerbs(curbLines, crossings);
+    const kerbs = curb.loweredKerbs(curbLines, explicitKerbs, buildings);
     const joints = curb.slabJoints(curbLines, kerbs);
 
     const kerbFeatures: GeoJSON.Feature[] = [];
     for (const kerb of kerbs) {
       kerbFeatures.push(polygon(kerb.apron, { path: 'kerb-apron' }));
-      if (kerb.lip) kerbFeatures.push(polygon(kerb.lip, { path: 'kerb-lip' }));
+      for (const slope of kerb.slopes) kerbFeatures.push(polygon(slope, { path: 'kerb-slope' }));
+      if (kerb.tactile) kerbFeatures.push(polygon(kerb.tactile, { path: 'kerb-tactile' }));
       for (const wing of kerb.wings) kerbFeatures.push(line(wing, { path: 'kerb-wing' }));
     }
 

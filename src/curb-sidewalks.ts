@@ -37,13 +37,18 @@ const kerbWingLength = 0.85;
 type Curb = { gap: number; beside: Position; corner?: boolean };
 export type CurbSidewalk = { line: Position[]; surface?: string };
 export type SlabJoint = [Position, Position];
+export type ExplicitKerb = { point: Position; kerb: 'lowered' | 'flush'; tactile?: boolean };
+export type BuildingPoly = { minX: number; minY: number; maxX: number; maxY: number; ring: Position[] };
 export type LoweredKerb = {
   apron: Position[];
-  lip?: Position[];
+  slopes: Position[][];
   wings: [Position, Position][];
+  tactile?: Position[];
   center: Position;
   dir: Position;
   halfSpan: number;
+  wingSpan: number;
+  pedestrian?: boolean;
 };
 
 const dot = (a: Position, b: Position) => a[0] * b[0] + a[1] * b[1];
@@ -76,6 +81,47 @@ function lineLength(line: Position[]): number {
   let total = 0;
   for (let i = 1; i < line.length; i++) total += length(sub(line[i], line[i - 1]));
   return total;
+}
+
+/** Removes sharp self-reversals and tiny sawtooth detours produced at complex offset junctions. */
+function cleanKinks(input: Position[]): Position[] {
+  let line = input.filter((p, i) => !i || length(sub(p, input[i - 1])) > 0.05);
+  for (let pass = 0; pass < 3 && line.length >= 3; pass++) {
+    const next: Position[] = [line[0]];
+    let changed = false;
+    for (let i = 1; i < line.length - 1; i++) {
+      const prev = next[next.length - 1];
+      const curr = line[i];
+      const after = line[i + 1];
+      const vIn = sub(curr, prev);
+      const vOut = sub(after, curr);
+      const lenIn = length(vIn);
+      const lenOut = length(vOut);
+      if (lenIn < 0.05 || lenOut < 0.05) { changed = true; continue; }
+      const uIn: Position = [vIn[0] / lenIn, vIn[1] / lenIn];
+      const uOut: Position = [vOut[0] / lenOut, vOut[1] / lenOut];
+      const reversal = dot(uIn, uOut) < -0.15;
+      const sawtooth = lenIn < 3.5 && lenOut < 3.5 && length(sub(after, prev)) < 0.72 * (lenIn + lenOut);
+      if (reversal || sawtooth) { changed = true; continue; }
+      next.push(curr);
+    }
+    next.push(line[line.length - 1]);
+    line = next;
+    if (!changed) break;
+  }
+  return line;
+}
+
+function pointInRing(pt: Position, ring: Position[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
 }
 
 /** Spatial grid for rounded corners so `curb()` and corner queries run in O(1) instead of O(C). */
@@ -300,6 +346,8 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     const place = curb(middle)?.beside;
     if (!place || length(sub(place, middle)) < stray) return [];
     if (length(sub(place, middle)) > length(span)) return [];
+    // Reject recursive curb picks that fold backward outside the [from, to] span.
+    if (dot(sub(place, from), span) < 0 || dot(sub(to, place), span) < 0) return [];
     return [...between(from, place, depth - 1), place, ...between(place, to, depth - 1)];
   };
 
@@ -316,8 +364,10 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     }
     if (!candidateSet.size) return moved;
     let current = moved;
+    const appliedCentres: Position[] = [];
     for (const { corner, sw } of candidateSet) {
       if (current.length < 2) break;
+      if (appliedCentres.some((c) => length(sub(c, corner.centre)) < 1.5)) continue;
       const onA: number[] = [];
       const onB: number[] = [];
       for (let i = 0; i < current.length; i++) {
@@ -353,13 +403,17 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       if (entryIdx < 0 || exitIdx < 0 || exitIdx <= entryIdx) continue;
 
       const arcPts = sw.arc(reverse);
+      // Avoid wildly jumping across unrelated offset streets at 5-way junctions.
+      if (length(sub(current[entryIdx], arcPts[0])) > 6.5) continue;
+      if (length(sub(current[exitIdx], arcPts[arcPts.length - 1])) > 6.5) continue;
       const before = current.slice(0, entryIdx + 1);
       const after = current.slice(exitIdx);
       if (length(sub(before[before.length - 1], arcPts[0])) < 0.35) before.pop();
       if (length(sub(after[0], arcPts[arcPts.length - 1])) < 0.35) after.shift();
       current = [...before, ...arcPts, ...after];
+      appliedCentres.push(corner.centre);
     }
-    return current.filter((point, i) => !i || length(sub(point, current[i - 1])) > 0.05);
+    return cleanKinks(current);
   };
 
   const snapOne = (sidewalk: Position[]): Position[] => {
@@ -372,7 +426,7 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
     });
     // Drop interior points trapped deep inside a roadbed when crossing a wide corner.
     const trimmed = moved.filter((point, i) => i === 0 || i === moved.length - 1 || !insideRoad(point, -0.5));
-    const deduped = trimmed.filter((point, i) => !i || length(sub(point, trimmed[i - 1])) > 0.05);
+    const deduped = cleanKinks(trimmed);
     if (deduped.length < 2) return [];
     return addBendCollars(wrapWithinLine(deduped), 0.6);
   };
@@ -491,11 +545,20 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
         let inTheWay = false;
         if (!cornerProtected) {
           for (const segment of stubGrid(point)) {
+            const streetLine = streets[segment.street];
             const street = unit(sub(segment.b, segment.a));
             if (!street || Math.abs(dot(heading, street)) >= overStreet) continue;
-            const dist = nearest(point, segment).distance;
-            const halfW = streets[segment.street].width / 2;
-            const reach = halfW + half - curbOverlap - 0.2;
+            const { t, distance: dist } = nearest(point, segment);
+            // Protect continuous sidewalks on the far side of a T-junction past a butt-capped stem end.
+            if (t <= 1e-4 && segment.at === 0) {
+              const overshoot = dot(sub(point, segment.a), [-street[0], -street[1]]);
+              if (overshoot > 0.15) continue;
+            } else if (t >= 1 - 1e-4 && segment.at === streetLine.line.length - 2) {
+              const overshoot = dot(sub(point, segment.b), street);
+              if (overshoot > 0.15) continue;
+            }
+            const halfW = streetLine.width / 2;
+            const reach = Math.max(0.1, halfW - curbOverlap + 0.1);
             if (dist < reach) { inTheWay = true; break; }
           }
         }
@@ -569,23 +632,43 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
   };
 
   /**
-   * Computes lowered-kerb (dropped-curb / driveway-apron) geometry where service alleys/driveways intersect
-   * a sidewalk, plus recessed pedestrian curb ramps hugging the sidewalk where clipped crosswalks meet it.
+   * Computes sunken-concrete lowered-kerb geometry where qualifying service alleys/driveways intersect
+   * a sidewalk, plus pedestrian curb ramps ONLY where OpenStreetMap explicitly maps `kerb=lowered|flush`.
    */
   const loweredKerbs = (
     curbLines: CurbSidewalk[],
-    crossings: { line: Position[] }[] = [],
+    explicitKerbs: ExplicitKerb[] = [],
+    buildings: BuildingPoly[] = [],
   ): LoweredKerb[] => {
     const out: LoweredKerb[] = [];
     const seen = (pt: Position) => out.some((k) => length(sub(k.center, pt)) < 2.0);
 
-    // Precompute polyline distances so ramps and aprons can follow curved sidewalks without ever poking into the road.
+    // Spatial grid for building footprints so phantom driveways entering buildings are skipped.
+    const bCell = 40;
+    const bGrid = new Map<string, BuildingPoly[]>();
+    for (const b of buildings) {
+      const minX = Math.floor(b.minX / bCell);
+      const maxX = Math.floor(b.maxX / bCell);
+      const minY = Math.floor(b.minY / bCell);
+      const maxY = Math.floor(b.maxY / bCell);
+      for (let x = minX; x <= maxX; x++) {
+        for (let y = minY; y <= maxY; y++) push(bGrid, `${x},${y}`, b);
+      }
+    }
+    const pointInBuilding = (pt: Position): boolean => {
+      const list = bGrid.get(`${Math.floor(pt[0] / bCell)},${Math.floor(pt[1] / bCell)}`);
+      if (!list) return false;
+      return list.some((b) =>
+        pt[0] >= b.minX && pt[0] <= b.maxX && pt[1] >= b.minY && pt[1] <= b.maxY && pointInRing(pt, b.ring));
+    };
+
+    // Precompute polyline distances so ramps and aprons follow curved sidewalks cleanly.
     const polyMeta = curbLines.map(({ line }) => {
       const dists: number[] = [0];
       for (let i = 1; i < line.length; i++) dists.push(dists[i - 1] + length(sub(line[i], line[i - 1])));
       return { line, dists, total: dists[dists.length - 1] };
     });
-    const samplePoly = (meta: (typeof polyMeta)[number], sRaw: number): { pt: Position; tangent: Position } | undefined => {
+    const atDist = (meta: (typeof polyMeta)[number], sRaw: number): Position => {
       const s = Math.max(0, Math.min(meta.total, sRaw));
       let lo = 0, hi = meta.dists.length - 2;
       while (lo < hi) {
@@ -595,21 +678,19 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       }
       const segLen = meta.dists[lo + 1] - meta.dists[lo];
       const t = segLen > 1e-6 ? (s - meta.dists[lo]) / segLen : 0;
-      const pt = along(meta.line[lo], sub(meta.line[lo + 1], meta.line[lo]), t);
-      const sA = Math.max(0, s - 0.35);
-      const sB = Math.min(meta.total, s + 0.35);
-      const atS = (sv: number) => {
-        let l = 0, h = meta.dists.length - 2;
-        while (l < h) {
-          const m = (l + h + 1) >> 1;
-          if (meta.dists[m] <= sv) l = m;
-          else h = m - 1;
-        }
-        const sl = meta.dists[l + 1] - meta.dists[l];
-        return along(meta.line[l], sub(meta.line[l + 1], meta.line[l]), sl > 1e-6 ? (sv - meta.dists[l]) / sl : 0);
-      };
-      const tangent = unit(sub(atS(sB), atS(sA))) ?? unit(sub(meta.line[lo + 1], meta.line[lo]));
-      return tangent ? { pt, tangent } : undefined;
+      return along(meta.line[lo], sub(meta.line[lo + 1], meta.line[lo]), t);
+    };
+    const samplePoly = (meta: (typeof polyMeta)[number], sRaw: number): { pt: Position; tangent: Position; smoothness: number } | undefined => {
+      const s = Math.max(0, Math.min(meta.total, sRaw));
+      const pt = atDist(meta, s);
+      const before = atDist(meta, s - 0.6);
+      const after = atDist(meta, s + 0.6);
+      const tBefore = unit(sub(pt, before));
+      const tAfter = unit(sub(after, pt));
+      const tangent = unit(sub(after, before)) ?? tAfter ?? tBefore;
+      if (!tangent) return;
+      const smoothness = tBefore && tAfter ? dot(tBefore, tAfter) : 1;
+      return { pt, tangent, smoothness };
     };
 
     const roadNormalAt = (pt: Position, tangent: Position, fallbackDir?: Position): Position => {
@@ -629,45 +710,50 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       return dot(ref, normal) >= 0 ? normal : [-normal[0], -normal[1]];
     };
 
-    const buildCurvedStrip = (
+    const buildBand = (
       meta: (typeof polyMeta)[number],
-      sCenter: number,
-      frontHalfSpan: number,
-      backHalfSpan: number,
+      s0Raw: number,
+      s1Raw: number,
       frontOffset: number,
       backOffset: number,
       refRoadDir?: Position,
     ): { ring: Position[]; leftEdge: [Position, Position]; rightEdge: [Position, Position] } | undefined => {
-      const sF0 = Math.max(0, sCenter - frontHalfSpan);
-      const sF1 = Math.min(meta.total, sCenter + frontHalfSpan);
-      const sB0 = Math.max(0, sCenter - backHalfSpan);
-      const sB1 = Math.min(meta.total, sCenter + backHalfSpan);
-      if (sF1 - sF0 < 0.8 || sB1 - sB0 < 0.6) return;
-      const steps = 6;
+      const s0 = Math.max(0, s0Raw);
+      const s1 = Math.min(meta.total, s1Raw);
+      if (s1 - s0 < 0.25) return;
+      const steps = Math.max(2, Math.min(6, Math.ceil((s1 - s0) / 0.8)));
       const front: Position[] = [];
       const back: Position[] = [];
       for (let k = 0; k <= steps; k++) {
-        const sf = sF0 + (sF1 - sF0) * (k / steps);
-        const sb = sB0 + (sB1 - sB0) * (k / steps);
-        const fSample = samplePoly(meta, sf);
-        const bSample = samplePoly(meta, sb);
-        if (!fSample || !bSample) return;
-        const nF = roadNormalAt(fSample.pt, fSample.tangent, refRoadDir);
-        const nB = roadNormalAt(bSample.pt, bSample.tangent, refRoadDir);
-        front.push(along(fSample.pt, nF, frontOffset));
-        back.push(along(bSample.pt, nB, backOffset));
+        const s = s0 + (s1 - s0) * (k / steps);
+        const sample = samplePoly(meta, s);
+        if (!sample) return;
+        const n = roadNormalAt(sample.pt, sample.tangent, refRoadDir);
+        front.push(along(sample.pt, n, frontOffset));
+        back.push(along(sample.pt, n, backOffset));
       }
       const ring = [...front, ...back.slice().reverse(), front[0]];
       return { ring, leftEdge: [back[0], front[0]], rightEdge: [back[back.length - 1], front[front.length - 1]] };
     };
 
-    // 1. Vehicular lowered kerbs where service roads / alleys / driveways cross a sidewalk.
+    const serviceExtendsLandward = (svcLine: Position[], hit: Position, landDir: Position, minReach: number): boolean => {
+      let maxProj = 0;
+      for (const p of svcLine) {
+        const proj = dot(sub(p, hit), landDir);
+        if (proj > maxProj) maxProj = proj;
+        if (maxProj >= minReach) return true;
+      }
+      return false;
+    };
+
+    // 1. Vehicular lowered kerbs (sunken concrete driveway crossings) where service roads/alleys cross a sidewalk.
     if (serviceStreets.length && curbLines.length) {
       const serviceSegs = segmentsOf(serviceStreets);
       const maxSvcHalf = Math.max(0, ...serviceStreets.map((s) => s.width / 2));
       const nearService = segmentGrid(serviceSegs, maxSvcHalf + half + 2);
 
       for (const meta of polyMeta) {
+        if (meta.total < 3.0) continue;
         const { line, dists } = meta;
         for (let i = 1; i < line.length; i++) {
           const a = line[i - 1];
@@ -684,6 +770,7 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
             for (const svcSeg of nearService(pt)) {
               if (checked.has(svcSeg)) continue;
               checked.add(svcSeg);
+              const svc = serviceStreets[svcSeg.street];
               const svcVec = sub(svcSeg.b, svcSeg.a);
               const svcDir = unit(svcVec);
               if (!svcDir) continue;
@@ -698,26 +785,39 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
               const tClamped = Math.max(0, Math.min(1, t));
               const hit = along(a, span, tClamped);
 
-              const svcWidth = serviceStreets[svcSeg.street].width;
-              const halfSpan = Math.min(svcWidth / (2 * sinA) + 0.35, 5.5);
-              const wingSpan = halfSpan + kerbWingLength;
-              if (out.some((k) => length(sub(k.center, hit)) < k.halfSpan + wingSpan + 0.5)) continue;
-
+              if (onCornerArc(hit, dir, half, nearCorners(hit))) continue;
               const sCenter = dists[i - 1] + tClamped * segLen;
-              const frontEdge = half - 0.14;
-              const backEdge = -(half - 0.14);
-              const lipBack = frontEdge - Math.min(0.62, width * 0.25);
+              const sample = samplePoly(meta, sCenter);
+              if (!sample || sample.smoothness < 0.88) continue;
 
-              const apronStrip = buildCurvedStrip(meta, sCenter, wingSpan, halfSpan, frontEdge, backEdge);
-              const lipStrip = buildCurvedStrip(meta, sCenter, wingSpan, halfSpan, frontEdge, lipBack);
-              if (!apronStrip || !lipStrip) continue;
+              const roadDir = roadNormalAt(hit, sample.tangent);
+              const landDir: Position = [-roadDir[0], -roadDir[1]];
+              // Skip short dead stubs and driveways buried under buildings.
+              if (!serviceExtendsLandward(svc.line, hit, landDir, half + 2.5)) continue;
+              if (pointInBuilding(along(hit, landDir, half + 2.2))) continue;
+
+              const halfSpan = Math.min(svc.width / (2 * sinA) + 0.25, 5.2);
+              const wingSpan = halfSpan + kerbWingLength;
+              if (out.some((k) => length(sub(k.center, hit)) < k.wingSpan + wingSpan + 0.5)) continue;
+
+              const frontEdge = half + 0.04;
+              const backEdge = -half;
+              const apron = buildBand(meta, sCenter - halfSpan, sCenter + halfSpan, frontEdge, backEdge);
+              const leftSlope = buildBand(meta, sCenter - wingSpan, sCenter - halfSpan, frontEdge, backEdge);
+              const rightSlope = buildBand(meta, sCenter + halfSpan, sCenter + wingSpan, frontEdge, backEdge);
+              if (!apron) continue;
+              const slopes: Position[][] = [];
+              const wings: [Position, Position][] = [apron.leftEdge, apron.rightEdge];
+              if (leftSlope) { slopes.push(leftSlope.ring); wings.push(leftSlope.leftEdge); }
+              if (rightSlope) { slopes.push(rightSlope.ring); wings.push(rightSlope.rightEdge); }
               out.push({
-                apron: apronStrip.ring,
-                lip: lipStrip.ring,
-                wings: [apronStrip.leftEdge, apronStrip.rightEdge],
+                apron: apron.ring,
+                slopes,
+                wings,
                 center: hit,
-                dir,
-                halfSpan: wingSpan,
+                dir: sample.tangent,
+                halfSpan,
+                wingSpan,
               });
             }
           }
@@ -725,51 +825,52 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       }
     }
 
-    // 2. Pedestrian curb ramps hugged strictly inside the sidewalk edge where crosswalks meet it.
-    if (crossings.length && curbLines.length) {
+    // 2. Pedestrian curb ramps ONLY where OpenStreetMap explicitly defines `kerb=lowered|flush`.
+    if (explicitKerbs.length && curbLines.length) {
       const swSegs = segmentsOf(curbLines.map((c) => ({ line: c.line, width: 0 })));
-      const nearSw = segmentGrid(swSegs, half + 2.5);
-      for (const { line } of crossings) {
-        if (line.length < 2) continue;
-        const a = line[0];
-        const b = line[line.length - 1];
-        const xDir = unit(sub(b, a));
-        if (!xDir) continue;
-        for (const [end, outDir] of [[a, [-xDir[0], -xDir[1]] as Position], [b, xDir]] as const) {
-          const probe = along(end, outDir, 1.2);
-          let best: { seg: Segment; t: number; pt: Position; dist: number } | undefined;
-          for (const seg of nearSw(probe)) {
-            const { t, distance } = nearest(probe, seg);
-            if (distance <= half + 0.8 && (!best || distance < best.dist)) {
-              best = { seg, t, pt: along(seg.a, sub(seg.b, seg.a), t), dist: distance };
-            }
+      const nearSw = segmentGrid(swSegs, half + 2.2);
+      for (const ek of explicitKerbs) {
+        let best: { seg: Segment; t: number; pt: Position; dist: number } | undefined;
+        for (const seg of nearSw(ek.point)) {
+          const { t, distance } = nearest(ek.point, seg);
+          if (distance <= half + 1.8 && (!best || distance < best.dist)) {
+            best = { seg, t, pt: along(seg.a, sub(seg.b, seg.a), t), dist: distance };
           }
-          if (!best || seen(best.pt)) continue;
-          const meta = polyMeta[best.seg.street];
-          if (!meta) continue;
-          const segLen = meta.dists[best.seg.at + 1] - meta.dists[best.seg.at];
-          const sCenter = meta.dists[best.seg.at] + best.t * segLen;
-          const sample = samplePoly(meta, sCenter);
-          if (!sample) continue;
-          const toRoadHint: Position = [-outDir[0], -outDir[1]];
-          const rampHalfW = 0.95;
-          const wingHalfW = rampHalfW + 0.35;
-          // Inset strictly inside the sidewalk band so curved corners never overhang into the asphalt.
-          const frontEdge = half - 0.22;
-          const backEdge = frontEdge - Math.min(0.9, width * 0.36);
-          const lipBack = frontEdge - 0.28;
-          const apronStrip = buildCurvedStrip(meta, sCenter, wingHalfW, rampHalfW, frontEdge, backEdge, toRoadHint);
-          const lipStrip = buildCurvedStrip(meta, sCenter, wingHalfW, rampHalfW, frontEdge, lipBack, toRoadHint);
-          if (!apronStrip || !lipStrip) continue;
-          out.push({
-            apron: apronStrip.ring,
-            lip: lipStrip.ring,
-            wings: [apronStrip.leftEdge, apronStrip.rightEdge],
-            center: best.pt,
-            dir: sample.tangent,
-            halfSpan: wingHalfW,
-          });
         }
+        if (!best || seen(best.pt)) continue;
+        const meta = polyMeta[best.seg.street];
+        if (!meta || meta.total < 3.0) continue;
+        const segLen = meta.dists[best.seg.at + 1] - meta.dists[best.seg.at];
+        const sCenter = meta.dists[best.seg.at] + best.t * segLen;
+        const sample = samplePoly(meta, sCenter);
+        if (!sample || sample.smoothness < 0.85) continue;
+
+        const rampHalfW = 0.85;
+        const wingHalfW = 1.25;
+        const frontEdge = half + 0.04;
+        const backEdge = frontEdge - Math.min(1.2, width * 0.55);
+        const apron = buildBand(meta, sCenter - rampHalfW, sCenter + rampHalfW, frontEdge, backEdge);
+        const leftSlope = buildBand(meta, sCenter - wingHalfW, sCenter - rampHalfW, frontEdge, backEdge);
+        const rightSlope = buildBand(meta, sCenter + rampHalfW, sCenter + wingHalfW, frontEdge, backEdge);
+        if (!apron) continue;
+        const slopes: Position[][] = [];
+        const wings: [Position, Position][] = [apron.leftEdge, apron.rightEdge];
+        if (leftSlope) { slopes.push(leftSlope.ring); wings.push(leftSlope.leftEdge); }
+        if (rightSlope) { slopes.push(rightSlope.ring); wings.push(rightSlope.rightEdge); }
+        const tactile = ek.tactile
+          ? buildBand(meta, sCenter - rampHalfW + 0.1, sCenter + rampHalfW - 0.1, frontEdge - 0.12, frontEdge - 0.42)?.ring
+          : undefined;
+        out.push({
+          apron: apron.ring,
+          slopes,
+          wings,
+          ...(tactile ? { tactile } : {}),
+          center: best.pt,
+          dir: sample.tangent,
+          halfSpan: rampHalfW,
+          wingSpan: wingHalfW,
+          pedestrian: true,
+        });
       }
     }
 
@@ -779,7 +880,8 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
   /**
    * Generates crisp, exact 2-point perpendicular concrete slab-joint segments along sidewalks.
    * Drawing explicit 2-point hairlines avoids MapLibre WebGL's line-dasharray round-join pie-wedge artifacts
-   * on wide curved sidewalks, while cleanly skipping lowered kerbs and tight corners.
+   * on wide curved sidewalks. Concrete expansion joints continue across flat sunken vehicular aprons,
+   * while skipping sloped wing zones, pedestrian ramps, and tight bends.
    */
   const slabJoints = (curbLines: CurbSidewalk[], kerbs: LoweredKerb[] = []): SlabJoint[] => {
     const spacing = Math.max(2.2, width * 1.15);
@@ -794,15 +896,33 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
         for (let dy = -1; dy <= 1; dy++) push(kerbGrid, `${cx + dx},${cy + dy}`, k);
       }
     }
-    const inKerb = (pt: Position) => {
+    const skipForKerb = (pt: Position) => {
       const list = kerbGrid.get(`${Math.floor(pt[0] / kerbCell)},${Math.floor(pt[1] / kerbCell)}`);
       if (!list) return false;
       return list.some((k) => {
         const delta = sub(pt, k.center);
         const s = Math.abs(dot(delta, k.dir));
         const perp = Math.abs(cross(delta, k.dir));
-        return s <= k.halfSpan + 0.35 && perp <= half + 0.6;
+        if (perp > half + 0.6) return false;
+        if (k.pedestrian) return s <= k.wingSpan + 0.35;
+        // On sunken vehicular driveway crossings, keep slab joints on the flat deck and skip the sloped wing zones.
+        return s >= k.halfSpan - 0.4 && s <= k.wingSpan + 0.4;
       });
+    };
+
+    const jointCell = 4;
+    const minJointSpacing = 1.6;
+    const emittedGrid = new Map<string, Position[]>();
+    const tooClose = (pt: Position): boolean => {
+      const cx = Math.floor(pt[0] / jointCell);
+      const cy = Math.floor(pt[1] / jointCell);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const list = emittedGrid.get(`${cx + dx},${cy + dy}`);
+          if (list && list.some((other) => length(sub(other, pt)) < minJointSpacing)) return true;
+        }
+      }
+      return false;
     };
 
     for (const { line, surface } of curbLines) {
@@ -815,7 +935,7 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
       const total = dists[dists.length - 1];
       if (total < spacing * 0.9) continue;
 
-      const sampleAt = (s: number): { pt: Position; segIdx: number } => {
+      const sampleAt = (s: number): Position => {
         let lo = 0, hi = dists.length - 2;
         while (lo < hi) {
           const mid = (lo + hi + 1) >> 1;
@@ -824,24 +944,29 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
         }
         const segLen = dists[lo + 1] - dists[lo];
         const t = segLen > 1e-6 ? (s - dists[lo]) / segLen : 0;
-        return { pt: along(line[lo], sub(line[lo + 1], line[lo]), t), segIdx: lo };
+        return along(line[lo], sub(line[lo + 1], line[lo]), t);
       };
 
       const startOffset = Math.min(spacing * 0.5, 1.2);
       for (let s = startOffset; s <= total - 0.8; s += spacing) {
-        const { pt } = sampleAt(s);
-        if (inKerb(pt)) continue;
-        // Measure tangent smoothly over a 0.9 m window so vertices on curved corners yield true radial normals.
-        const before = sampleAt(Math.max(0, s - 0.45)).pt;
-        const after = sampleAt(Math.min(total, s + 0.45)).pt;
+        const pt = sampleAt(s);
+        if (skipForKerb(pt) || tooClose(pt)) continue;
+        // Measure tangent smoothly over both 0.9 m and 1.8 m windows so curved corners stay clean and kinks skip.
+        const before = sampleAt(Math.max(0, s - 0.45));
+        const after = sampleAt(Math.min(total, s + 0.45));
         const tBefore = unit(sub(pt, before));
         const tAfter = unit(sub(after, pt));
-        // Skip sharp kinks (> 28° bend across 0.9 m) where adjacent joints would crowd or cross.
-        if (tBefore && tAfter && dot(tBefore, tAfter) < 0.88) continue;
+        if (tBefore && tAfter && dot(tBefore, tAfter) < 0.94) continue;
+        const wideBefore = sampleAt(Math.max(0, s - 0.9));
+        const wideAfter = sampleAt(Math.min(total, s + 0.9));
+        const tWideBefore = unit(sub(pt, wideBefore));
+        const tWideAfter = unit(sub(wideAfter, pt));
+        if (tWideBefore && tWideAfter && dot(tWideBefore, tWideAfter) < 0.88) continue;
         const tangent = unit(sub(after, before));
         if (!tangent) continue;
         const normal: Position = [-tangent[1], tangent[0]];
         joints.push([along(pt, normal, -halfTick), along(pt, normal, halfTick)]);
+        push(emittedGrid, `${Math.floor(pt[0] / jointCell)},${Math.floor(pt[1] / jointCell)}`, pt);
       }
     }
     return joints;

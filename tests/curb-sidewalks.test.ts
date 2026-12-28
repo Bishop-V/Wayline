@@ -202,10 +202,17 @@ test('a sidewalk stops at the curbs of a street it goes over, and runs on over a
   const across = (streets: ReturnType<typeof street>[]) => curbSidewalks(streets, [], 2.7).lines([{ line: [[-40, 20], [40, 20]] }]);
   const pieces = across([side]).map(({ line }) => line);
   assert.equal(pieces.length, 2);
-  // With their rounded tips they reach the curbs at 4 m, and no farther than sidewalks tuck in.
-  const ends = pieces.flat().map(([x]) => Math.abs(x) - 2.7 / 2);
-  assert.ok(Math.min(...ends) >= 4 - 0.6 && Math.min(...ends) <= 4.1, `${Math.min(...ends)}`);
+  // Butt-capped ends stop flush at the curbs at 4 m.
+  const ends = pieces.flat().map(([x]) => Math.abs(x));
+  assert.ok(Math.min(...ends) >= 3.5 && Math.min(...ends) <= 4.3, `${Math.min(...ends)}`);
   assert.equal(across([{ ...side, service: true } as ReturnType<typeof street>]).length, 1);
+});
+
+test('a T-junction stem does not cut the continuous sidewalk on the far side', () => {
+  const stem = street(8, [0, 0], [0, -40]);
+  const through = street(10, [-50, 0], [50, 0]);
+  const pieces = curbSidewalks([through, stem], [], 2.7).lines([{ line: [[-40, 6], [40, 6]] }]);
+  assert.equal(pieces.length, 1);
 });
 
 test('a sidewalk along a street stays whole where another street is drawn over it', () => {
@@ -215,24 +222,38 @@ test('a sidewalk along a street stays whole where another street is drawn over i
   assert.equal(pieces.length, 1);
 });
 
-test('loweredKerbs marks alley mouths and crosswalk ends, and slabJoints stays perpendicular and skips kerbs', () => {
+test('loweredKerbs builds sunken concrete driveway crossings, skips building-covered stubs, and only adds explicit pedestrian ramps', () => {
   const alley = { line: [[0, 0], [0, 60]] as Position[], width: 5, service: true };
-  const streets = [eastward, alley];
+  const blocked = { line: [[-20, 0], [-20, 12]] as Position[], width: 4, service: true };
+  const streets = [eastward, alley, blocked];
   const sw = curbSidewalks(streets, streetCorners(streets), 2.7);
   const lines = sw.lines([{ line: [[-45, 8], [45, 8]] }]);
   assert.equal(lines.length, 1);
 
-  const kerbs = sw.loweredKerbs(lines, [{ line: [[30, -4.5], [30, 4.5]] }]);
-  assert.ok(kerbs.some((k) => Math.abs(k.center[0]) < 1.0 && k.apron.length >= 6 && k.lip && k.wings.length === 2), 'expected alley lowered kerb');
-  assert.ok(kerbs.some((k) => Math.abs(k.center[0] - 30) < 1.5 && k.apron.length >= 6), 'expected crosswalk curb ramp');
+  const building = {
+    minX: -25, maxX: -15, minY: 7, maxY: 16,
+    ring: [[-25, 7], [-15, 7], [-15, 16], [-25, 16], [-25, 7]] as Position[],
+  };
+  // Without explicit kerb nodes, no pedestrian curb ramps are synthesized.
+  const autoOnly = sw.loweredKerbs(lines, [], [building]);
+  assert.equal(autoOnly.filter((k) => k.pedestrian).length, 0);
+  // Alley at x=0 gets a sunken driveway crossing; blocked driveway entering building at x=-20 is skipped.
+  const drive = autoOnly.find((k) => Math.abs(k.center[0]) < 1.0);
+  assert.ok(drive && drive.apron.length >= 6 && drive.slopes.length === 2 && drive.wings.length === 4, 'expected sunken driveway kerb');
+  assert.ok(!autoOnly.some((k) => Math.abs(k.center[0] + 20) < 2.0), 'expected building-covered driveway to be skipped');
+
+  // With an explicit OSM kerb point, a pedestrian ramp with tactile strip is created.
+  const kerbs = sw.loweredKerbs(lines, [{ point: [30, 6.2], kerb: 'lowered', tactile: true }], [building]);
+  const ped = kerbs.find((k) => k.pedestrian);
+  assert.ok(ped && Math.abs(ped.center[0] - 30) < 1.5 && ped.tactile && ped.slopes.length === 2, 'expected explicit pedestrian kerb');
 
   const joints = sw.slabJoints(lines, kerbs);
   assert.ok(joints.length > 10);
   for (const [a, b] of joints) {
     // Joints run perpendicular to the east-west sidewalk (constant x, spanning y).
     assert.ok(Math.abs(a[0] - b[0]) < 0.05, `skewed joint ${a}..${b}`);
-    // No slab joint should land inside the alley lowered kerb apron around x = 0.
-    assert.ok(Math.abs((a[0] + b[0]) / 2) > 2.5, `joint inside alley kerb at ${a[0]}`);
+    // No slab joint should land inside the explicit pedestrian kerb ramp around x = 30.
+    assert.ok(Math.abs((a[0] + b[0]) / 2 - 30) > 1.2, `joint inside pedestrian kerb at ${a[0]}`);
   }
   // Non-concrete surfaces skip concrete slab joints.
   assert.equal(sw.slabJoints([{ line: lines[0].line, surface: 'asphalt' }], []).length, 0);
