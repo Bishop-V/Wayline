@@ -470,6 +470,8 @@ pub fn shapes(ways: &Ways) -> Shapes {
         middles(&run_on(paths.map(|path| path.line.clone())))
     });
     let path = footpaths(ways, &curbs, &walks, &bed);
+    // With the ground of the passages, so no lane is drawn where the road already is.
+    let road = with_passages(road, &passages.ground, &paved);
     Shapes {
         cycle: middles(&run_on(cycle.map(|path| path.line.clone()))),
         bridge_cycle: on_bridges,
@@ -484,7 +486,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,
-        road: with_passages(road, &passages.ground, &paved),
+        road,
         passage: passages.covered,
         mouth: difference(&passages.spare, &paved),
         sidewalk,
