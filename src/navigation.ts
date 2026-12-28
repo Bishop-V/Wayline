@@ -19,6 +19,7 @@ import type { LonLat, NavInstruction, NavTrip, OsrmRoute } from './navigation-co
 import { simulationSpeed } from './navigation-start';
 import { notesEnabled } from './osm-api';
 import type { Place } from './places';
+import { followRoadAlerts } from './road-alerts';
 import { createRouteSearchPanel } from './route-search';
 import { nearestTurn, saveTurn, turnsAround } from './turn-reports';
 import type { Turn } from './turn-reports';
@@ -126,7 +127,9 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   let heard = readSound();
   let laneVoice = new LaneVoice();
   const alerts = mode === 'CAR' ? new DriveAlerts(readAlertsOff()) : undefined;
+  const roadAlerts = alerts && followRoadAlerts(alerts);
   alerts?.start(trip);
+  roadAlerts?.start(trip);
   let rerouting: AbortController | undefined;
   let lastReroute = 0;
   let lastFix = Date.now();
@@ -520,6 +523,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       voice = new VoiceQueue();
       laneVoice = new LaneVoice();
       alerts?.start(trip);
+      roadAlerts?.start(trip);
       forgetLandmarks();
       along = 0;
       legOffset = 0;
@@ -564,6 +568,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       voice = new VoiceQueue();
       laneVoice = new LaneVoice();
       alerts?.start(trip);
+      roadAlerts?.start(trip);
       forgetLandmarks();
       along = 0;
       legOffset = 0;
@@ -620,9 +625,10 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       said = withLandmark(words, landmarkTurn(trip, progress.stepIndex)?.modifier, cue);
       speak(said);
     }
+    roadAlerts?.near(along);
     const ahead = alerts?.at(along, fix.speed);
     renderAlert(ahead && alertWords(ahead.alert), ahead?.metres);
-    if (ahead?.fresh) speak(alertWords(ahead.alert) + '.', true, said);
+    if (ahead?.say.length) speak(ahead.say.map((alert) => alertWords(alert) + '.').join(' '), true, said);
     if (progress.arrived) arrive();
   }
 

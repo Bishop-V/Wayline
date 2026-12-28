@@ -16,6 +16,7 @@ mod place_reviews;
 mod place_store;
 mod places;
 pub mod rail_lines;
+pub mod road_alerts;
 pub mod routing;
 mod search_index;
 pub mod side_streets;
@@ -37,6 +38,7 @@ pub use place_reviews::{PLACE_REVIEWS_FILE, PlaceReviews};
 pub use place_store::{PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PlaceStore};
 pub use places::{PLACES_FILE, Places};
 pub use rail_lines::{OLD_RAIL_LINES_FILE, RAIL_LINES_FILE, RailLines};
+pub use road_alerts::{ROAD_ALERTS_FOLDER, RoadAlerts};
 pub use routing::{ROUTING_CONFIG_FILE, ROUTING_TILES_FILE, Routing, RoutingPlan};
 pub use search_index::{SEARCH_INDEX_FOLDER, SearchIndex};
 pub use side_streets::{SIDE_STREETS_FILE, SideStreets};
@@ -56,6 +58,7 @@ pub fn all() -> Vec<&'static dyn Stage> {
         &MainRoads::FROM_EXTRACT,
         &StreetMarkings,
         &MapDetails,
+        &RoadAlerts,
         &Indoor,
         &RailLines,
         &AreaOutlines,

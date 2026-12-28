@@ -1,7 +1,7 @@
 // Which alerts to give while driving. Kept on this device, as the kinds that are switched off, so a new kind starts on.
 
-export type DriveAlertKind = 'limit';
-export const driveAlertKinds: readonly DriveAlertKind[] = ['limit'];
+export type DriveAlertKind = 'limit' | 'crossing' | 'bump' | 'school';
+export const driveAlertKinds: readonly DriveAlertKind[] = ['limit', 'crossing', 'bump', 'school'];
 const storageKey = 'wayline:drive-alerts-off';
 
 export function parseAlertsOff(value: unknown): Set<DriveAlertKind> {
