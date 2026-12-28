@@ -10,7 +10,7 @@ import {
 import type { BrowseQuery, NearbySearchArea, Place, PlaceBounds, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
 import { renderRows, resultRow, suggestionSubtitle } from './place-results';
-import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame, courierNote, orderSuggestions, suggestedSearches } from './place-search';
+import { directMatch, isCorrectedTerm, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame, courierNote, orderSuggestions, suggestedSearches } from './place-search';
 import { placeRatings as defaultPlaceRatings } from './reviews';
 import { formatDistance } from './route-presentation';
 import { action, element, externalLink, icon, message, websiteUrl } from './ui';
@@ -491,7 +491,11 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     exploreStatus.textContent = (submit || (searchArea && host.submittedSearch())) && query ? 'Searching…' : '';
     try {
       if (parseInput && submit && query && !parseCoordinates(query)) {
-        const parsed = parseBrowseQuery(query, await loadBrowseTerms());
+        const terms = await loadBrowseTerms();
+        // A place called what was typed is meant before a kind of place that is spelled almost like it.
+        const named = isCorrectedTerm(query, terms)
+          && (await host.placesWorldwide(query, host.biasPoint())).some(({ name }) => normalize(name) === normalize(query));
+        const parsed = named ? undefined : parseBrowseQuery(query, terms);
         if (controller.signal.aborted || !host.isExploreView()) return;
         if (!host.activeBrowse() && parsed) host.updateBrowse(parsed);
         const active = host.activeBrowse();
