@@ -28,6 +28,7 @@ toml.workspace = true
 toml_edit.workspace = true
 utoipa.workspace = true
 wayline-accounts.workspace = true
+wayline-basemap.workspace = true
 wayline-build.workspace = true
 wayline-context.workspace = true
 wayline-routing.workspace = true
@@ -38,9 +39,13 @@ wayline-kit.workspace = true
 wayline-packs.workspace = true
 wayline-places.workspace = true
 wayline-model.workspace = true
+wayline-streets.workspace = true
 flate2.workspace = true
 sha2.workspace = true
 tar.workspace = true
+
+[dev-dependencies]
+wayline-basemap = { workspace = true, features = ["fixture"] }
 
 [lints]
 workspace = true

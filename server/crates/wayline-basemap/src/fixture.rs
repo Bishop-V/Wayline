@@ -96,11 +96,31 @@ pub fn write(path: &Path, bounds: [f64; 4], points: &[Point<'_>]) -> std::io::Re
             .or_default()
             .push((*point, units(fx), units(fy)));
     }
+    let tiles = tiles.iter().map(|(id, points)| (*id, tile(points)));
+    write_ids(path, bounds, tiles.collect())
+}
+
+/// Writes an uncompressed archive of these tiles at zoom 15, each with its column and row.
+///
+/// # Errors
+///
+/// When the file can't be written.
+pub fn write_tiles(
+    path: &Path,
+    bounds: [f64; 4],
+    tiles: &[(u32, u32, &[u8])],
+) -> std::io::Result<()> {
+    let tiles = tiles
+        .iter()
+        .map(|(x, y, tile)| (tile_id(PLACE_ZOOM, *x, *y), tile.to_vec()));
+    write_ids(path, bounds, tiles.collect())
+}
+
+fn write_ids(path: &Path, bounds: [f64; 4], tiles: BTreeMap<u64, Vec<u8>>) -> std::io::Result<()> {
     let mut data = Vec::new();
     let mut entries = Vec::new();
-    for (id, points) in &tiles {
-        let bytes = tile(points);
-        entries.push((*id, data.len() as u64, bytes.len() as u64));
+    for (id, bytes) in tiles {
+        entries.push((id, data.len() as u64, bytes.len() as u64));
         data.extend(bytes);
     }
     let mut root = Vec::new();

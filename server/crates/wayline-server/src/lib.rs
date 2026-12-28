@@ -11,6 +11,7 @@ mod modules;
 mod routes;
 mod shared_check;
 mod site;
+mod streets;
 
 use std::sync::Arc;
 

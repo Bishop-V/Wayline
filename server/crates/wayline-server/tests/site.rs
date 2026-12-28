@@ -263,6 +263,89 @@ async fn files_from_the_current_data_release_come_first() {
     );
 }
 
+/// Everything a basemap's streets need of an archive: that it opens and reaches zoom 15.
+fn basemap(folder: &std::path::Path, shop: &str) {
+    let shop = wayline_basemap::fixture::Point {
+        node: 1,
+        name: shop,
+        kind: "books",
+        lon: -123.1,
+        lat: 49.28,
+    };
+    let file = folder.join("maps").join("basemap").join("map.pmtiles");
+    wayline_basemap::fixture::write(&file, [-124.0, 49.0, -122.0, 50.0], &[shop])
+        .expect("a basemap");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn street_tiles_come_from_the_basemap_the_server_has() {
+    let (api, _) = server("").await;
+    let root = built_app("streets");
+    let data = root.with_file_name(format!("{}-folder", root.display()));
+    let _ = fs::remove_dir_all(&data);
+    let release = |name: &str| {
+        basemap(&data.join("releases").join(name).join("site"), name);
+        let _ = fs::remove_file(data.join("current"));
+        std::os::unix::fs::symlink(format!("releases/{name}"), data.join("current"))
+            .expect("current");
+    };
+    fs::create_dir_all(data.join("releases")).expect("a folder");
+    let web = WebSettings {
+        root: root.display().to_string(),
+        base_path: "/".to_owned(),
+        ..WebSettings::default()
+    };
+    let router = with_site(api, &web, Some(&data), &ClientIds::default()).expect("a built app");
+
+    // Without a basemap there are none, and the app can tell.
+    let about = get_path(&router, "/maps/streets/tiles.json").await;
+    assert_eq!(about.status(), StatusCode::NOT_FOUND);
+    let tile = "/maps/streets/16/10357/22428.pbf";
+    assert_eq!(
+        get_path(&router, tile).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    let version = async || {
+        let about = get_path(&router, "/maps/streets/tiles.json").await;
+        assert_eq!(about.status(), StatusCode::OK);
+        assert_eq!(header_of(&about, header::CACHE_CONTROL), "no-cache");
+        let about: serde_json::Value =
+            serde_json::from_slice(&body(about).await).expect("a description");
+        about["version"].as_str().expect("a version").to_owned()
+    };
+    // A new release has them at once, under another version when its map is another.
+    release("one");
+    let first = version().await;
+    release("second");
+    let second = version().await;
+    assert_ne!(first, second);
+
+    // Only this version's tiles may be kept for good.
+    for (version, cache) in [
+        (&second, "public, max-age=31536000, immutable"),
+        (&first, "no-cache"),
+    ] {
+        let answer = get_path(&router, &format!("{tile}?v={version}")).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(header_of(&answer, header::CACHE_CONTROL), cache);
+        assert_eq!(
+            header_of(&answer, header::CONTENT_TYPE),
+            "application/vnd.mapbox-vector-tile"
+        );
+        // Unpacked for a client that doesn't say it can.
+        assert!(body(answer).await.is_empty());
+    }
+    let packed = Request::get(tile)
+        .header(header::ACCEPT_ENCODING, "gzip, br")
+        .body(Body::empty())
+        .expect("a request");
+    let packed = send(&router, packed).await;
+    assert_eq!(header_of(&packed, header::CONTENT_ENCODING), "gzip");
+    assert!(body(packed).await.starts_with(&[0x1f, 0x8b]));
+}
+
 #[tokio::test]
 async fn fallback_folders_fill_in_what_the_app_and_the_release_lack() {
     let (api, _) = server("[modules.probe]\n").await;

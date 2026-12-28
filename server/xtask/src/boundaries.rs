@@ -14,7 +14,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("wayline-core", 1),
     ("wayline-kit", 1),
     ("wayline-basemap", 1),
-    ("wayline-streets", 1),
+    ("wayline-streets", 2),
     ("wayline-search", 2),
     ("wayline-places", 2),
     ("wayline-routing", 2),

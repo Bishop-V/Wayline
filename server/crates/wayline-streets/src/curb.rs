@@ -23,36 +23,56 @@ const SHORT_GAP: f64 = 9.0;
 const CORNER_GAP: f64 = 26.0;
 /// The longest step aside in a curb.
 const JOG: f64 = 12.0;
+/// Two lines this close are one sidewalk.
+const SAME: f64 = 0.7;
 /// A change of surface shorter than this is a slip of the map's lines.
 const SHORT_SURFACE: usize = 5;
 
 /// The mapped sidewalks, filed by place.
 pub(crate) struct Walks {
     pub(crate) near: Near,
-    /// What a line's tag in `near` says it is made of. The first is the usual.
-    surfaces: Vec<Option<String>>,
+    /// Those made of something else than usual, whose tag is their place in `surfaces`.
+    surfaced: Near,
+    surfaces: Vec<String>,
 }
 
 impl Walks {
     /// `bed` is the roadbed: a crossing goes on past it over a lane's mouth, which is how many
     /// mappers carry a sidewalk on.
     pub(crate) fn new(ways: &Ways, bed: &Cutter) -> Self {
-        let mut near = Near::default();
-        let mut surfaces: Vec<Option<String>> = vec![None];
+        let (mut near, mut surfaced) = (Near::default(), Near::default());
+        let mut surfaces: Vec<String> = Vec::new();
         for walk in &ways.sidewalks {
-            let known = surfaces.iter().position(|s| *s == walk.surface);
-            let tag = known.unwrap_or_else(|| {
-                surfaces.push(walk.surface.clone());
-                surfaces.len() - 1
-            });
-            near.add_line(&walk.line, tag);
+            near.add_line(&walk.line, 0);
+            let Some(surface) = &walk.surface else {
+                continue;
+            };
+            let known = surfaces.iter().position(|s| s == surface);
+            surfaced.add_line(&walk.line, known.unwrap_or(surfaces.len()));
+            if known.is_none() {
+                surfaces.push(surface.clone());
+            }
         }
         for crossing in &ways.crossings {
             for part in bed.clip(&crossing.line, false) {
                 near.add_line(&part, 0);
             }
         }
-        Self { near, surfaces }
+        Self {
+            near,
+            surfaced,
+            surfaces,
+        }
+    }
+
+    /// What the sidewalk nearest to `p` is made of, when that isn't the usual. The basemap has the
+    /// same sidewalk without its surface, so one that lies as near as makes no difference counts.
+    fn surface(&self, p: Point) -> Option<usize> {
+        if self.surfaces.is_empty() {
+            return None;
+        }
+        let (_, nearest, _) = self.near.nearest(p, WIDEST)?;
+        near_at(&self.surfaced, p, nearest + SAME)
     }
 }
 
@@ -154,27 +174,21 @@ impl Curbs {
 
     /// The stretches of curb whose sidewalk is made of something else than usual, by what it is.
     pub(crate) fn surfaced(&self, walks: &Walks) -> Vec<(String, Vec<Line>)> {
-        let mut out: Vec<(String, Vec<Line>)> = Vec::new();
-        for (tag, surface) in walks.surfaces.iter().enumerate() {
-            let Some(surface) = surface else { continue };
-            let made = |p: &Point| {
-                let found = walks.near.nearest(*p, WIDEST);
-                found.is_some_and(|(_, _, (_, _, t))| *t == tag)
-            };
-            let mut lines = Vec::new();
-            for run in &self.runs {
-                let parts = run.points.chunk_by(|a, b| made(a) == made(b));
-                lines.extend(
-                    parts
-                        .filter(|part| part.len() > SHORT_SURFACE && made(&part[0]))
-                        .map(<[Point]>::to_vec),
-                );
-            }
-            if !lines.is_empty() {
-                out.push((surface.clone(), lines));
+        let mut out: Vec<Vec<Line>> = vec![Vec::new(); walks.surfaces.len()];
+        for run in &self.runs {
+            let made: Vec<_> = run.points.iter().map(|p| walks.surface(*p)).collect();
+            let mut from = 0;
+            for part in made.chunk_by(|a, b| a == b) {
+                if let Some(surface) = part[0]
+                    && part.len() > SHORT_SURFACE
+                {
+                    out[surface].push(run.points[from..from + part.len()].to_vec());
+                }
+                from += part.len();
             }
         }
-        out
+        let named = walks.surfaces.iter().cloned().zip(out);
+        named.filter(|(_, lines)| !lines.is_empty()).collect()
     }
 
     /// The parts of a mapped sidewalk that no curb has taken, each led to the curb it leaves.

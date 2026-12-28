@@ -18,6 +18,8 @@ Up to 200,000 places of read tiles are kept in memory.
 
 An archive whose metadata lists its layers without `pois`, such as a map of roads alone, is refused, so it doesn't widen what the server says it has places for.
 
+`Tiles` gives an archive's tiles as they are, for `wayline-streets`.
+
 ## Where things are
 
 - `lib.rs`: reading the places in a box, the kept tiles, and the basemap a module follows across data releases
