@@ -944,3 +944,66 @@ fn a_sidewalk_goes_on_to_the_crosswalk_it_was_mapped_to() {
     // Nothing was mapped to the far side.
     assert!(!paved(&drawn, -5.0, -curb + 1.0));
 }
+
+fn lane(line: &[[f64; 2]]) -> Street {
+    Street {
+        line: line.to_vec(),
+        width: 5.0,
+    }
+}
+
+#[test]
+fn a_lane_into_another_sticks_nothing_out_and_has_round_corners() {
+    let ways = Ways {
+        lanes: vec![
+            lane(&[[-30.0, 0.0], [0.0, 0.0]]),
+            lane(&[[0.0, 0.0], [30.0, 0.0]]),
+            lane(&[[0.0, -30.0], [0.0, 0.0]]),
+        ],
+        ..Ways::default()
+    };
+    let drawn = shapes(&ways);
+    let ground = Cutter::new(&drawn.lane);
+    // Nothing beyond the far side of the T, and its inner corners are filled.
+    assert!(!ground.holds([0.0, 2.8]));
+    assert!(ground.holds([2.9, -2.9]) && ground.holds([-2.9, -2.9]));
+    // A dead end is still square, half a width past its line.
+    assert!(ground.holds([32.0, 2.0]));
+}
+
+#[test]
+fn a_fork_has_one_clean_edge() {
+    let ways = Ways {
+        lanes: vec![
+            lane(&[[-30.0, 0.0], [0.0, 0.0]]),
+            lane(&[[0.0, 0.0], [26.0, 15.0]]),
+            lane(&[[0.0, 0.0], [26.0, -15.0]]),
+        ],
+        ..Ways::default()
+    };
+    let drawn = shapes(&ways);
+    assert_eq!(drawn.lane.len(), 1);
+    // Behind the fork the edge goes straight on, with no end of either branch sticking out.
+    let ground = Cutter::new(&drawn.lane);
+    for x in [-6.0, -4.0, -2.5, -1.5] {
+        assert!(!ground.holds([x, 2.8]) && !ground.holds([x, -2.8]), "{x}");
+    }
+}
+
+#[test]
+fn a_change_of_width_eases_in() {
+    let ways = Ways {
+        streets: vec![
+            Street {
+                line: vec![[-40.0, 0.0], [0.0, 0.0]],
+                width: 12.0,
+            },
+            street(&[[0.0, 0.0], [40.0, 0.0]]),
+        ],
+        ..Ways::default()
+    };
+    let road = Cutter::new(&shapes(&ways).road);
+    // Halfway along the taper, halfway between the two widths.
+    assert!(road.holds([6.0, 4.8]) && !road.holds([6.0, 5.3]));
+    assert!(!road.holds([14.0, 4.3]));
+}

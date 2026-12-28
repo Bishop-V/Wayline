@@ -1,10 +1,12 @@
 //! The roadbed: every street on the ground, joined, with round corners.
 
+use std::collections::HashMap;
+
 use crate::{
     Street, Ways,
     plane::{
-        Line, Near, Shape, area, difference, gaps, grow, line_length, ring_area, smooth, start,
-        stroke, union,
+        Line, Near, Point, Shape, along, area, difference, dot, gaps, grow, length, line_length,
+        ring_area, smooth, start, stroke, sub, union, unit,
     },
 };
 
@@ -98,6 +100,64 @@ fn median_ends(whole: &[Shape]) -> Vec<Shape> {
         .collect()
 }
 
+/// Where a street only goes on as a narrower one, it narrows over this many times the
+/// difference.
+const EASE: f64 = 3.0;
+
+/// The pieces that ease one width into the next, where a line goes on as a narrower one.
+pub(crate) fn tapers<'a>(streets: impl Iterator<Item = &'a Street>) -> Vec<Shape> {
+    /// A way the lines leave a point: which way, how far, and how wide.
+    type Arm = (Point, f64, f64);
+    #[allow(clippy::cast_possible_truncation, reason = "metres within a few tiles")]
+    let key = |p: Point| ((p[0] * 20.0).round() as i32, (p[1] * 20.0).round() as i32);
+    let mut points: HashMap<(i32, i32), (Point, Vec<Arm>)> = HashMap::new();
+    for street in streets {
+        for s in street.line.windows(2) {
+            for (from, to) in [(s[0], s[1]), (s[1], s[0])] {
+                let step = sub(to, from);
+                let Some(way) = unit(step) else { continue };
+                let arms = &mut points.entry(key(from)).or_insert((from, Vec::new())).1;
+                match arms.iter_mut().find(|arm| dot(arm.0, way) > 0.999) {
+                    Some(arm) => {
+                        arm.1 = arm.1.max(length(step));
+                        arm.2 = arm.2.max(street.width);
+                    }
+                    None => arms.push((way, length(step), street.width)),
+                }
+            }
+        }
+    }
+    points
+        .into_values()
+        .filter_map(|(p, arms)| {
+            let [a, b] = arms[..] else { return None };
+            let (narrow, wide) = if a.2 < b.2 { (a, b) } else { (b, a) };
+            let more = wide.2 - narrow.2;
+            if more < 0.5 || dot(a.0, b.0) > -0.85 {
+                return None;
+            }
+            let (way, long) = (narrow.0, (more * EASE).min(narrow.1.max(4.0)));
+            let left = [-way[1], way[0]];
+            let on = along(p, way, long);
+            Some(vec![vec![
+                along(p, left, -wide.2 / 2.0),
+                along(on, left, -narrow.2 / 2.0),
+                along(on, left, narrow.2 / 2.0),
+                along(p, left, wide.2 / 2.0),
+            ]])
+        })
+        .collect()
+}
+
+/// The ground that rounding the inner corners to `radius` adds, a corner at a time. More than
+/// `most` square metres is not a corner.
+pub(crate) fn corners(whole: &Vec<Shape>, radius: f64, most: f64, step: f64) -> Vec<Shape> {
+    difference(&crate::plane::closed(whole, radius, step), whole)
+        .into_iter()
+        .filter(|shape| (0.02..most).contains(&area(shape)))
+        .collect()
+}
+
 /// Rounds every inner corner. Growing and shrinking back would also fill the median of a divided
 /// road, so only the small pieces that adds are kept.
 fn rounded(mut whole: Vec<Shape>) -> Vec<Shape> {
@@ -109,11 +169,7 @@ fn rounded(mut whole: Vec<Shape>) -> Vec<Shape> {
     let ends = median_ends(&whole);
     whole.extend(grow(&ends, 0.03));
     let whole = union(&whole);
-    let all = grow(&grow(&whole, CORNER), -CORNER);
-    let corners: Vec<Shape> = difference(&all, &whole)
-        .into_iter()
-        .filter(|shape| (0.02..LARGEST_CORNER).contains(&area(shape)))
-        .collect();
+    let corners = corners(&whole, CORNER, LARGEST_CORNER, crate::plane::ROUND);
     let mut whole = whole;
     whole.extend(grow(&corners, 0.03));
     let mut whole = union(&whole);
@@ -132,6 +188,7 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
     let streets = drawn(ways.streets.iter());
     let mut whole = streets.clone();
     whole.extend(drawn(bridges.iter().chain(&tunnels)));
+    whole.extend(tapers(ways.streets.iter()));
     let mut whole = union(&whole);
     let islands = islands(&mut whole);
     let solid = rounded(whole);

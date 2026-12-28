@@ -94,7 +94,7 @@ impl Bends {
             }
             k += 1.0;
         }
-        Some(thinned(&out, 0.03))
+        Some(thinned(&out, 0.04))
     }
 
     /// `line` with its bends curved.

@@ -45,10 +45,12 @@ pub use plane::{Line, Point, Shape};
 pub use source::StreetTiles;
 pub use walkway::Walkway;
 
+use std::collections::HashMap;
+
 use curb::{Curbs, Walks};
 use plane::{
-    Cutter, along, area, difference, gaps, grow, intersection, length, line_length, smooth, stroke,
-    sub, thinned, union, unit,
+    Cutter, Near, along, area, difference, dot, gaps, grow, intersection, length, line_length,
+    smooth, stroke, sub, thinned, union, unit,
 };
 
 /// How wide a sidewalk is, in metres.
@@ -386,31 +388,112 @@ fn with_passages(road: Vec<Shape>, passages: &Vec<Shape>, paved: &Vec<Shape>) ->
     union(&all)
 }
 
-/// A lane ends square, half its width past its line, as the basemap draws it.
-fn ended(lane: &Street) -> Line {
-    let mut line = lane.line.clone();
-    for _ in 0..2 {
-        line.reverse();
-        let n = line.len();
-        if let Some(way) = unit(sub(line[n - 1], line[n - 2])) {
-            line[n - 1] = along(line[n - 1], way, lane.width / 2.0);
-        }
-    }
-    line
+/// The radius of the corners where lanes meet, and the most ground that rounding one may add.
+const LANE_CORNER: [f64; 2] = [3.0, 14.0];
+/// A lane's end this near to another line leads into it.
+const LEADS_INTO: f64 = 0.5;
+/// How far about a junction its corners are looked for.
+const JUNCTION: f64 = 8.0;
+
+/// Lanes of one width that only meet each other end to end, as one, so their join has no notch.
+fn joined_lanes(lanes: &[Street]) -> Vec<Street> {
+    let mut widths: Vec<f64> = lanes.iter().map(|lane| lane.width).collect();
+    widths.sort_by(f64::total_cmp);
+    widths.dedup_by_key(|width| width.to_bits());
+    widths
+        .into_iter()
+        .flat_map(|width| {
+            let alike = lanes
+                .iter()
+                .filter(move |lane| lane.width.to_bits() == width.to_bits());
+            run_on(alike.map(|lane| lane.line.clone()))
+                .into_iter()
+                .map(move |line| Street { line, width })
+        })
+        .collect()
 }
 
-/// The lanes where nothing else is on the ground, without slivers between those side by side.
-fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape> {
-    let drawn: Vec<Shape> = ways
-        .lanes
+/// The lanes with each dead end square, half the width past its line, as the basemap draws it.
+/// An end that leads into a street or another lane stops there, so nothing sticks out of it.
+fn ended(ways: &Ways) -> Vec<Street> {
+    let mut lanes = joined_lanes(&ways.lanes);
+    let mut near = Near::default();
+    // Into a tunnel or onto a bridge too: a lane goes on there.
+    let others = ways
+        .streets
         .iter()
-        .filter(|lane| lane.line.len() >= 2)
-        .flat_map(|lane| stroke(&ended(lane), lane.width))
+        .chain(&ways.tunnels)
+        .chain(&ways.tunnel_lanes)
+        .chain(ways.decks.iter().map(|deck| &deck.street));
+    for (at, street) in lanes.iter().chain(others).enumerate() {
+        near.add_line(&street.line, at);
+    }
+    for (at, lane) in lanes.iter_mut().enumerate() {
+        let n = lane.line.len();
+        for (end, before) in [(0, 1), (n - 1, n - 2)] {
+            let p = lane.line[end];
+            let leads = near
+                .around(p, LEADS_INTO)
+                .any(|(a, b, of)| *of != at && plane::nearest(p, *a, *b).1 < LEADS_INTO);
+            if !leads && let Some(way) = unit(sub(p, lane.line[before])) {
+                lane.line[end] = along(p, way, lane.width / 2.0);
+            }
+        }
+    }
+    lanes
+}
+
+/// The ground about the points where lanes branch or turn sharply, which is where their inner
+/// corners are.
+fn at_junctions(lanes: &[Street]) -> Vec<Shape> {
+    #[allow(clippy::cast_possible_truncation, reason = "metres within a few tiles")]
+    let key = |p: Point| ((p[0] * 20.0).round() as i32, (p[1] * 20.0).round() as i32);
+    let mut points: HashMap<(i32, i32), (Point, Vec<Point>)> = HashMap::new();
+    for lane in lanes {
+        for s in lane.line.windows(2) {
+            for (from, to) in [(s[0], s[1]), (s[1], s[0])] {
+                if let Some(way) = unit(sub(to, from)) {
+                    let at = points.entry(key(from)).or_insert((from, Vec::new()));
+                    at.1.push(way);
+                }
+            }
+        }
+    }
+    let squares: Vec<Shape> = points
+        .into_values()
+        .filter(|(_, ways)| ways.len() > 2 || matches!(ways[..], [a, b] if dot(a, b) > -0.87))
+        .map(|([x, y], _)| {
+            let r = JUNCTION;
+            vec![vec![
+                [x - r, y - r],
+                [x + r, y - r],
+                [x + r, y + r],
+                [x - r, y + r],
+            ]]
+        })
         .collect();
+    union(&squares)
+}
+
+/// The lanes where nothing else is on the ground, without slivers between those side by side,
+/// and with round corners where they meet.
+fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape> {
+    let lanes = ended(ways);
+    let mut drawn: Vec<Shape> = lanes
+        .iter()
+        .flat_map(|lane| stroke(&lane.line, lane.width))
+        .collect();
+    drawn.extend(roadbed::tapers(ways.lanes.iter()));
     let mut all = union(&drawn);
     smooth(&mut all, 0.06);
     let slivers = gaps(&all, roadbed::SLIVER);
     all.extend(grow(&slivers, 0.03));
+    let mut all = union(&all);
+    smooth(&mut all, 0.06);
+    let [radius, most] = LANE_CORNER;
+    let near = intersection(&all, &at_junctions(&lanes));
+    let corners = roadbed::corners(&near, radius, most, plane::ROUND * 2.0);
+    all.extend(grow(&corners, 0.03));
     difference(&difference(&union(&all), road), paved)
         .into_iter()
         .filter(|shape| area(shape) > 1.0)
