@@ -307,6 +307,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     for (name, areas) in [
         ("road", &shapes.road),
         ("passage", &shapes.passage),
+        ("mouth", &shapes.mouth),
         ("kerb", &shapes.kerb),
         ("slope", &shapes.slope),
         ("tactile", &shapes.tactile),

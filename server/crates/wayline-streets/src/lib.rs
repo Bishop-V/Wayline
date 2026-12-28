@@ -182,6 +182,8 @@ pub struct Shapes {
     pub road: Vec<Shape>,
     /// The parts of passages that are inside buildings, to draw faintly over them.
     pub passage: Vec<Shape>,
+    /// Where a lane's square end would stick out of a passage's mouth, to paint as land.
+    pub mouth: Vec<Shape>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// Squares, by what they are paved with.
@@ -439,6 +441,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         tactile: lowered.tactile,
         road: with_passages(road, &passages.ground, &paved),
         passage: passages.covered,
+        mouth: difference(&passages.spare, &paved),
         sidewalk,
         joint,
     }

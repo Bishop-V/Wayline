@@ -126,6 +126,7 @@ export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] 
   return [
     // Drawn by nobody: it only has the map ask for the tiles.
     { id: 'street_ready', type: 'fill', source: streetTilesSource, 'source-layer': 'road', minzoom: aheadZoom, maxzoom: streetTilesZoom, paint: { 'fill-opacity': 0 } },
+    area('street_mouth', 'mouth', palette.earth),
     area('street_road', 'road', palette.streetClose),
     ...lots,
     line('street_sidewalk_edge', 'edge', { 'line-color': palette.sidewalkEdge, 'line-width': 1.6 }),

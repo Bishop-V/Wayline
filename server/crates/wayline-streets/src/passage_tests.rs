@@ -65,6 +65,32 @@ fn a_tunnel_that_is_no_passage_is_not_drawn() {
     }
 }
 
+#[test]
+fn a_lane_that_turns_at_a_wall_bends_into_the_passage_with_nothing_sticking_out() {
+    // The lane comes from the south and turns west through the building.
+    let ways = Ways {
+        lanes: vec![
+            lane(&[[10.0, -30.0], [10.0, 0.0]]),
+            lane(&[[-40.0, 0.0], [-10.0, 0.0]]),
+        ],
+        tunnel_lanes: vec![lane(&[[10.0, 0.0], [-10.0, 0.0]])],
+        buildings: vec![vec![
+            [-10.0, -20.0],
+            [10.0, -20.0],
+            [10.0, 20.0],
+            [-10.0, 20.0],
+        ]],
+        ..Ways::default()
+    };
+    let drawn = shapes(&ways);
+    let (road, mouth) = (Cutter::new(&drawn.road), Cutter::new(&drawn.mouth));
+    // The outer corner is round: filled near the node, and not out to the square end's corner.
+    assert!(road.holds([11.0, 1.0]));
+    assert!(!road.holds([11.9, 1.9]));
+    assert!(mouth.holds([11.9, 1.9]));
+    assert!(!mouth.holds([11.0, 1.0]) && !mouth.holds([9.0, 1.9]));
+}
+
 fn edged(drawn: &Shapes, at: Point) -> bool {
     drawn.span.iter().flat_map(|span| &span.edge).any(|edge| {
         edge.line

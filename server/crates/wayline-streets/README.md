@@ -27,7 +27,7 @@ The basemap says that a street is on a bridge, but not how high. What it keeps i
 
 ### Passages
 
-The map marks a way through a building as a tunnel. A tunnel of at most 60 metres that is mostly inside a building, with a way on the ground at both mouths, is drawn on the ground up to the walls and faintly over the building. Other tunnels are left as they are.
+The map marks a way through a building as a tunnel. A tunnel of at most 60 metres that is mostly inside a building, with a way on the ground at both mouths, is drawn on the ground up to the walls and faintly over the building, bending into the way at each mouth, with the square ends of the map's own lines painted over. Other tunnels are left as they are.
 
 ## Where things are
 

@@ -7,7 +7,10 @@
 use crate::{
     Line, Point, Shape, Street, Ways,
     deck::{apart, share},
-    plane::{Cutter, along, intersection, length, line_length, stroke, sub, union, unit},
+    plane::{
+        Cutter, along, boxed, difference, intersection, length, line_length, start, stroke, sub,
+        union, unit,
+    },
 };
 
 /// No passage is longer than this from one end to the other: longer is a tunnel.
@@ -26,6 +29,8 @@ const ON: f64 = 2.0;
 pub(crate) struct Passages {
     pub(crate) ground: Vec<Shape>,
     pub(crate) covered: Vec<Shape>,
+    /// Square ends of the map's lanes and tunnels that stick out of a mouth's bend.
+    pub(crate) spare: Vec<Shape>,
 }
 
 fn ends(line: &Line) -> [Point; 2] {
@@ -90,14 +95,75 @@ fn through(mouths: &[(Point, Point)]) -> bool {
         .any(|(a, _)| mouths.iter().any(|(b, _)| length(sub(*a, *b)) > MOUTHS))
 }
 
-/// What a passage covers of the ground: its lines, and a little on past each mouth.
-fn floor(group: &[&Street], mouths: &[(Point, Point)]) -> Vec<Shape> {
-    let lines = group.iter().flat_map(|s| stroke(&s.line, s.width));
-    let past = mouths.iter().filter_map(|(end, before)| {
-        let way = unit(sub(*end, *before))?;
-        Some(stroke(&vec![*end, along(*end, way, ON)], group[0].width))
-    });
-    lines.chain(past.flatten()).collect()
+/// The way on the ground that ends at a mouth, from there on.
+fn way_on(end: Point, ways: &Ways) -> Option<(Line, f64)> {
+    ways.streets
+        .iter()
+        .chain(&ways.lanes)
+        .filter(|on| on.line.len() >= 2)
+        .find_map(|on| {
+            let [first, last] = ends(&on.line);
+            if length(sub(first, end)) < MEETS {
+                Some((on.line.clone(), on.width))
+            } else if length(sub(last, end)) < MEETS {
+                Some((on.line.iter().rev().copied().collect(), on.width))
+            } else {
+                None
+            }
+        })
+}
+
+/// The square end that the map draws past where a line ends, `way` being where it heads.
+fn square_end(end: Point, way: Point, width: f64) -> Shape {
+    let half = width / 2.0 + 0.2;
+    boxed(end, way, [0.0, half], [-half, half])
+}
+
+/// One mouth: the passage bending into the way that goes on from it, and the square ends that the
+/// map draws on that way and on its tunnel, which would stick out of the bend.
+fn bend(end: Point, before: Point, width: f64, ways: &Ways) -> Option<(Vec<Shape>, [Shape; 2])> {
+    let back = unit(sub(before, end))?;
+    let from = along(end, back, length(sub(before, end)).min(ON));
+    let (on, on_width) = way_on(end, ways)?;
+    let mut line = vec![from];
+    line.extend(start(&on, ON));
+    let out = unit(sub(end, on[1]))?;
+    let ends = [
+        square_end(end, out, on_width),
+        square_end(end, unit(sub(end, before))?, width),
+    ];
+    Some((stroke(&line, width), ends))
+}
+
+/// What a passage covers of the ground, its lines bent into the ways at its mouths, and the square
+/// ends of those ways.
+fn floor(group: &[&Street], mouths: &[(Point, Point)], ways: &Ways) -> (Vec<Shape>, Vec<Shape>) {
+    let mut ground: Vec<Shape> = group
+        .iter()
+        .flat_map(|s| stroke(&s.line, s.width))
+        .collect();
+    let mut caps = Vec::new();
+    for (end, before) in mouths {
+        if let Some((joined, ends)) = bend(*end, *before, group[0].width, ways) {
+            ground.extend(joined);
+            caps.extend(ends);
+        }
+    }
+    (ground, caps)
+}
+
+/// The parts of the square ends that nothing else covers, to paint as land.
+fn spare(caps: Vec<Shape>, ground: &Vec<Shape>, walls: &Vec<Shape>, ways: &Ways) -> Vec<Shape> {
+    if caps.is_empty() {
+        return caps;
+    }
+    let drawn = ways.streets.iter().chain(&ways.lanes);
+    let others = drawn
+        .filter(|on| on.line.len() >= 2)
+        .flat_map(|on| stroke(&on.line, on.width))
+        .collect();
+    let left = difference(&union(&caps), ground);
+    difference(&difference(&left, walls), &union(&others))
 }
 
 pub(crate) fn passages(ways: &Ways) -> Passages {
@@ -113,16 +179,19 @@ pub(crate) fn passages(ways: &Ways) -> Passages {
     let rings = ways.buildings.iter().map(|ring| vec![ring.clone()]);
     let walls = union(&rings.collect());
     let inside = Cutter::new(&walls);
-    let mut drawn = Vec::new();
+    let (mut drawn, mut caps) = (Vec::new(), Vec::new());
     for group in joined(tunnels) {
         let mouths = mouths(&group, ways);
         if short_and_inside(&group, &inside) && through(&mouths) {
-            drawn.extend(floor(&group, &mouths));
+            let (ground, ends) = floor(&group, &mouths, ways);
+            drawn.extend(ground);
+            caps.extend(ends);
         }
     }
     let ground = union(&drawn);
     Passages {
         covered: intersection(&ground, &walls),
+        spare: spare(caps, &ground, &walls, ways),
         ground,
     }
 }
