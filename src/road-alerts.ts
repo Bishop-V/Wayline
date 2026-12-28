@@ -94,6 +94,16 @@ const cellsAround = cellLoader<{ alert: string }>({
 const partMetres = 4000;
 const retryMilliseconds = 30_000;
 
+/** What is on one part of the trip, or nothing when the server couldn't be asked. */
+async function alertsOnPart(trip: NavTrip, part: number, load: typeof cellsAround) {
+  const [from, to] = [part * partMetres, (part + 1) * partMetres];
+  const route = verticesBetween(trip, from, to);
+  if (!route.length) return [];
+  const { key, features } = await load(boundsOf(route));
+  // The loader falls back to a regional file, which no server has for these.
+  return key === 'regional' && !features.length ? undefined : roadAlertsOn(trip, features, from, to);
+}
+
 /** Keeps a drive's alerts filled in for the road ahead. Without a connection, or on an older server, there are none. */
 export function followRoadAlerts(alerts: DriveAlerts, load = cellsAround) {
   let trip: NavTrip | undefined;
@@ -101,15 +111,14 @@ export function followRoadAlerts(alerts: DriveAlerts, load = cellsAround) {
   let parts = new Map<number, number>();
 
   async function fill(wanted: NavTrip, part: number) {
-    const [from, to] = [part * partMetres, (part + 1) * partMetres];
-    const route = verticesBetween(wanted, from, to);
-    if (!route.length) return;
-    const { key, features } = await load(boundsOf(route));
+    parts.set(part, Infinity);
+    const found = await alertsOnPart(wanted, part, load);
     if (trip !== wanted) return;
-    if (key === 'regional' && !features.length) parts.set(part, Date.now() + retryMilliseconds);
-    else alerts.add(roadAlertsOn(wanted, features, from, to));
+    if (found) alerts.add(found);
+    else parts.set(part, Date.now() + retryMilliseconds);
   }
 
+  const waiting = (part: number) => (parts.get(part) ?? 0) > Date.now();
   return {
     start(next: NavTrip) {
       trip = next;
@@ -120,11 +129,8 @@ export function followRoadAlerts(alerts: DriveAlerts, load = cellsAround) {
     near(along: number) {
       if (!trip || !alerts.wantsRoad) return;
       const here = Math.floor(along / partMetres);
-      for (const part of [here, here + 1]) {
-        if (part * partMetres > trip.length || (parts.get(part) ?? 0) > Date.now()) continue;
-        parts.set(part, Infinity);
-        void fill(trip, part);
-      }
+      const last = Math.floor(trip.length / partMetres);
+      for (let part = here; part <= Math.min(here + 1, last); part++) if (!waiting(part)) void fill(trip, part);
     },
   };
 }

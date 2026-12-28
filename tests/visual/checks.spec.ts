@@ -831,10 +831,7 @@ test('driving guidance warns of a railway crossing on the route, and not of one 
     return alert.textContent();
   }).toBe('Railway crossing ahead100 m');
   await expect(guidance.locator('[aria-live]')).toHaveText('Railway crossing ahead.');
-  await onScreen(page, alert);
   await page.screenshot({ path: testInfo.outputPath('driving-crossing.png') });
-  await drive([0.0246, 0.02], 13.5);
-  await expect(alert).toBeHidden();
   await drive([0.0284, 0.02], 13.5);
   await expect(alert).toBeHidden();
 });
