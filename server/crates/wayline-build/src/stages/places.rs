@@ -30,7 +30,8 @@ impl Stage for Places {
     }
 
     fn version(&self) -> u32 {
-        1
+        // 2: a street with two names shows the first.
+        2
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

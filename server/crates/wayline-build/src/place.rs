@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use wayline_places::tags::{address, check_date, religion};
+use wayline_places::tags::{address, check_date, religion, street_names};
 pub(crate) use wayline_places::tags::{aliases, display_name, place_kind, wikidata};
 
 use crate::{
@@ -101,7 +101,7 @@ impl Place {
             _ => None,
         };
 
-        let has_street = tag("addr:housenumber").is_some() || tag("addr:street").is_some();
+        let has_street = tag("addr:housenumber").is_some() || street_names(tags).next().is_some();
 
         let aliases = aliases(tags, &name);
 
@@ -118,7 +118,7 @@ impl Place {
             area_m2,
             address: address(tags),
             street: has_street
-                .then(|| tag("addr:street").map(str::to_owned))
+                .then(|| street_names(tags).next().map(str::to_owned))
                 .flatten(),
             house_number: has_street
                 .then(|| tag("addr:housenumber").map(str::to_owned))
@@ -201,6 +201,19 @@ mod tests {
         assert_eq!(place.street.as_deref(), Some("Lindenstraße"));
         assert_eq!(place.wikidata.as_deref(), Some("Q123"));
         assert_eq!(place.last_edited.as_deref(), Some("2025-12-16"));
+    }
+
+    #[test]
+    fn a_street_with_two_names_shows_the_first() {
+        let place = Place::from_feature(&feature(&[
+            ("name", "Corner Café"),
+            ("amenity", "cafe"),
+            ("addr:housenumber", "118"),
+            ("addr:street", "8 Avenue SW; Stephen Avenue"),
+        ]))
+        .expect("a place");
+        assert_eq!(place.address.as_deref(), Some("118 8 Avenue SW"));
+        assert_eq!(place.street.as_deref(), Some("8 Avenue SW"));
     }
 
     #[test]

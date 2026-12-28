@@ -81,7 +81,8 @@ export function placeRecord(feature, localityKind) {
     || (tags.building && tags.building !== 'no' ? 'building' : undefined)
     || (tags.place && tags.wikidata ? localityKind : undefined);
   if (!kind || kind === 'no') return;
-  const street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
+  const streetName = tags['addr:street']?.split(';').map((name) => name.trim()).find(Boolean);
+  const street = [tags['addr:housenumber'], streetName].filter(Boolean).join(' ');
   const unit = tags['addr:unit'];
   const address = [
     street && unit ? street + ' #' + unit : street,
@@ -109,7 +110,7 @@ export function placeRecord(feature, localityKind) {
     point,
     areaM2,
     address: address || undefined,
-    street: street ? tags['addr:street'] : undefined,
+    street: street ? streetName : undefined,
     houseNumber: street ? tags['addr:housenumber'] : undefined,
     aliases: aliases.length ? aliases : undefined,
     cuisine: tags.cuisine,

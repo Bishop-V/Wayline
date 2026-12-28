@@ -13,6 +13,7 @@ use std::{
 
 use anyhow::Context as _;
 use osmpbf::{Element, ElementReader};
+use wayline_places::tags::street_names;
 use wayline_search::ESTIMATED_ID;
 
 use crate::{
@@ -297,6 +298,7 @@ fn estimate(street: &str, city: &str, number: u32, point: Point) -> Address {
         id: format!("{ESTIMATED_ID}{number}:{lat:.7},{lon:.7}"),
         house_number: number.to_string(),
         street: street.to_owned(),
+        other_streets: Vec::new(),
         place: None,
         unit: None,
         postcode: None,
@@ -481,7 +483,12 @@ fn read_lines(extract: &Path) -> anyhow::Result<Vec<Line>> {
                 values.all(|value| value == first).then(|| first.clone())
             };
             Some(Line {
-                street: shared("addr:street")?,
+                street: street_names(&BTreeMap::from([(
+                    "addr:street".to_owned(),
+                    shared("addr:street")?,
+                )]))
+                .next()?
+                .to_owned(),
                 city: shared("addr:city"),
                 step: line.step,
                 corners: read
@@ -513,6 +520,7 @@ mod tests {
             id: format!("osm:node:{number}"),
             house_number: number.to_owned(),
             street: street.to_owned(),
+            other_streets: Vec::new(),
             place: None,
             unit: None,
             postcode: None,
