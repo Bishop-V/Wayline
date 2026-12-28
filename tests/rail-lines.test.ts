@@ -78,9 +78,12 @@ test('each line keeps its mapped colour, and a very dark one is lifted on the da
     const out = made.value.evaluate({ zoom: 14 }, { type: 2, properties: colour ? { colour } : {} } as never) as { r: number; g: number; b: number };
     return [out.r, out.g, out.b].map((part) => Math.round(part * 255));
   };
-  assert.deepEqual(draw(false, 'blue'), [0, 0, 255]);
-  assert.deepEqual(draw(true, 'blue'), [115, 115, 255]);
-  assert.deepEqual(draw(true, 'red'), [255, 0, 0]);
+  assert.deepEqual(draw(false, '#0000ff'), [0, 0, 255]);
+  assert.deepEqual(draw(true, '#0000ff'), [115, 115, 255]);
+  // A plain colour name takes the shade the legend shows, not the browser's full-strength one.
+  assert.deepEqual(draw(false, 'blue'), [37, 91, 159]);
+  assert.deepEqual(draw(true, 'Red'), [186, 47, 80]);
+  assert.deepEqual(draw(false, 'teal'), [0, 128, 128]);
   assert.deepEqual(draw(true, '#ffd100'), [255, 209, 0]);
   assert.deepEqual(draw(false), [120, 76, 120]);
 });

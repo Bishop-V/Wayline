@@ -4,7 +4,7 @@ import region from '../config/region.json';
 import type { MapView } from './map-renderer';
 import type { Point } from './places';
 import { onlineBasemap } from './region';
-import { linesInView, railLinesOnce } from './rail-lines';
+import { lineShades, linesInView, railLinesOnce } from './rail-lines';
 import { transitLinesMinZoom } from './map-overlay-style';
 import type { FeatureCollection } from 'geojson';
 import { byId, element, externalLink, icon } from './ui';
@@ -16,8 +16,6 @@ import type { AqiScale, LayerChoice, MapDetail, MapLayerState, MapType, TravelMi
 const storageKey = 'wayline:map-layers';
 type Transit = { lightRail?: { network?: string; label?: string; lines?: Record<string, string> }; credit?: string };
 const transit = (region as { transit?: Transit }).transit;
-/** Softer shades for the colour names a region's rail lines use; any other CSS colour name works as it is. */
-const lineShades: Record<string, string> = { red: '#ba2f50', blue: '#255b9f', green: '#2e8b57', yellow: '#d4a017', orange: '#e07b24', purple: '#784c78' };
 
 export type TravelOrigin = { point: Point; label: string };
 export type MapLayersOptions = {

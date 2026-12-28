@@ -10,9 +10,16 @@ const OLD_RAIL_LINES = 'ctrain.geojson';
 /** The colour of a line whose mapped colour is missing or unreadable. */
 const PLAIN_LINE = '#784c78';
 
+/** Shades for lines mapped with a plain colour name, which a browser would draw at full strength. The legend uses them too. */
+export const lineShades: Record<string, string> = {
+  red: '#ba2f50', blue: '#255b9f', green: '#2e8b57', yellow: '#d4a017', orange: '#e07b24', purple: PLAIN_LINE,
+};
+
 /** Each line in its own mapped colour. On the dark map a very dark one is mixed with white, which keeps its hue. */
 export function railLineColor(dark: boolean): ExpressionSpecification {
-  const own: ExpressionSpecification = ['case', ['to-boolean', ['get', 'colour']], ['to-color', ['get', 'colour'], PLAIN_LINE], ['to-color', PLAIN_LINE]];
+  const mapped: ExpressionSpecification = ['match', ['downcase', ['to-string', ['get', 'colour']]],
+    ...Object.entries(lineShades).flat(), ['to-string', ['get', 'colour']]] as unknown as ExpressionSpecification;
+  const own: ExpressionSpecification = ['case', ['to-boolean', ['get', 'colour']], ['to-color', mapped, PLAIN_LINE], ['to-color', PLAIN_LINE]];
   if (!dark) return own;
   const part = (index: number): ExpressionSpecification => ['at', index, ['var', 'rgba']];
   const lifted = (index: number): ExpressionSpecification => ['+', part(index), ['*', 0.45, ['-', 255, part(index)]]];
