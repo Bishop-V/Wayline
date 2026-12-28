@@ -55,23 +55,33 @@ const knownLimits = ({ step, start, offsets, points, limits = [] }: NavStep) => 
   return limit || posted.none ? [{ at: start + offsets[index], point: points[index], limit }] : [];
 });
 
-/** Whether a limit is over so soon that its alert would run into the next one's. */
-const shortUntil = ({ at, limit }: Start, next: Start) => !!limit && next.at - at < metresPerSecond(limit) * shortStretchSeconds;
+/** Where a limit is lower than the one before it, or the first one known on its road. */
+type Drop = Start & { limit: SpeedLimit; before?: Start };
+
+function dropsOn(road: NavStep[]) {
+  const known = road.flatMap(knownLimits);
+  const starts = known.filter((start, index) => !index || !sameLimit(start, known[index - 1]));
+  return starts.flatMap(({ at, point, limit }, index): Drop[] => {
+    const before = index ? starts[index - 1] : undefined;
+    const drops = !before || lowerThan(limit, before.limit);
+    return limit && drops ? [{ at, point, limit, before }] : [];
+  });
+}
+
+/** Whether a limit drops again so soon that its alert would run into the next one's. */
+const runsInto = ({ at, limit }: Drop, next: Drop) =>
+  next.before?.at === at && next.at - at < metresPerSecond(limit) * shortStretchSeconds;
 
 /** The lower limits on one road. Limits that drop again right away are one alert, for the last of them. */
 function lowerLimitsOn(road: NavStep[]) {
-  const known = road.flatMap(knownLimits);
-  const starts = known.filter((start, index) => !index || !sameLimit(start, known[index - 1]));
   const alerts: DriveAlert[] = [];
-  let alerted: Start | undefined;
-  starts.forEach((start, index) => {
-    const { at, point, limit } = start;
-    const before = starts[index - 1];
-    if (!limit || at - road[0].start <= afterTurnMetres || index && !lowerThan(limit, before.limit)) return;
-    if (index && alerted === before && shortUntil(before, start)) alerts.at(-1)!.limit = limit;
-    else alerts.push({ kind: 'limit', at, point, limit, lower: index > 0 });
-    alerted = start;
-  });
+  let last: Drop | undefined;
+  for (const drop of dropsOn(road).filter(({ at }) => at - road[0].start > afterTurnMetres)) {
+    const { at, point, limit, before } = drop;
+    if (last && runsInto(last, drop)) alerts.at(-1)!.limit = limit;
+    else alerts.push({ kind: 'limit', at, point, limit, lower: !!before });
+    last = drop;
+  }
   return alerts;
 }
 
