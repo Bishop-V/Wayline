@@ -6719,66 +6719,6 @@
    "maxzoom": 17
   },
   {
-   "id": "roads_link",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "filter": [
-    "has",
-    "is_link"
-   ],
-   "paint": {
-    "line-color": [
-     "step",
-     [
-      "zoom"
-     ],
-     "#a9bbd3",
-     17,
-     "#aab9c9"
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.6
-     ],
-     [
-      "zoom"
-     ],
-     12,
-     0.4,
-     13,
-     0.8,
-     14,
-     1.7,
-     15,
-     3.5,
-     16,
-     8,
-     17,
-     18,
-     18,
-     36,
-     20,
-     144
-    ]
-   },
-   "layout": {
-    "line-join": "round",
-    "line-cap": [
-     "step",
-     [
-      "zoom"
-     ],
-     "round",
-     16,
-     "butt"
-    ]
-   },
-   "minzoom": 4
-  },
-  {
    "id": "roads_minor_service",
    "type": "line",
    "source": "basemap",
@@ -6922,6 +6862,66 @@
      1
     ]
    }
+  },
+  {
+   "id": "roads_link",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "has",
+    "is_link"
+   ],
+   "paint": {
+    "line-color": [
+     "step",
+     [
+      "zoom"
+     ],
+     "#a9bbd3",
+     17,
+     "#aab9c9"
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.6
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     0.4,
+     13,
+     0.8,
+     14,
+     1.7,
+     15,
+     3.5,
+     16,
+     8,
+     17,
+     18,
+     18,
+     36,
+     20,
+     144
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": [
+     "step",
+     [
+      "zoom"
+     ],
+     "round",
+     16,
+     "butt"
+    ]
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_minor",

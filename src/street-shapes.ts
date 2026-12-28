@@ -305,7 +305,7 @@ export function followStreetShapes(map: MapLibreMap) {
 
     const { corners, junctions, jointCaps } = streetCornersAndJunctions(streets);
     setFeatures(streetCornersSource, [
-      ...corners.map(({ ring }) => polygon(ring)),
+      ...corners.filter((c) => !c.service).map(({ ring }) => polygon(ring)),
       ...jointCaps.map((ring) => polygon(ring)),
     ]);
 

@@ -636,13 +636,23 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...sidewalkFills,
     ...(!lazyDetails ? surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetShapesZoom }, palette) : []),
   );
-  // At the curb, sidewalks lie over the streets, so a street drawn wider than it is never cuts one off, and one runs on
-  // over the mouth of a lane with lowered kerbs. Their edges stay under the streets, and bike lanes and crosswalks go on top.
-  if (lazyDetails) styled.splice(styled.findIndex((layer) => layer.id === bikeLanes.id), 0, ...curbSidewalkFills,
-    ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette, 'sidewalk', { omitConcreteJoints: true, cap: 'butt' }),
-    ...loweredKerbBaseLayers(curbSidewalksSource, palette, streetShapesZoom),
-    curbSlabJointsLayer(curbSidewalksSource, palette, streetShapesZoom),
-    loweredKerbWingsLayer(curbSidewalksSource, palette, streetShapesZoom));
+  // Keep service roads below all real streets by moving roads_link right before roads_minor.
+  const linkIndex = styled.findIndex((layer) => layer.id === 'roads_link');
+  const minorIndex = styled.findIndex((layer) => layer.id === 'roads_minor');
+  if (linkIndex >= 0 && minorIndex > linkIndex) {
+    const [linkLayer] = styled.splice(linkIndex, 1);
+    styled.splice(styled.findIndex((layer) => layer.id === 'roads_minor'), 0, linkLayer);
+  }
+  // At the curb, sidewalks sit above service alleys/driveways (with lowered kerbs) and below real streets and rounded
+  // corners, so the GPU cleanly clips every street edge and corner arc. Their outer border stays under roads_other.
+  if (lazyDetails) {
+    const insertAt = styled.findIndex((layer) => layer.id === 'roads_link' || layer.id === 'roads_minor');
+    styled.splice(insertAt, 0, ...curbSidewalkFills,
+      ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette, 'sidewalk', { omitConcreteJoints: true, cap: 'butt' }),
+      ...loweredKerbBaseLayers(curbSidewalksSource, palette, streetShapesZoom),
+      curbSlabJointsLayer(curbSidewalksSource, palette, streetShapesZoom),
+      loweredKerbWingsLayer(curbSidewalksSource, palette, streetShapesZoom));
+  }
   // Buildings cover the streets and paths on the ground, so a road or a footpath that runs into or under one stops at
   // its wall. Bridges still cross above them.
   const isBuilding = ({ id }: LayerSpecification) => id === 'buildings' || id === 'building_parts';

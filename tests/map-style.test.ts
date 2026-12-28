@@ -340,10 +340,11 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
       const op = paint['line-opacity'] ?? paint['fill-opacity'];
       assert.equal(typeof op, 'number', `${id} should have constant opacity`);
     }
-    // Those go over the streets, so a wide one never cuts them off, with their edges, bike lanes and crosswalks apart.
-    for (const road of ['roads_other', 'roads_minor', 'roads_major', 'roads_highway', 'street_corners']) assert.ok(at(road) < at('curb_sidewalks'), road);
+    // Curb sidewalks sit above service roads/driveways and below real streets and rounded corners so the GPU clips cleanly.
+    for (const road of ['roads_other', 'roads_minor_service', 'parking_aisles']) assert.ok(at(road) < at('curb_sidewalks'), road);
+    for (const road of ['roads_link', 'roads_minor', 'roads_major', 'roads_highway', 'street_corners']) assert.ok(at('curb_kerb_wings') < at(road), road);
     assert.ok(at('curb_sidewalks_edge') < at('roads_other'));
-    assert.ok(at('roads_other_cycleway') > at('curb_kerb_wings'));
+    assert.ok(at('roads_other_cycleway') > at('street_corners'));
     // Tunnels use subtle recessed slate fill with dashed casing close in.
     const tunnelFill = style.layers[at('roads_tunnels_minor')];
     const tunnelCasing = style.layers[at('roads_tunnels_minor_casing')];
