@@ -206,6 +206,14 @@ export function currentHours(value: string, now = new Date(), timeZone?: string)
   return { weekly: weekly.join('; '), closure };
 }
 
+/** Whether it never closes in an ordinary week, or undefined when its hours aren't known. */
+export function openAllDay(value?: string): boolean | undefined {
+  const hours = value?.trim();
+  if (!hours) return;
+  if (hours === '24/7') return true;
+  return parseWeeklyHours(hours)?.every((ranges) => ranges.some(({ start, end }) => start === 0 && end >= dayMinutes));
+}
+
 export function openingStatusAt(now = new Date(), timeZone?: string) {
   const { today, minute } = localWeekTime(now, timeZone);
   return (value?: string): boolean | undefined => {

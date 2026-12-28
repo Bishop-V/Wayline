@@ -6,7 +6,7 @@ import { extractCuisineOptions } from './cuisine-filter';
 import type { MapPlaceHover, MapView } from './map-renderer';
 import {
   browseCandidates as defaultBrowseCandidates, categories, kindLabel, nearestBeyond, nearestFirst, normalize,
-  parseCoordinates, partialBrowse, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse, unknownHoursBrowse } from './places';
+  noHoursBrowse, parseCoordinates, partialBrowse, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse, unknownHoursBrowse } from './places';
 import type { BrowseQuery, NearbySearchArea, Place, PlaceBounds, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
 import { renderRows, resultRow, suggestionSubtitle } from './place-results';
@@ -568,7 +568,8 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         }
         const category = browse.category ? categories[browse.category].title : browse.kind ? kindLabel({ kind: browse.kind }) : 'Places';
         const near = location?.name ? 'near ' + location.name : location ? 'nearby' : nearest.length ? 'near this area' : 'in this area';
-        const scope = browse.openNow ? (location?.name ? near + ' · Open now' : 'open now') : near;
+        const hours = browse.allDay ? 'open 24 hours' : browse.openNow ? 'open now' : '';
+        const scope = hours && location?.name ? near + ' · ' + hours.replace('o', 'O') : hours || near;
         placeHeading.textContent = (browse.cuisine ? host.browseCuisineLabel(browse.cuisine) : category) + ' ' + scope;
         placeHeading.hidden = false;
         // Places beyond the view show how far they are from the middle of the map, unless there's a better place to measure from.
@@ -610,13 +611,14 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         const statusText = [browse.nearMe && (location ? 'Near your location' : 'Location unavailable, showing this area'),
           !shown.length && candidates === unansweredBrowse ? 'Places couldn’t be loaded. Check your connection and try again.'
             : notHeld ? 'This server has no places for this area.'
-            : !shown.length && noHours ? 'Opening hours aren’t known for places here.'
+            : !shown.length && noHoursBrowse.has(candidates) ? 'Opening hours aren’t known for places here.'
+            : !shown.length && noHours ? `No places here are known to be ${browse.allDay ? 'open 24 hours' : 'open now'}.`
             : !shown.length && noRatings ? 'Ratings aren’t known for places here.'
             : !result.length && (nearest.length ? 'None in this area. Showing the nearest ones outside it.'
             : partial ? 'This area is too large to search all of. Zoom in to see more.'
             : bounds ? 'No matching places found.' : 'No matching places nearby.'),
           shown.length > 0 && noHours && 'Places with no known hours aren’t listed.'].filter(Boolean).join(' · ');
-        const hasActiveFilters = Boolean(browse.openNow || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);
+        const hasActiveFilters = Boolean(browse.openNow || browse.allDay || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);
         if (!shown.length && hasActiveFilters) {
           const clear = element('button', 'text-button explore-clear-filters', 'Clear filters');
           clear.type = 'button';

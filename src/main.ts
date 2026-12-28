@@ -151,7 +151,7 @@ const droppedPin = createDroppedPin(byId('dropped-pin'), {
 });
 const browseType = byId<HTMLSelectElement>('browse-type');
 const browseCategory = byId<HTMLSelectElement>('browse-category');
-const browseOpen = byId<HTMLInputElement>('browse-open-now');
+const browseHours = byId<HTMLSelectElement>('browse-hours');
 const browseRating = byId<HTMLSelectElement>('browse-rating');
 const browsePrice = byId<HTMLSelectElement>('browse-price');
 const browseCuisine = byId<HTMLSelectElement>('browse-cuisine');
@@ -1438,13 +1438,13 @@ function closeNearbyChooser(restoreFocus = false) {
 }
 
 function syncBrowseFilters() {
-  const category = activeBrowse?.category;
-  browseCategory.value = category ?? '';
-  browseOpen.checked = Boolean(activeBrowse?.openNow);
-  browseRating.value = String(activeBrowse?.minRating ?? '');
-  browsePrice.value = String(activeBrowse?.priceLevel ?? '');
-  browseCuisine.value = activeBrowse?.cuisine ?? '';
-  if (browseCuisine.parentElement && activeBrowse?.cuisine) browseCuisine.parentElement.hidden = false;
+  const { category = '', cuisine = '', minRating = '', priceLevel = '', allDay, openNow } = activeBrowse ?? {};
+  browseCategory.value = category;
+  browseHours.value = allDay ? 'all-day' : openNow ? 'now' : '';
+  browseRating.value = String(minRating);
+  browsePrice.value = String(priceLevel);
+  browseCuisine.value = cuisine;
+  if (browseCuisine.parentElement && cuisine) browseCuisine.parentElement.hidden = false;
   searchInput.placeholder = 'Search Wayline';
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-category]')) {
     button.setAttribute('aria-pressed', String(button.dataset.category === category));
@@ -2002,8 +2002,8 @@ browseCategory.addEventListener('change', () => {
   syncBrowseFilters();
   void searchPanel.run();
 });
-browseOpen.addEventListener('change', () => {
-  activeBrowse = { ...activeBrowse, openNow: browseOpen.checked };
+browseHours.addEventListener('change', () => {
+  activeBrowse = { ...activeBrowse, openNow: browseHours.value === 'now', allDay: browseHours.value === 'all-day' };
   void searchPanel.run();
 });
 browseRating.addEventListener('change', () => {

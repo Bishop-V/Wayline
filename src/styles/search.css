@@ -269,7 +269,7 @@
 }
 .browse-filters { font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
 .browse-filters > * { flex: none; }
-.browse-filters :is(select, .browse-open, button) {
+.browse-filters :is(select, button) {
   min-height: var(--chip-height);
   padding: 0.2rem 0.55rem;
   border: 1px solid var(--border);
@@ -277,7 +277,7 @@
   color: var(--ink);
   background: var(--panel);
 }
-.browse-filters :is(select, .browse-open, button):hover { background: var(--soft); }
+.browse-filters :is(select, button):hover { background: var(--soft); }
 .browse-filters select:disabled { color: var(--muted); }
 .search-results-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem; padding: 0.7rem 1rem; border-top: 1px solid var(--border); font-size: 0.8125rem; }
 .search-results-controls label { display: inline-flex; align-items: center; gap: 0.35rem; }
@@ -289,8 +289,6 @@
 .search-result-area .lucide { width: 15px; height: 15px; }
 #app:not(:has(#view-explore:not([hidden]))) .search-result-area { display: none; }
 @media (max-width: 600px) { .search-result-area { top: var(--after-categories); } }
-.browse-open { display: inline-flex; align-items: center; gap: 0.3rem; cursor: pointer; }
-.browse-open input { margin: 0; accent-color: var(--accent); }
 .browse-filters select { font: inherit; }
 .browse-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0.6rem; padding: 0.9rem 1rem; cursor: pointer; }
 .browse-card:is(:hover, :has(:focus-visible, .browse-place[aria-current="true"])) { background: var(--soft); }

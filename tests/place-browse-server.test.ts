@@ -102,6 +102,12 @@ test('says which lists left places out for unknown hours, or did not reach the w
     assert.deepEqual(open.map((place) => place.name), ['Café Estrela']);
     assert.equal(places.unknownHoursBrowse.has(open), true);
     assert.equal(places.partialBrowse.has(open), true);
+
+    answer.places.push({ id: 'osm:node:31', name: 'Night Café', kind: 'cafe', lat: 38.711, lon: -9.162, opening_hours: '24/7' } as typeof listed[number]);
+    const allDay = await places.browseCandidates({ category: 'coffee', allDay: true }, [-9.16, 38.71], around);
+    assert.deepEqual(allDay.map((place) => place.name).sort(), ['Café Estrela', 'Night Café']);
+    assert.equal(places.unknownHoursBrowse.has(allDay), true);
+    assert.equal(places.noHoursBrowse.has(allDay), false);
   } finally {
     answer.places.splice(0, answer.places.length, ...listed);
     delete (answer as { partial?: boolean }).partial;
