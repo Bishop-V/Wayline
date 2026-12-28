@@ -246,7 +246,7 @@ fn open(extract: &Path) -> anyhow::Result<ElementReader<impl std::io::Read + Sen
     ElementReader::from_path(extract).with_context(|| format!("opening {}", extract.display()))
 }
 
-fn read_alerts(extract: &Path) -> anyhow::Result<Found> {
+fn read_marked(extract: &Path) -> anyhow::Result<Marked> {
     let mut marked = Marked::default();
     open(extract)?
         .for_each(|element| {
@@ -256,30 +256,39 @@ fn read_alerts(extract: &Path) -> anyhow::Result<Found> {
             }
         })
         .context("reading the extract's nodes and roads")?;
+    Ok(marked)
+}
 
+/// Where the nodes of the marked roads are.
+fn read_positions(extract: &Path, marked: &Marked) -> anyhow::Result<HashMap<i64, [f64; 2]>> {
     let needed: HashSet<i64> = marked
         .lines
         .iter()
         .flat_map(|(_, refs)| refs.iter().copied())
         .collect();
-    let mut positions: HashMap<i64, [f64; 2]> = HashMap::with_capacity(needed.len());
-    if !needed.is_empty() {
-        open(extract)?
-            .for_each(|element| {
-                each_node(&element, |id, at, _| {
-                    if needed.contains(&id) {
-                        positions.insert(id, degrees(at));
-                    }
-                });
-            })
-            .context("reading the extract's road nodes")?;
+    let mut positions = HashMap::with_capacity(needed.len());
+    if needed.is_empty() {
+        return Ok(positions);
     }
+    open(extract)?
+        .for_each(|element| {
+            each_node(&element, |id, at, _| {
+                if needed.contains(&id) {
+                    positions.insert(id, degrees(at));
+                }
+            });
+        })
+        .context("reading the extract's road nodes")?;
+    Ok(positions)
+}
 
+fn read_alerts(extract: &Path) -> anyhow::Result<Found> {
+    let marked = read_marked(extract)?;
+    let positions = read_positions(extract, &marked)?;
     let mut found = Found::default();
     for (id, alerts, at) in &marked.points {
-        for &alert in alerts.iter().filter(|alert| marked.stands(*id, **alert)) {
-            found.add(alert, &[degrees(*at)]);
-        }
+        let standing = alerts.iter().filter(|alert| marked.stands(*id, **alert));
+        standing.for_each(|alert| found.add(*alert, &[degrees(*at)]));
     }
     for (alerts, refs) in &marked.lines {
         // An extract can cut a road short; the part inside it still counts.
@@ -289,8 +298,8 @@ fn read_alerts(extract: &Path) -> anyhow::Result<Found> {
             .copied()
             .collect();
         line.dedup();
-        for &alert in alerts.iter().filter(|_| line.len() >= 2) {
-            found.add(alert, &line);
+        if line.len() >= 2 {
+            alerts.iter().for_each(|alert| found.add(*alert, &line));
         }
     }
     Ok(found)
