@@ -288,21 +288,27 @@ function rankMatches(input: string, center: Point, places: Place[]) {
 
 /**
  * Suggestions with the names that begin with what was typed first, the best known of them leading, as someone typing
- * "water" is likelier to want Waterfront Station than a Blue Water Cafe. A town, region or country called exactly what
- * was typed leads them all, unless a place here has that name and the town is somewhere else. The rest, and other
- * places found beyond the area, keep the order they came in. A name repeated at the same spot, such as a station's
- * entrances, is listed once.
+ * "water" is likelier to want Waterfront Station than a Blue Water Cafe. Ahead of those come places called exactly that,
+ * and ahead of all a town, region or country called that, or a station called that with or without the word "station",
+ * unless the places here with that name are somewhere else. The rest, and other places found beyond the area, keep the
+ * order they came in. A name repeated at the same spot, such as a station's entrances, is listed once.
  */
 export function orderSuggestions(input: string, places: Place[], limit: number) {
   const query = normalize(input);
   const kept: Place[] = [];
-  const called = places.filter((place) => normalize(place.name) === query);
-  const here = called.filter((place) => place.source !== 'world');
-  // A result of the server's with no kind of its own is a town or a larger area ("locality").
-  const towns = new Set(called.filter((place) => place.source === 'world' && place.kind === 'locality'
-    && (!here.length || here.some(({ point }) => metres(proximityTo(point)(place.point)) <= nearbyReachMetres))));
-  const order = (place: Place) => towns.has(place) ? -1
-    : place.source !== 'world' && normalize(place.name).startsWith(query) ? importance(place) : Infinity;
+  const here = places.filter((place) => place.source !== 'world' && normalize(place.name).startsWith(query));
+  const exactly = here.filter((place) => normalize(place.name) === query);
+  const beside = ({ point }: Place, others: Place[]) => !others.length
+    || others.some((other) => metres(proximityTo(other.point)(point)) <= nearbyReachMetres);
+  const leads = (place: Place) => {
+    if (place.source !== 'world') return false;
+    const name = normalize(place.name);
+    // A result of the server's with no kind of its own is a town or a larger area ("locality").
+    if (place.kind === 'locality') return name === query && beside(place, exactly);
+    return railKinds.has(place.kind) && [name, name + ' station'].includes(query) && beside(place, here);
+  };
+  const order = (place: Place) => leads(place) ? -10 : !here.includes(place) ? Infinity
+    : importance(place) - (exactly.includes(place) ? 5 : 0);
   for (const { place } of places.map((item) => ({ place: item, order: order(item) }))
     .sort((a, b) => a.order === b.order ? 0 : a.order - b.order)) {
     if (kept.some((other) => normalize(other.name) === normalize(place.name)
