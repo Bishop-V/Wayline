@@ -34,24 +34,20 @@ export function suggestionSubtitle(
 }
 
 /** A name with the parts that were typed in bold, so it's clear why it is listed. */
-export function typedInBold(name: string, typed: string) {
+export function typedInBold(name: string, typed: string): (Node | string)[] {
   // One plain letter for each of the name's, so that places in the two match up: "Café" is found by "cafe".
-  const plain = Array.from(name, (letter) => letter.normalize('NFD')[0].toLowerCase());
-  const bold = plain.map(() => false);
-  for (const word of new Set(normalize(typed).split(' ').filter(Boolean))) {
-    for (let at = 0; at + word.length <= plain.length; at++) {
-      if (at && /[\p{L}\p{N}]/u.test(plain[at - 1])) continue;
-      if (plain.slice(at, at + word.length).join('') === word) bold.fill(true, at, at + word.length);
-    }
-  }
-  const parts: Node[] = [];
   const letters = Array.from(name);
-  for (let start = 0, end = 0; start < letters.length; start = end) {
-    while (end < letters.length && bold[end] === bold[start]) end++;
-    const text = letters.slice(start, end).join('');
-    parts.push(bold[start] ? element('b', '', text) : document.createTextNode(text));
+  const plain = letters.map((letter) => letter.normalize('NFD')[0].toLowerCase()).join('');
+  const words = normalize(typed).split(' ').filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!words.length) return [name];
+  const parts: (Node | string)[] = [];
+  let end = 0;
+  // Only at the start of a word. What is typed has nothing but letters and digits once normalized.
+  for (const { 0: { length }, index } of plain.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|')})`, 'gu'))) {
+    parts.push(letters.slice(end, index).join(''), element('b', '', letters.slice(index, index + length).join('')));
+    end = index + length;
   }
-  return parts;
+  return [...parts, letters.slice(end).join('')];
 }
 
 export function resultRow(glyph: Element, title: string, subtitle: string | undefined, choose: () => void, note?: string, typed = '') {

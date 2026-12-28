@@ -1305,6 +1305,12 @@ function syncAreaButton() {
   searchResultArea.hidden = !hasFullResults() || refreshSearch.checked || !searchPanel.mapMoved;
 }
 
+/** Brings the results up to date with where the map has moved to. */
+function followMap() {
+  searchPanel.refreshArea();
+  syncAreaButton();
+}
+
 function syncResultsMode() {
   const showingResults = hasFullResults();
   byId('app').toggleAttribute('data-browsing-category', showingResults);
@@ -2446,10 +2452,7 @@ async function startMap() {
   mapLayers.attach();
   mapView.onMoveEnd(() => mapLayers.moved());
   mapView.showStopNames(stopNames);
-  mapView.onMoveEnd(() => {
-    searchPanel.refreshArea();
-    syncAreaButton();
-  });
+  mapView.onMoveEnd(followMap);
   mapView.onMoveEnd(areaWeather.show);
   areaWeather.show();
   const updateZoomButtons = () => syncZoomButtons(mapView, byId<HTMLButtonElement>('zoom-in'), byId<HTMLButtonElement>('zoom-out'));
