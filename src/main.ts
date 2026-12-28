@@ -41,8 +41,8 @@ import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPre
 import { formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
 import { decodeLine, geocode, nearbyAddress, routeDistance } from './motis';
-import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
-import type { DriveAvoidOption } from './drive-options';
+import { avoidFor, parseAvoid, readAvoid, saveAvoid } from './route-avoid';
+import type { AvoidOption } from './route-avoid';
 import { panelKey, parseAddress, readLinkedStop, writeLinkedStop } from './address';
 import type { AddressPanel } from './address';
 import { accountInAddress, createAddressBar, editorInAddress } from './address-bar';
@@ -614,7 +614,7 @@ function directionsLink() {
     stops,
     mode: mode(),
     ...((timing === 'depart' || timing === 'arrive') && routeDate.value ? { timing: { kind: timing, at: routeDate.value } } : {}),
-    avoid: parseDriveAvoid(form.getAll('drive-avoid')),
+    avoid: parseAvoid(form.getAll('avoid')),
     preference: String(form.get('route-preference') ?? ''),
   };
   const url = new URL(location.href);
@@ -1188,8 +1188,10 @@ async function openSharedRoute() {
     const places = await Promise.all(link.stops.map((stop) => stop.here ? undefined : sharedStop(stop)));
     if (request !== shareRequest) return true;
     setMode(link.mode);
-    for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
-      input.checked = link.avoid?.includes(input.value as DriveAvoidOption) ?? false;
+    for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="avoid"]')) {
+      // What the link's way of travelling can't avoid keeps the choice made here.
+      if (!avoidFor(link.mode, [input.value as AvoidOption]).length) continue;
+      input.checked = link.avoid?.includes(input.value as AvoidOption) ?? false;
     }
     directions.reset();
     routeStatus.textContent = '';
@@ -2105,14 +2107,11 @@ routeForm.addEventListener('submit', (event) => { event.preventDefault(); void d
 routeForm.addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const modeChanged = input.name === 'mode';
-  const avoidChanged = input.name === 'drive-avoid';
+  const avoidChanged = input.name === 'avoid';
   const preferenceChanged = input.name === 'route-preference' || input.name === 'transit-service' || avoidChanged;
   if (!modeChanged && !preferenceChanged && event.target !== routeDate && event.target !== routeTiming) return;
   if (avoidChanged) {
-    saveDriveAvoid(
-      [...routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]:checked')]
-        .map((choice) => choice.value as DriveAvoidOption),
-    );
+    saveAvoid(parseAvoid([...routeForm.querySelectorAll<HTMLInputElement>('input[name="avoid"]:checked')].map(({ value }) => value)));
   }
   if (event.target === routeTiming) syncRouteTiming();
   if (modeChanged) {
@@ -2518,9 +2517,9 @@ function openFromAddress() {
 }
 setupTooltips(byId('control-tooltip'));
 showTheme();
-const rememberedAvoid = new Set(readDriveAvoid());
-for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
-  input.checked = rememberedAvoid.has(input.value as DriveAvoidOption);
+const rememberedAvoid = new Set(readAvoid());
+for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="avoid"]')) {
+  input.checked = rememberedAvoid.has(input.value as AvoidOption);
 }
 routeStops.update();
 setPanelOpen(true);

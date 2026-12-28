@@ -51,7 +51,7 @@ beforeEach(() => {
   respond = undefined;
 });
 
-test('costingOptions sends avoid options only for CAR and leaves WALK and BIKE unchanged', () => {
+test('costingOptions sends each way of travelling only what it can avoid', () => {
   assert.deepEqual(valhalla.costingOptions('CAR', { transitServices: [], preference: 'recommended' }), {});
   assert.deepEqual(valhalla.costingOptions('CAR', {
     transitServices: [],
@@ -95,6 +95,14 @@ test('valhallaRoutes asks the Wayline API first with avoid options in any city',
   assert.deepEqual(capturedRequests[0].body.avoid, ['highways', 'tolls']);
   assert.ok(capturedRequests[0].body.units);
   assert.ok(capturedRequests[0].body.language);
+});
+
+test('a route keeps what it was to avoid and still has', async () => {
+  respond = () => Response.json({ code: 'Ok', routes: [{ distance: 500, duration: 400, legs: [], avoid_unmet: ['stairs', 'later'] }] });
+  const options = { transitServices: [], preference: 'recommended' as const, avoid: ['stairs', 'tolls'] as const };
+  const [route] = await valhalla.valhallaRoutes({ points: [[2.34, 48.88], [2.35, 48.89]], mode: 'WALK', options });
+  assert.deepEqual(capturedRequests[0].body.avoid, ['stairs']);
+  assert.deepEqual(valhalla.routeToJourney(route, [], 'WALK', { kind: 'now' }, options).avoidUnmet, ['stairs']);
 });
 
 test('valhallaRoutes falls back to /api/valhalla/route when the routing module is absent', async () => {
@@ -165,14 +173,14 @@ test('valhallaRoutes surfaces outside-coverage and no-route without calling /api
   assert.equal(capturedRequests.length, 1);
 });
 
-test('index.html has driving Avoid checkboxes for tolls, highways and ferries', () => {
+test('index.html has Avoid checkboxes for each way of travelling', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const parsed = new win.DOMParser().parseFromString(html, 'text/html');
-  const avoidGroup = parsed.getElementById('route-drive-avoid');
+  const avoidGroup = parsed.getElementById('route-avoid');
   assert.ok(avoidGroup);
   assert.equal(avoidGroup.hasAttribute('hidden'), true);
   assert.ok(parsed.getElementById('route-options')?.contains(avoidGroup));
-  const values = [...avoidGroup.querySelectorAll('input[name="drive-avoid"]')]
-    .map((input) => input.getAttribute('value'));
-  assert.deepEqual(values, ['tolls', 'highways', 'ferries']);
+  const values = [...avoidGroup.querySelectorAll('input[name="avoid"]')]
+    .map((input) => [input.closest('label')?.getAttribute('data-avoid-mode'), input.getAttribute('value')]);
+  assert.deepEqual(values, [['CAR', 'tolls'], ['CAR', 'highways'], ['CAR', 'ferries'], ['CAR', 'unpaved'], ['BIKE', 'busy-roads'], ['WALK', 'stairs']]);
 });

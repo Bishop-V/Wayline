@@ -201,11 +201,14 @@
                       <label><input type="checkbox" name="transit-service" value="HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN"> Train</label>
                       <label><input type="checkbox" name="transit-service" value="TRAM"> Tram and light rail</label>
                     </fieldset>
-                    <fieldset id="route-drive-avoid" hidden>
+                    <fieldset id="route-avoid" hidden>
                       <legend>Avoid</legend>
-                      <label><input type="checkbox" name="drive-avoid" value="tolls"> Tolls</label>
-                      <label><input type="checkbox" name="drive-avoid" value="highways"> Highways</label>
-                      <label><input type="checkbox" name="drive-avoid" value="ferries"> Ferries</label>
+                      <label data-avoid-mode="CAR"><input type="checkbox" name="avoid" value="tolls"> Tolls</label>
+                      <label data-avoid-mode="CAR"><input type="checkbox" name="avoid" value="highways"> Highways</label>
+                      <label data-avoid-mode="CAR"><input type="checkbox" name="avoid" value="ferries"> Ferries</label>
+                      <label data-avoid-mode="CAR"><input type="checkbox" name="avoid" value="unpaved"> Unpaved roads</label>
+                      <label data-avoid-mode="BIKE"><input type="checkbox" name="avoid" value="busy-roads"> <span>Busy roads<small class="muted">By type of road, not live traffic</small></span></label>
+                      <label data-avoid-mode="WALK"><input type="checkbox" name="avoid" value="stairs"> Stairs</label>
                     </fieldset>
                     <fieldset id="route-preferences">
                       <legend>Prefer</legend>

@@ -71,7 +71,7 @@ pub(crate) fn valid_language(tag: &str) -> bool {
         })
 }
 
-fn costing(mode: StreetMode) -> &'static str {
+pub(crate) fn costing(mode: StreetMode) -> &'static str {
     match mode {
         StreetMode::Drive => "auto",
         StreetMode::Bike => "bicycle",
@@ -162,6 +162,33 @@ pub(crate) fn add_speed_limits(request: &RouteRequest, body: &mut Value) {
     }
 }
 
+/// Whether something to avoid is for this way of travelling.
+pub(crate) fn applies(avoid: RouteAvoid, mode: StreetMode) -> bool {
+    match avoid {
+        RouteAvoid::Tolls | RouteAvoid::Highways | RouteAvoid::Ferries | RouteAvoid::Unpaved => {
+            matches!(mode, StreetMode::Drive)
+        }
+        RouteAvoid::BusyRoads => matches!(mode, StreetMode::Bike),
+        RouteAvoid::Stairs => matches!(mode, StreetMode::Walk),
+    }
+}
+
+/// Whether the engine is told to leave unpaved roads out altogether.
+pub(crate) fn leaves_out_unpaved(request: &RouteRequest) -> bool {
+    request.avoid.contains(&RouteAvoid::Unpaved) && applies(RouteAvoid::Unpaved, request.mode)
+}
+
+/// Lets a driving request built by [`route_body`] use unpaved roads after all.
+pub(crate) fn allow_unpaved(body: &mut Value) {
+    if let Some(options) = body["costing_options"]["auto"].as_object_mut() {
+        options.remove("exclude_unpaved");
+    }
+}
+
+/// How many seconds of extra walking a flight of stairs is worth avoiding: an hour, so stairs are
+/// left only where the way round is no use to anyone.
+const STAIRS_PENALTY_S: u32 = 3600;
+
 fn costing_options(request: &RouteRequest) -> Result<Value, ApiProblem> {
     let mut options = Map::new();
     let preference = request.preference.unwrap_or(RoutePreference::Fastest);
@@ -183,17 +210,21 @@ fn costing_options(request: &RouteRequest) -> Result<Value, ApiProblem> {
         (_, RoutePreference::FewerHills) => return wrong("fewer-hills", "cycling"),
         (_, RoutePreference::Accessible) => return wrong("accessible", "walking"),
     }
-    match request.mode {
-        StreetMode::Drive => {
-            for avoid in &request.avoid {
-                let key = match avoid {
-                    RouteAvoid::Tolls => "use_tolls",
-                    RouteAvoid::Highways => "use_highways",
-                    RouteAvoid::Ferries => "use_ferry",
-                };
-                options.insert(key.to_owned(), json!(0));
-            }
+    for avoid in &request.avoid {
+        if !applies(*avoid, request.mode) {
+            continue;
         }
+        let (key, value) = match avoid {
+            RouteAvoid::Tolls => ("use_tolls", json!(0)),
+            RouteAvoid::Highways => ("use_highways", json!(0)),
+            RouteAvoid::Ferries => ("use_ferry", json!(0)),
+            RouteAvoid::Unpaved => ("exclude_unpaved", json!(true)),
+            RouteAvoid::BusyRoads => ("use_roads", json!(0)),
+            RouteAvoid::Stairs => ("step_penalty", json!(STAIRS_PENALTY_S)),
+        };
+        options.insert(key.to_owned(), value);
+    }
+    match request.mode {
         StreetMode::Bike => {
             options.insert("bicycle_type".to_owned(), json!("hybrid"));
             let hills = if preference == RoutePreference::FewerHills {
@@ -203,7 +234,7 @@ fn costing_options(request: &RouteRequest) -> Result<Value, ApiProblem> {
             };
             options.insert("use_hills".to_owned(), json!(hills));
         }
-        StreetMode::Walk => {}
+        StreetMode::Drive | StreetMode::Walk => {}
     }
     Ok(Value::Object(options))
 }
