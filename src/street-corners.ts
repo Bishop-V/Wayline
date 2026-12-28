@@ -239,6 +239,8 @@ export function streetCornersAndJunctions(streets: Street[]): {
     ];
     return near(arcMid).some((seg) => nearest(arcMid, seg).distance < streets[seg.street].width / 2 - 0.4);
   };
+  const tipOffCurb = (pt: Position) =>
+    !near(pt).some((seg) => Math.abs(nearest(pt, seg).distance - streets[seg.street].width / 2) <= 1.2);
   for (const point of candidates(streets, segments)) {
     if (done.has(point)) continue;
     const nearSegs = near(point);
@@ -250,7 +252,7 @@ export function streetCornersAndJunctions(streets: Street[]): {
     if (capRadius !== undefined && capRadius >= 1.5) jointCaps.push(jointDisc(point, capRadius));
     if (arms.length >= 3) {
       for (const corner of junctionFillets(arms, point)) {
-        if (!insideRoadbed(corner)) corners.push(corner);
+        if (!insideRoadbed(corner) && !tipOffCurb(corner.start) && !tipOffCurb(corner.end)) corners.push(corner);
       }
     }
   }

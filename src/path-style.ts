@@ -149,7 +149,7 @@ export function loweredKerbWingsLayer(source: string, palette: Palette, minzoom:
     layout: { 'line-cap': 'butt' },
     paint: {
       'line-color': palette.kerbWing,
-      'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], minzoom, 0.75, 18.5, 1.0, 20, 1.8],
+      'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], minzoom, 0.7, 18.5, 0.9, 20, 1.5],
       'line-opacity': 1,
     },
   };
