@@ -272,7 +272,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     const frame = Symbol();
     categoryFrame = frame;
     const points = host.nearbySearchArea()?.bounds
-      ?? placesToFrame(host.browseLocation()?.point ?? host.biasPoint(), places)
+      ?? placesToFrame(host.browseLocation()?.point ?? host.biasPoint(), places, renderer.browseViewport()?.mapBounds)
         .slice(0, resultsPageSize).map(({ point }) => point).filter(host.onMap);
     renderer.fitPoints(points, () => {
       if (categoryFrame !== frame) return;
