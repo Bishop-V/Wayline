@@ -208,11 +208,13 @@ test('a sidewalk stops at the curbs of a street it goes over, and runs on over a
   assert.equal(across([{ ...side, service: true } as ReturnType<typeof street>]).length, 1);
 });
 
-test('a T-junction stem does not cut the continuous sidewalk on the far side', () => {
-  const stem = street(8, [0, 0], [0, -40]);
-  const through = street(10, [-50, 0], [50, 0]);
-  const pieces = curbSidewalks([through, stem], [], 2.7).lines([{ line: [[-40, 6], [40, 6]] }]);
+test('a T-junction stem does not cut or bulge the continuous sidewalk on the far side', () => {
+  const stem = street(11.7, [0, 0], [0, -40]);
+  const through = street(7, [-50, 0], [50, 0]);
+  const target = 3.5 + 2.7 / 2 - curbOverlap;
+  const pieces = curbSidewalks([through, stem], [], 2.7).lines([{ line: [[-40, 5], [40, 5]] }]);
   assert.equal(pieces.length, 1);
+  assert.ok(pieces[0].line.every(([, y]) => Math.abs(y - target) < 0.05), `expected flat curb at y=${target}`);
 });
 
 test('a sidewalk along a street stays whole where another street is drawn over it', () => {

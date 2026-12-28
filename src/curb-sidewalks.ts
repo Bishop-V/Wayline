@@ -142,9 +142,21 @@ function cornerGrid(corners: Corner[], margin: number) {
 }
 
 /** Where a sidewalk of this half width sits against a street's straight curb (tucked under by `curbOverlap`). */
-function besideStreet(point: Position, half: number, segment: Segment, street: Street): Curb | undefined {
+function besideStreet(
+  point: Position,
+  half: number,
+  segment: Segment,
+  street: Street,
+  terminal: { start: boolean; end: boolean },
+): Curb | undefined {
   const { t, distance } = nearest(point, segment);
   if (distance < touch) return;
+  const dir = unit(sub(segment.b, segment.a));
+  if (dir) {
+    // At a T-junction stem end that terminates on another street, don't let its butt-capped end bulge the far-side curb.
+    if (t <= 1e-4 && segment.at === 0 && terminal.start && dot(sub(point, segment.a), [-dir[0], -dir[1]]) > 0.15) return;
+    if (t >= 1 - 1e-4 && segment.at === street.line.length - 2 && terminal.end && dot(sub(point, segment.b), dir) > 0.15) return;
+  }
   const reach = Math.max(0.1, street.width / 2 + half - curbOverlap);
   const centre = along(segment.a, sub(segment.b, segment.a), t);
   return { gap: distance - (street.width / 2 + half), beside: along(centre, sub(point, centre), reach / distance) };
@@ -290,6 +302,12 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
   const streetSegments = segmentsOf(streets);
   const near = segmentGrid(streetSegments, widest + half + maxStreetHalf);
   const stubGrid = segmentGrid(streetSegments, maxStreetHalf + half + 2);
+  const meetsOtherStreet = (pt: Position, streetIdx: number) =>
+    stubGrid(pt).some((seg) => seg.street !== streetIdx && nearest(pt, seg).distance <= streets[seg.street].width / 2 + 0.5);
+  const terminalJunctions = streets.map((st, idx) => ({
+    start: st.line.length >= 2 && meetsOtherStreet(st.line[0], idx),
+    end: st.line.length >= 2 && meetsOtherStreet(st.line[st.line.length - 1], idx),
+  }));
   const nearCorners = cornerGrid(corners, widest + 2);
   const swCorners = corners.flatMap((corner) => {
     const sw = cornerSidewalk(corner, half);
@@ -333,7 +351,7 @@ export function curbSidewalks(allStreets: Street[], allCorners: Corner[], width:
   const curb = (point: Position) => {
     const localCorners = nearCorners(point);
     return nearestCurb([
-      ...near(point).map((segment) => besideStreet(point, half, segment, streets[segment.street])),
+      ...near(point).map((segment) => besideStreet(point, half, segment, streets[segment.street], terminalJunctions[segment.street])),
       ...localCorners.map((corner) => besideCorner(point, half, corner)),
     ], half);
   };
