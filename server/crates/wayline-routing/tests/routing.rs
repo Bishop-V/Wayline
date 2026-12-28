@@ -48,15 +48,17 @@ fn record(fake: &Shared_, path: &str, headers: HeaderMap, body: &Bytes) -> Optio
     fake.bodies
         .push(serde_json::from_slice(body).unwrap_or(Value::Null));
     fake.headers.push(headers);
-    let paved_only = &fake.bodies.last()?["costing_options"]["auto"]["exclude_unpaved"];
-    if fake.only_unpaved && *paved_only == true {
-        return Some(NO_PATH);
-    }
     fake.error
 }
 
 async fn route(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> Response {
-    match record(&fake, "/route", headers, &body) {
+    let error = record(&fake, "/route", headers, &body);
+    let only_unpaved = fake
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .only_unpaved;
+    let paved_only = String::from_utf8_lossy(&body).contains(r#""exclude_unpaved":true"#);
+    match error.or((only_unpaved && paved_only).then_some(NO_PATH)) {
         Some(error) => (
             StatusCode::BAD_REQUEST,
             [(header::CONTENT_TYPE, "application/json")],
