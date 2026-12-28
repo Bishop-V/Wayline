@@ -11,30 +11,35 @@ const unit = (v: Position): Position | undefined => {
   return size > 1e-9 ? [v[0] / size, v[1] / size] : undefined;
 };
 
+/** Every `spacing` metres from `from`, as far as `to`. */
+function every(spacing: number, from: number, to: number): number[] {
+  const places: number[] = [];
+  for (let s = from; s <= to; s += spacing) places.push(s);
+  return places;
+}
+
+/** The joints between slabs that share out the way from `from` to `to` evenly, each about `spacing` long. */
+function shared(spacing: number, from: number, to: number): number[] {
+  const slabs = Math.max(1, Math.round((to - from) / spacing));
+  return Array.from({ length: slabs - 1 }, (_, i) => from + (to - from) * (i + 1) / slabs);
+}
+
 /**
  * How far along a sidewalk its joints go. Slabs are laid outward from each lowered kerb, and shared out evenly between
  * two of them, so none beside a kerb is left as a sliver. A sidewalk without one is laid from its start.
  */
 function jointPlaces(total: number, spacing: number, kerbs: LoweredKerb[]): number[] {
+  const end = total - 0.8;
+  if (!kerbs.length) return every(spacing, Math.min(spacing * 0.5, 1.2), end);
   // Halfway up each flare, where the kerb's side crosses the middle of the sidewalk.
   const sides = kerbs.map(({ on, halfSpan, wingSpan }) => ({ from: on.at - (halfSpan + wingSpan) / 2, to: on.at + (halfSpan + wingSpan) / 2 }))
     .sort((a, b) => a.from - b.from);
-  const places: number[] = [];
-  if (!sides.length) {
-    for (let s = Math.min(spacing * 0.5, 1.2); s <= total - 0.8; s += spacing) places.push(s);
-    return places;
-  }
-  for (let s = sides[0].from - spacing; s >= 0.8; s -= spacing) places.unshift(s);
-  for (const [i, { to }] of sides.entries()) {
-    const next = sides[i + 1]?.from;
-    if (next === undefined) {
-      for (let s = to + spacing; s <= total - 0.8; s += spacing) places.push(s);
-    } else {
-      const slabs = Math.max(1, Math.round((next - to) / spacing));
-      for (let slab = 1; slab < slabs; slab++) places.push(to + (next - to) * slab / slabs);
-    }
-  }
-  return places;
+  return [
+    // Back from the first kerb to the start.
+    ...every(spacing, spacing - sides[0].from, -0.8).map((s) => -s).reverse(),
+    ...sides.slice(1).flatMap(({ from }, i) => shared(spacing, sides[i].to, from)),
+    ...every(spacing, sides[sides.length - 1].to + spacing, end),
+  ];
 }
 
 /**
