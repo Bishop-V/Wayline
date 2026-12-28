@@ -140,6 +140,12 @@ export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] 
   ];
 }
 
+/** A way through a building, faint over it: the ground under it is drawn with the streets. */
+export function streetPassageLayers(palette: Palette): LayerSpecification[] {
+  const through = area('street_passage', 'passage', palette.streetClose);
+  return [{ ...through, paint: { 'fill-color': palette.streetClose, 'fill-opacity': 0.45 } } as LayerSpecification];
+}
+
 /** The colour of what a sidewalk is made of (0), or of the lines on it (1). */
 function surface(palette: Palette, shade: 0 | 1, usual: string) {
   const made = Object.entries(palette.surfaces).map(([name, shades]) => [name, shades[shade]]);

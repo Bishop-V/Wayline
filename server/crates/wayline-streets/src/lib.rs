@@ -21,6 +21,9 @@ mod deck;
 mod kerb;
 pub mod markings;
 mod mvt;
+mod passage;
+#[cfg(test)]
+mod passage_tests;
 #[cfg(test)]
 mod path_tests;
 mod plane;
@@ -149,6 +152,8 @@ pub struct Ways {
     pub squares: Vec<Styled<Shape>>,
     /// Streets in tunnels.
     pub tunnels: Vec<Street>,
+    /// Lanes and other service roads in tunnels: only a passage through a building is drawn.
+    pub tunnel_lanes: Vec<Street>,
     /// Sidewalks.
     pub sidewalks: Vec<Walk>,
     /// Footpaths and steps.
@@ -173,8 +178,10 @@ pub struct Styled<T> {
 /// The shapes to draw. No two of the areas on the ground overlap.
 #[derive(Debug, Clone, Default)]
 pub struct Shapes {
-    /// The roadbed.
+    /// The roadbed, and the ground of passages through buildings.
     pub road: Vec<Shape>,
+    /// The parts of passages that are inside buildings, to draw faintly over them.
+    pub passage: Vec<Shape>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// Squares, by what they are paved with.
@@ -364,6 +371,16 @@ fn led_on(line: &Line, sidewalk: &Cutter) -> Line {
     out
 }
 
+/// The roadbed and the ground of the passages that the sidewalks leave.
+fn with_passages(road: Vec<Shape>, passages: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape> {
+    if passages.is_empty() {
+        return road;
+    }
+    let mut all = difference(passages, paved);
+    all.extend(road);
+    union(&all)
+}
+
 /// Works out the shapes.
 pub fn shapes(ways: &Ways) -> Shapes {
     let roadbed::Roadbed {
@@ -377,7 +394,8 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let paved = paving(&curbs, &solid);
 
     let crossing = crossing::crossings(ways, &Cutter::new(&road));
-    let lowered = kerb::lowered(ways, &paved, &curbs, &crossing);
+    let passages = passage::passages(ways);
+    let lowered = kerb::lowered(ways, &paved, &curbs, &crossing, &passages.ground);
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
     let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk, &lowered.kerb);
@@ -419,7 +437,8 @@ pub fn shapes(ways: &Ways) -> Shapes {
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,
-        road,
+        road: with_passages(road, &passages.ground, &paved),
+        passage: passages.covered,
         sidewalk,
         joint,
     }
