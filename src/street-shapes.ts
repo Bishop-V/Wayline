@@ -6,7 +6,7 @@ import type { BuildingPoly, CurbSidewalk, ExplicitKerb } from './curb-sidewalks'
 import type { Position, Street } from './ground-geometry';
 import { dedupeAndStitch } from './line-stitch';
 import { closeColorZooms, roadWidth, sidewalkWidth, widthAt } from './map-detail';
-import { streetCornersAndJunctions } from './street-corners';
+import { normalizeStreetWidths, streetCornersAndJunctions } from './street-corners';
 import { crossingDepth, streetMarkingsSource } from './street-markings';
 
 /**
@@ -303,17 +303,19 @@ export function followStreetShapes(map: MapLibreMap) {
     const polygon = (ring: Position[], properties: Record<string, string> = {}): GeoJSON.Feature =>
       ({ type: 'Feature', properties, geometry: { type: 'Polygon', coordinates: [back(ring)] } });
 
-    const { corners, junctions, jointCaps } = streetCornersAndJunctions(streets);
+    const { streets: normalizedStreets, widthPatches } = normalizeStreetWidths(streets);
+    const { corners, junctions, jointCaps } = streetCornersAndJunctions(normalizedStreets);
     setFeatures(streetCornersSource, [
       ...corners.filter((c) => !c.service).map(({ ring }) => polygon(ring)),
       ...jointCaps.map((ring) => polygon(ring)),
+      ...widthPatches.map((ring) => polygon(ring)),
     ]);
 
-    const curb = curbSidewalks(streets, corners, width);
+    const curb = curbSidewalks(normalizedStreets, corners, width);
     const curbLines = curb.lines(sidewalks);
     const extendedFootpaths = curb.extendFootpaths(footpaths, rawSidewalks);
     const extendedSteps = curb.extendFootpaths(steps, rawSidewalks);
-    const crossings = curbCrossings(streets, corners, rawCrossings, { zebraPitch });
+    const crossings = curbCrossings(normalizedStreets, corners, rawCrossings, { zebraPitch });
     const kerbs = curb.loweredKerbs(curbLines, explicitKerbs, buildings);
     const joints = curb.slabJoints(curbLines, kerbs);
 

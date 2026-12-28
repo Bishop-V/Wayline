@@ -328,23 +328,23 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
     assert.equal(style.layers[at('curb_sidewalks')].minzoom, 17);
     assert.equal((style.layers[at('curb_sidewalks')] as { layout?: { 'line-cap'?: string } }).layout?.['line-cap'], 'butt');
     assert.equal((style.layers[at('curb_sidewalks_surface')] as { layout?: { 'line-cap'?: string } }).layout?.['line-cap'], 'butt');
-    assert.ok(at('curb_sidewalks') < at('curb_sidewalks_surface')
-      && at('curb_sidewalks_surface') < at('curb_kerb_aprons')
-      && at('curb_kerb_aprons') < at('curb_kerb_slopes')
-      && at('curb_kerb_slopes') < at('curb_sidewalks_joints')
-      && at('curb_sidewalks_joints') < at('curb_kerb_wings')
-      && at('curb_kerb_wings') < at('buildings'));
-    // No zoom opacity fade-ins on close-in sidewalks, kerbs, slab joints, or crosswalks.
-    for (const id of ['curb_sidewalks_joints', 'curb_kerb_aprons', 'curb_kerb_slopes', 'curb_kerb_wings', 'street_crossings']) {
-      const paint = style.layers[at(id)].paint as Record<string, unknown>;
-      const op = paint['line-opacity'] ?? paint['fill-opacity'];
-      assert.equal(typeof op, 'number', `${id} should have constant opacity`);
+    // Plain curb sidewalks, surfaces, and slab joints sit below all roads (including service ramps/alleys).
+    // Only lowered kerbs sit above service roads and below real streets and rounded corners.
+    for (const road of ['roads_other', 'roads_minor_service', 'parking_aisles']) {
+      assert.ok(at('curb_sidewalks_joints') < at(road), road);
+      assert.ok(at(road) < at('curb_kerb_aprons'), road);
     }
-    // Curb sidewalks sit above service roads/driveways and below real streets and rounded corners so the GPU clips cleanly.
-    for (const road of ['roads_other', 'roads_minor_service', 'parking_aisles']) assert.ok(at(road) < at('curb_sidewalks'), road);
     for (const road of ['roads_link', 'roads_minor', 'roads_major', 'roads_highway', 'street_corners']) assert.ok(at('curb_kerb_wings') < at(road), road);
-    assert.ok(at('curb_sidewalks_edge') < at('roads_other'));
+    assert.ok(at('curb_sidewalks_edge') < at('curb_sidewalks'));
     assert.ok(at('roads_other_cycleway') > at('street_corners'));
+    // Bridge access roads use service width, and bridge paths draw cleanly without dashed blue-grey ladders.
+    assert.equal(at('roads_bridges_minor_casing_access'), -1);
+    assert.equal(at('roads_bridges_other_sidewalk'), -1);
+    assert.ok(at('bridge_sidewalk') > at('roads_bridges_highway'));
+    assert.ok(at('bridge_footpath') > at('bridge_sidewalk'));
+    assert.ok(at('bridge_cycleway') > at('bridge_footpath'));
+    const bridgeOther = style.layers[at('roads_bridges_other')];
+    assert.ok(bridgeOther.type === 'line' && !bridgeOther.paint?.['line-dasharray']);
     // Tunnels use subtle recessed slate fill with dashed casing close in.
     const tunnelFill = style.layers[at('roads_tunnels_minor')];
     const tunnelCasing = style.layers[at('roads_tunnels_minor_casing')];

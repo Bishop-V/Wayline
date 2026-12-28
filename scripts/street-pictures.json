@@ -22,5 +22,10 @@
   { "name": "new-westminster-sixth-lancaster", "map": "18.6/49.20825/-122.91410" },
   { "name": "new-westminster-sixth-eighth-esso", "map": "18.8/49.21130/-122.92345" },
   { "name": "new-westminster-fourth-gilley", "map": "18.6/49.21155/-122.91475" },
-  { "name": "new-westminster-royal-fourth", "map": "18.6/49.20545/-122.90850" }
+  { "name": "new-westminster-royal-fourth", "map": "18.6/49.20545/-122.90850" },
+  { "name": "vancouver-smithe-cambie", "map": "18.8/49.27710/-123.11650" },
+  { "name": "vancouver-nelson-mainland", "map": "18.6/49.27680/-123.11930" },
+  { "name": "vancouver-nelson-cambie", "map": "17.8/49.27620/-123.11810" },
+  { "name": "vancouver-cambie-bridge-pacific", "map": "17.8/49.27405/-123.11570" },
+  { "name": "vancouver-broughton-eihu-closeup", "map": "19.8/49.28840/-123.12945" }
 ]

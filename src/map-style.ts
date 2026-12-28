@@ -126,16 +126,54 @@ function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPal
   if (accessRoadLayer.test(id) && layer.type === 'line') return id.endsWith('_casing') ? [] : [{
     ...squareEnds(layer), minzoom: roadBands.access.zoom, paint: { ...layer.paint, 'line-width': widthCurve(roadWidth.service) },
   }];
-  if (localRoadLayer.test(id)) return [
-    band('', roadBands.local.zoom, localRoad),
-    ...(id === 'roads_minor' || id === 'roads_minor_casing' ? [] : [band('_access', roadBands.access.zoom, accessRoad)]),
-  ];
-  if (otherRoadLayer.test(id)) return [
-    id === 'roads_other' ? squareEnds(band('', roadBands.access.zoom, accessRoad)) : band('', roadBands.access.zoom, accessRoad),
-    closeTrails(band('_path', roadBands.trail.zoom, id === 'roads_other' ? ['all', trail, ['!=', 'kind_detail', 'cycleway']] : trail)),
-    townWalkway(band('_walkway', roadBands.walkway.zoom, ['all', walkway, notTunnel, ['!=', 'kind_detail', 'corridor']]), palette),
-    band('_sidewalk', roadBands.sidewalk.zoom, sidewalk),
-  ];
+  if (localRoadLayer.test(id)) {
+    const isBridgeOrTunnel = stackedRoad.test(id);
+    if (!isBridgeOrTunnel) return [band('', roadBands.local.zoom, localRoad)];
+    if (id.endsWith('_casing')) return [band('', roadBands.local.zoom, localRoad)];
+    const accessBand = band('_access', roadBands.access.zoom, accessRoad) as LineLayerSpecification;
+    const styledAccess: LineLayerSpecification = {
+      ...squareEnds(accessBand),
+      paint: { ...accessBand.paint, 'line-width': widthCurve(roadWidth.service) },
+    };
+    return [band('', roadBands.local.zoom, localRoad), styledAccess];
+  }
+  if (otherRoadLayer.test(id)) {
+    if (id === 'roads_bridges_other_casing') {
+      return [{
+        ...layer,
+        minzoom: roadBands.access.zoom,
+        filter: ['all', filter, accessRoad],
+        paint: {
+          ...layer.paint,
+          'line-gap-width': widthCurve(roadWidth.service),
+          'line-opacity': ['step', ['zoom'], 1, closeColorZooms[1], 0],
+        },
+      } as LayerSpecification];
+    }
+    if (id === 'roads_bridges_other' && layer.type === 'line') {
+      const paint = { ...layer.paint };
+      delete paint['line-dasharray'];
+      const access = squareEnds(band('', roadBands.access.zoom, accessRoad) as LineLayerSpecification);
+      return [{
+        ...access,
+        layout: { ...access.layout, 'line-join': 'round' },
+        paint: { ...paint, 'line-width': widthCurve(roadWidth.service), 'line-color': palette.other },
+      }];
+    }
+    if (id.startsWith('roads_tunnels_other')) {
+      return [
+        band('', roadBands.access.zoom, accessRoad),
+        closeTrails(band('_path', roadBands.trail.zoom, trail)),
+        townWalkway(band('_walkway', roadBands.walkway.zoom, ['all', walkway, notTunnel, ['!=', 'kind_detail', 'corridor']]), palette),
+      ];
+    }
+    return [
+      id === 'roads_other' ? squareEnds(band('', roadBands.access.zoom, accessRoad)) : band('', roadBands.access.zoom, accessRoad),
+      closeTrails(band('_path', roadBands.trail.zoom, id === 'roads_other' ? ['all', trail, ['!=', 'kind_detail', 'cycleway']] : trail)),
+      townWalkway(band('_walkway', roadBands.walkway.zoom, ['all', walkway, notTunnel, ['!=', 'kind_detail', 'corridor']]), palette),
+      band('_sidewalk', roadBands.sidewalk.zoom, sidewalk),
+    ];
+  }
   return [layer];
 }
 
@@ -643,15 +681,54 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     const [linkLayer] = styled.splice(linkIndex, 1);
     styled.splice(styled.findIndex((layer) => layer.id === 'roads_minor'), 0, linkLayer);
   }
-  // At the curb, sidewalks sit above service alleys/driveways (with lowered kerbs) and below real streets and rounded
-  // corners, so the GPU cleanly clips every street edge and corner arc. Their outer border stays under roads_other.
+  // Plain curb sidewalks, surfaces, and slab joints sit BELOW all roads (including service ramps/alleys) so parallel
+  // service lanes never get painted over by a sidewalk bar or colliding slab joints.
+  // ONLY explicit lowered kerbs (darker sunken concrete ramps with flared slope wings) sit above service roads and
+  // below real streets and rounded corners, cleanly bridging qualifying transverse driveway/alley mouths.
   if (lazyDetails) {
-    const insertAt = styled.findIndex((layer) => layer.id === 'roads_link' || layer.id === 'roads_minor');
-    styled.splice(insertAt, 0, ...curbSidewalkFills,
+    const belowServiceAt = styled.findIndex((layer) => layer.id === 'roads_other');
+    styled.splice(belowServiceAt, 0, ...curbSidewalkFills,
       ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette, 'sidewalk', { omitConcreteJoints: true, cap: 'butt' }),
+      curbSlabJointsLayer(curbSidewalksSource, palette, streetShapesZoom));
+    const aboveServiceAt = styled.findIndex((layer) => layer.id === 'roads_link' || layer.id === 'roads_minor');
+    styled.splice(aboveServiceAt, 0,
       ...loweredKerbBaseLayers(curbSidewalksSource, palette, streetShapesZoom),
-      curbSlabJointsLayer(curbSidewalksSource, palette, streetShapesZoom),
       loweredKerbWingsLayer(curbSidewalksSource, palette, streetShapesZoom));
+  }
+  // Replace raw dashed blue-grey bridge path layers with clean Wayline bridge sidewalks, footpaths, cycleways, and trails.
+  const bridgeHighwayAt = styled.findIndex((layer) => layer.id === 'roads_bridges_highway');
+  if (bridgeHighwayAt >= 0) {
+    const onBridge: ExpressionSpecification = ['has', 'is_bridge'];
+    const bridgeBase = (id: string, minzoom: number, ...filter: ExpressionSpecification[]): LineLayerSpecification =>
+      ({ id, type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom, filter: ['all', onBridge, ['==', ['get', 'kind'], 'path'], ...filter] });
+    const bridgeWalkwayFar: LayerSpecification = {
+      ...bridgeBase('bridge_walkway_far', roadBands.walkway.zoom, ['in', ['get', 'kind_detail'], ['literal', ['footway', 'pedestrian', 'steps']]]),
+      maxzoom: streetShapesZoom,
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': palette.walkway, 'line-width': widthCurve(pathWidth) },
+    };
+    const bridgeTrails: LayerSpecification = {
+      ...bridgeBase('bridge_trails', roadBands.trail.zoom, ['in', ['get', 'kind_detail'], ['literal', ['bridleway', 'path']]]),
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': palette.footpath, 'line-width': widthCurve(pathWidth) },
+    };
+    const bridgeCycleway: LayerSpecification = {
+      ...bridgeBase('bridge_cycleway', roadBands.trail.zoom, ['==', ['get', 'kind_detail'], 'cycleway']),
+      layout: { 'line-join': 'round', 'line-cap': 'butt' },
+      paint: { 'line-color': palette.bikeLane, 'line-width': widthCurve(bikeLaneWidth), 'line-dasharray': [2, 1.8], 'line-opacity': 0.78 },
+    };
+    const bridgeSidewalk = sidewalkLayers(
+      bridgeBase('bridge_sidewalk', streetShapesZoom, ['==', ['get', 'kind_detail'], 'sidewalk']),
+      palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' },
+    );
+    const bridgeFootpath = footpathLayers(
+      bridgeBase('bridge_footpath', streetShapesZoom, ['in', ['get', 'kind_detail'], ['literal', ['footway', 'pedestrian', 'steps']]]),
+      palette, 'bridge_footpath', {
+        flatFilter: ['all', onBridge, ['==', ['get', 'kind'], 'path'], ['in', ['get', 'kind_detail'], ['literal', ['footway', 'pedestrian']]]],
+        stepsFilter: ['all', onBridge, ['==', ['get', 'kind'], 'path'], ['==', ['get', 'kind_detail'], 'steps']],
+      },
+    );
+    styled.splice(bridgeHighwayAt + 1, 0, bridgeWalkwayFar, bridgeTrails, ...bridgeSidewalk, ...bridgeFootpath, bridgeCycleway);
   }
   // Buildings cover the streets and paths on the ground, so a road or a footpath that runs into or under one stops at
   // its wall. Bridges still cross above them.

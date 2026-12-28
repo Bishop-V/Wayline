@@ -44,9 +44,7 @@ export function computeSlabJoints(
       const s = Math.abs(dot(delta, k.dir));
       const perp = Math.abs(cross(delta, k.dir));
       if (perp > half + 0.6) return false;
-      if (k.pedestrian) return s <= k.wingSpan + 0.35;
-      // On vehicular driveway crossings, continue joints across the flat deck and skip only the flare transition.
-      return s >= k.halfSpan - 0.35 && s <= k.wingSpan + 0.35;
+      return s <= k.wingSpan + 0.8;
     });
   };
 

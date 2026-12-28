@@ -121,3 +121,15 @@ test('streetCornersAndJunctions returns corners, junctions, and joint caps in a 
   assert.deepEqual(jointCaps[0][0], jointCaps[0].at(-1));
 });
 
+test('normalizeStreetWidths promotes short collinear narrow class-change stubs and emits width patches', () => {
+  const { streets, widthPatches } = corners.normalizeStreetWidths([
+    street(11.7, [-60, 0], [-5, 0]),
+    street(7.0, [-5, 0], [5, 0]),
+    street(11.7, [5, 0], [60, 0]),
+    street(11.7, [0, -40], [0, 40]),
+  ]);
+  assert.equal(streets[1].width, 11.7);
+  assert.ok(widthPatches.length >= 1);
+  assert.deepEqual(widthPatches[0][0], widthPatches[0].at(-1));
+});
+
