@@ -1,0 +1,103 @@
+//! What the street markings add to the basemap: the sidewalks noted only on a street, what walks
+//! are made of, how a crossing is painted, and kerbs lowered for people on foot.
+//!
+//! The data build writes them in grid cells (`site/maps/street-markings/`). A cell that is missing,
+//! or was written before one of these was, leaves streets as the basemap has them.
+
+use std::path::Path;
+
+use anyhow::Context as _;
+use serde_json::Value;
+
+use crate::{Crossing, Kerb, Line, Point, Walk, Ways, tile::Frame};
+
+/// One marking, its places in fractions of the world.
+#[derive(Debug)]
+enum Marking {
+    Sidewalk(Walk),
+    Crossing(Crossing),
+    Kerb(Kerb),
+}
+
+/// The markings of one place, such as a grid cell.
+#[derive(Debug, Default)]
+pub struct Markings(Vec<Marking>);
+
+/// A place on the map, in fractions of the world.
+fn world(place: &Value) -> Option<Point> {
+    let (lon, lat) = (place.get(0)?.as_f64()?, place.get(1)?.as_f64()?);
+    Some([
+        lon / 360.0 + 0.5,
+        0.5 - lat.to_radians().tan().asinh() / std::f64::consts::TAU,
+    ])
+}
+
+fn marking(feature: &Value) -> Option<Marking> {
+    let said = |key: &str| feature["properties"][key].as_str();
+    let coordinates = &feature["geometry"]["coordinates"];
+    let line = || -> Option<Line> { coordinates.as_array()?.iter().map(world).collect() };
+    let surface = said("surface").map(str::to_owned);
+    Some(match said("marking")? {
+        "sidewalk" => Marking::Sidewalk(Walk {
+            line: line()?,
+            surface,
+        }),
+        "path" if said("path") == Some("sidewalk") => Marking::Sidewalk(Walk {
+            line: line()?,
+            surface,
+        }),
+        "crossing" => Marking::Crossing(Crossing {
+            line: line()?,
+            style: said("style").map(str::to_owned),
+        }),
+        "crossing_unmarked" => Marking::Crossing(Crossing {
+            line: line()?,
+            style: Some("none".to_owned()),
+        }),
+        "kerb" if matches!(said("kerb"), Some("lowered" | "flush")) => Marking::Kerb(Kerb {
+            at: world(coordinates)?,
+            tactile: feature["properties"]["tactile"] == true,
+        }),
+        _ => return None,
+    })
+}
+
+impl Markings {
+    /// The markings in a `GeoJSON` file. What it doesn't understand is left out.
+    pub fn read(path: &Path) -> anyhow::Result<Self> {
+        let text = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let all: Value =
+            serde_json::from_slice(&text).with_context(|| format!("reading {}", path.display()))?;
+        let features = all["features"].as_array().map_or(&[][..], Vec::as_slice);
+        Ok(Self(features.iter().filter_map(marking).collect()))
+    }
+
+    /// Adds the markings around `frame` to what the basemap has there.
+    pub fn add(&self, ways: &mut Ways, frame: Frame) {
+        let near = |line: &Line| {
+            let line: Line = line.iter().map(|at| frame.metres(*at)).collect();
+            frame.reaches(&line).then_some(line)
+        };
+        for marking in &self.0 {
+            match marking {
+                Marking::Sidewalk(walk) => {
+                    ways.sidewalks.extend(near(&walk.line).map(|line| Walk {
+                        line,
+                        surface: walk.surface.clone(),
+                    }))
+                }
+                Marking::Crossing(crossing) => {
+                    ways.crossings
+                        .extend(near(&crossing.line).map(|line| Crossing {
+                            line,
+                            style: crossing.style.clone(),
+                        }));
+                }
+                Marking::Kerb(kerb) => ways.kerbs.extend(near(&vec![kerb.at]).map(|at| Kerb {
+                    at: at[0],
+                    tactile: kerb.tactile,
+                })),
+            }
+        }
+    }
+}

@@ -19,16 +19,21 @@ mod crossing;
 mod curb;
 mod deck;
 mod kerb;
+pub mod markings;
 mod mvt;
 mod plane;
 mod roadbed;
 mod slab;
+mod source;
+#[cfg(test)]
+mod source_tests;
 #[cfg(test)]
 mod tests;
 pub mod tile;
 
 pub use deck::Bridge;
 pub use plane::{Line, Point, Shape};
+pub use source::StreetTiles;
 
 use curb::{Curbs, Walks};
 use plane::{Cutter, area, difference, grow, intersection, line_length, stroke, thinned, union};

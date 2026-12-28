@@ -11,6 +11,8 @@
 //! the main roads archive, are served from `current/site/` in front of the web app's own, so a
 //! new release reaches visitors as soon as `current` points at it.
 //!
+//! Streets are worked out from the basemap when the app asks for them (`streets.rs`).
+//!
 //! When the server's settings name its own OpenStreetMap or Wikimedia app, the pages that need it
 //! carry its client id, so one build of the web app works on every site. The files themselves
 //! aren't changed: only a browser opening the page gets it that way, and the offline download,
@@ -23,6 +25,7 @@ use std::{
     convert::Infallible,
     hash::{DefaultHasher, Hash as _, Hasher as _},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use axum::{
@@ -42,10 +45,12 @@ use tower_http::{
 };
 use wayline_kit::{Settings, WebSettings};
 
+use crate::streets::Streets;
+
 /// A year, for files whose names change whenever their contents do.
-const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+pub(crate) const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 /// Pages and files with fixed names: the browser may keep them but asks again each time.
-const REVALIDATE: &str = "no-cache";
+pub(crate) const REVALIDATE: &str = "no-cache";
 
 /// The client ids of the site's own apps at the services people sign in to. They aren't secret.
 #[derive(Debug, Clone, Default)]
@@ -125,6 +130,13 @@ pub fn with_site(
             root.display()
         );
     }
+    let data = data_folder.map(|folder| folder.join("current").join("site"));
+    let folders = data
+        .iter()
+        .chain([&root])
+        .cloned()
+        .chain(web.fallback.iter().map(PathBuf::from))
+        .collect();
     let mut fallback = Vec::with_capacity(web.fallback.len());
     for folder in &web.fallback {
         if !Path::new(folder).is_dir() {
@@ -137,7 +149,8 @@ pub fn with_site(
     let site = Site {
         files,
         fallback,
-        data: data_folder.map(|folder| serve_dir(folder.join("current").join("site"))),
+        data: data.map(serve_dir),
+        streets: Arc::new(Streets::new(folders)),
         index: ServeFile::new(index),
         root,
         tags: client_ids.tags(),
@@ -244,6 +257,8 @@ struct Site {
     files: ServeDir,
     /// The current data release's files for the web app, tried first.
     data: Option<ServeDir>,
+    /// Streets worked out from those files.
+    streets: Arc<Streets>,
     /// Folders tried, in order, when neither the release nor the web app has the file.
     fallback: Vec<ServeDir>,
     index: ServeFile,
@@ -290,6 +305,20 @@ async fn found_in(folder: &ServeDir, request: Request) -> Option<Response> {
     (response.status() != StatusCode::NOT_FOUND).then_some(response)
 }
 
+/// The answer, telling browsers not to guess what a file is or say where a visitor came from.
+fn safe(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+}
+
 impl Site {
     /// A page with the site's client ids in it, or nothing when it has none to add or the file
     /// can't be read.
@@ -317,6 +346,12 @@ impl Site {
 
     async fn serve(&self, request: Request) -> Response {
         let path = request.uri().path().to_owned();
+        let street_tile = self
+            .streets
+            .answer(&path, request.uri().query(), request.headers());
+        if let Some(response) = street_tile.await {
+            return safe(response);
+        }
         let headers =
             opens_page(request.method(), request.headers()).then(|| request.headers().clone());
         let versioned = request
@@ -378,14 +413,6 @@ impl Site {
         };
         let status = response.status();
         let headers = response.headers_mut();
-        headers.insert(
-            header::REFERRER_POLICY,
-            HeaderValue::from_static("no-referrer"),
-        );
-        headers.insert(
-            header::X_CONTENT_TYPE_OPTIONS,
-            HeaderValue::from_static("nosniff"),
-        );
         if status.is_success() || status == StatusCode::NOT_MODIFIED {
             let cache = if !page && (versioned || hashed_name(&path)) {
                 IMMUTABLE
@@ -408,7 +435,7 @@ impl Site {
                 headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
             }
         }
-        response
+        safe(response)
     }
 }
 

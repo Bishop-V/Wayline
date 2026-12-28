@@ -10,11 +10,13 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+flate2.workspace = true
 i_overlay.workspace = true
+serde_json.workspace = true
+wayline-basemap.workspace = true
 
 [dev-dependencies]
-flate2.workspace = true
-serde_json.workspace = true
+wayline-basemap = { workspace = true, features = ["fixture"] }
 
 [lints]
 workspace = true

@@ -3983,6 +3983,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "wayline-accounts",
+ "wayline-basemap",
  "wayline-build",
  "wayline-context",
  "wayline-kit",
@@ -3992,6 +3993,7 @@ dependencies = [
  "wayline-places",
  "wayline-routing",
  "wayline-search",
+ "wayline-streets",
  "wayline-transit",
 ]
 
@@ -4003,6 +4005,7 @@ dependencies = [
  "flate2",
  "i_overlay",
  "serde_json",
+ "wayline-basemap",
 ]
 
 [[package]]

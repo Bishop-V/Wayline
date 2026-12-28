@@ -1,8 +1,8 @@
 # wayline-streets
 
-Works out what lies on the ground of a street from its centre lines: the roadbed with rounded corners, sidewalks along the curb, lowered kerbs where lanes cross them, the lines between slabs, and crosswalks from curb to curb, and the edges of bridges. Layer 1.
+Works out what lies on the ground of a street from its centre lines: the roadbed with rounded corners, sidewalks along the curb, lowered kerbs where lanes cross them, the lines between slabs, and crosswalks from curb to curb, and the edges of bridges. Layer 2.
 
-Nothing serves its tiles yet, and the web app draws them only when it's built with `WAYLINE_STREET_TILES=server`.
+`wayline serve` hands them out as vector tiles at `maps/streets/16/{x}/{y}.pbf`, beside the web app's other map files. The web app draws them only when it's built with `WAYLINE_STREET_TILES=server`.
 
 ## How it works
 
@@ -12,6 +12,14 @@ Nothing serves its tiles yet, and the web app draws them only when it's built wi
 4. **Only the ground is joined.** A bridge or a tunnel is no part of the roadbed, but its first metres count as road while the corners and curbs are worked out, so no sidewalk runs across the start of a bridge.
 
 A tile's shapes depend only on the streets within 60 metres of it, never on what someone is looking at.
+
+### Worked out when asked for
+
+Nothing is prepared ahead. A server that has the basemap (`maps/basemap/` in its data release, in the web app or in a `web.fallback` folder) works out a tile the first time someone looks there, from the one to four basemap tiles around it, and keeps the last few thousand. With street markings (`maps/street-markings/`), sidewalks also get their surfaces, crosswalks their paint, and kerbs lowered for people on foot are drawn; without them the streets are the same, less those.
+
+`maps/streets/tiles.json` gives the tiles' version. It changes with the map, the markings and this crate's own code, so an address that names it can be kept for good, and no server has to be told to start again.
+
+Measured on Vancouver to New Westminster, 624 tiles over some 100 square kilometres, on one core: 33 seconds and 5 MB packed in all, 56 ms for a middling tile and 143 ms for the slowest. A server that had handed out 480 of them held 57 MB of memory.
 
 ### Bridges
 
@@ -28,6 +36,8 @@ The basemap says that a street is on a bridge, but not how high. What it keeps i
 - `deck.rs`: bridges
 - `plane.rs`: polygons and lines in metres, on `i_overlay`
 - `tile.rs`: reading the basemap's tiles at zoom 15 and writing tiles at zoom 16
+- `markings.rs`: reading the street markings
+- `source.rs`: a tile from the files a server has, and the tiles kept
 - `mvt.rs`: the vector tile format
 
 ## Not done
@@ -37,14 +47,14 @@ Lane lines and bike lanes cut to the roadbed, `layer` from the street markings, 
 ## See it on real streets
 
 ```
-cargo run --release -p wayline-streets --example tiles -- basemap-tiles/ build/maps/streets [markings.json]
+cargo run --release -p wayline-streets --example tiles -- map.pmtiles street-markings/ west,south,east,north build/maps/streets
 ```
 
-`basemap-tiles/` holds unpacked basemap tiles named `15-x-y.mvt`. With the tiles inside a web build made with `WAYLINE_STREET_TILES=server`, `scripts/street-pictures.mjs --after build` draws them.
+It says how long the tiles of an area take and how big they are. With them inside a web build made with `WAYLINE_STREET_TILES=server`, `scripts/street-pictures.mjs --after build` draws them.
 
 ## Depends on
 
-`i_overlay` joins, grows and cuts the polygons. It's pure Rust, and `anyhow` carries errors.
+`i_overlay` joins, grows and cuts the polygons. It's pure Rust, `wayline-basemap` reads the archive, `serde_json` the markings, and `flate2` packs the tiles.
 
 ## Tests
 

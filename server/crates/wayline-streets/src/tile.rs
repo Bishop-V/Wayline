@@ -79,7 +79,26 @@ impl Frame {
         }
         out
     }
-    fn reaches(self, line: &Line) -> bool {
+    /// The box a tile's shapes depend on: west, south, east, north.
+    pub(crate) fn degrees(self) -> [f64; 4] {
+        let across = f64::from(1_u32 << ZOOM);
+        let reach = MARGIN / self.size;
+        let (x, y) = (f64::from(self.x), f64::from(self.y));
+        let lon = |x: f64| (x / across - 0.5) * 360.0;
+        let lat = |y: f64| {
+            (std::f64::consts::PI * (1.0 - 2.0 * y / across))
+                .sinh()
+                .atan()
+                .to_degrees()
+        };
+        [
+            lon(x - reach),
+            lat(y + 1.0 + reach),
+            lon(x + 1.0 + reach),
+            lat(y - reach),
+        ]
+    }
+    pub(crate) fn reaches(self, line: &Line) -> bool {
         let far = self.size / 2.0 + MARGIN;
         let bound = |axis: usize| {
             let low = line.iter().map(|p| p[axis]).fold(f64::MAX, f64::min);

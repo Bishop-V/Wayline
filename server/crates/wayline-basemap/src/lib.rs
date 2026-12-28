@@ -68,6 +68,35 @@ pub struct Found {
     pub complete: bool,
 }
 
+/// An archive's tiles as they are, for what works more out of them than places.
+#[derive(Debug)]
+pub struct Tiles(archive::Archive);
+
+impl Tiles {
+    /// Opens the archive at `path`, whatever its layers.
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        archive::Archive::open_any(path)
+            .map(Self)
+            .with_context(|| format!("opening the basemap {}", path.display()))
+    }
+
+    /// The box the archive covers: west, south, east, north.
+    pub fn bounds(&self) -> [f64; 4] {
+        self.0.bounds
+    }
+
+    /// The closest zoom it has.
+    pub fn max_zoom(&self) -> u8 {
+        self.0.max_zoom
+    }
+
+    /// One tile, unpacked, or nothing where the archive has none. Reads from disk, so call it off
+    /// the async threads.
+    pub fn tile(&self, zoom: u8, x: u32, y: u32) -> anyhow::Result<Option<Vec<u8>>> {
+        self.0.tile(tile_id(zoom, x, y))
+    }
+}
+
 /// One open basemap archive.
 #[derive(Debug)]
 pub struct Basemap {
@@ -294,9 +323,8 @@ impl Basemaps {
     }
 }
 
-/// Where `wayline data sync` puts the basemap inside a release.
-fn archive_in(release: &Path) -> Option<PathBuf> {
-    let folder = release.join("site").join("maps").join("basemap");
+/// The archive in a folder of basemaps, the last by name when it has several.
+pub fn archive_in(folder: &Path) -> Option<PathBuf> {
     let mut archives: Vec<PathBuf> = std::fs::read_dir(folder)
         .ok()?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -309,7 +337,9 @@ fn archive_in(release: &Path) -> Option<PathBuf> {
 /// The release's basemap, when it has one that can be read. One that can't is left out rather
 /// than stopping the server: the place data still answers.
 fn open_in(release: &Path) -> Option<Arc<Basemap>> {
-    match Basemap::open(&archive_in(release)?) {
+    // Where `wayline data sync` puts it.
+    let folder = release.join("site").join("maps").join("basemap");
+    match Basemap::open(&archive_in(&folder)?) {
         Ok(basemap) => Some(Arc::new(basemap)),
         Err(error) => {
             tracing::warn!(%error, "couldn't read the release's basemap");
