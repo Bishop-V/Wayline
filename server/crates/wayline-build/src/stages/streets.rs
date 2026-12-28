@@ -105,38 +105,69 @@ fn town(areas: &Areas, point: Point) -> String {
     }
 }
 
-fn read_ways(extract: &Path) -> anyhow::Result<Vec<Way>> {
-    struct Read {
-        id: i64,
-        tags: BTreeMap<String, String>,
-        nodes: [i64; 3],
+/// A named way as the extract has it: its tags, and its first, middle and last nodes.
+struct Read {
+    id: i64,
+    tags: BTreeMap<String, String>,
+    nodes: [i64; 3],
+}
+
+impl Read {
+    /// The way, when it is a street or a path and has a name.
+    fn named(way: &osmpbf::Way<'_>) -> Option<Self> {
+        let street = |(key, value)| key == "highway" && is_street(value);
+        if !way.tags().any(street) || !way.tags().any(|(key, _)| key.starts_with("name")) {
+            return None;
+        }
+        let nodes: Vec<i64> = way.refs().collect();
+        let [first, .., last] = nodes[..] else {
+            return None;
+        };
+        let tags = way.tags();
+        Some(Self {
+            id: way.id(),
+            tags: tags.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
+            nodes: [first, nodes[nodes.len() / 2], last],
+        })
     }
+
+    /// The same way with where its nodes are, unless the extract lacks one.
+    fn placed(mut self, at: &HashMap<i64, Point>) -> Option<Way> {
+        let shown = display_name(&self.tags)?;
+        // A street with two names has both in one tag.
+        let name = shown
+            .split(';')
+            .map(str::trim)
+            .find(|name| !name.is_empty())?;
+        let [a, b, c] = self.nodes.map(|node| at.get(&node).copied());
+        Some(Way {
+            id: self.id,
+            aliases: aliases(&self.tags, name),
+            name: name.to_owned(),
+            kind: self.tags.remove("highway")?,
+            points: [a?, b?, c?],
+        })
+    }
+}
+
+fn read_ways(extract: &Path) -> anyhow::Result<Vec<Way>> {
     let mut read = Vec::new();
     ElementReader::from_path(extract)
         .with_context(|| format!("opening {}", extract.display()))?
         .for_each(|element| {
-            let Element::Way(way) = element else {
-                return;
-            };
-            let street = |(key, value)| key == "highway" && is_street(value);
-            if !way.tags().any(street) || !way.tags().any(|(key, _)| key.starts_with("name")) {
-                return;
+            if let Element::Way(way) = element {
+                read.extend(Read::named(&way));
             }
-            let nodes: Vec<i64> = way.refs().collect();
-            let [first, .., last] = nodes[..] else {
-                return;
-            };
-            let tags = way.tags();
-            read.push(Read {
-                id: way.id(),
-                tags: tags.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
-                nodes: [first, nodes[nodes.len() / 2], last],
-            });
         })
         .context("reading the streets")?;
+    let at = places_of(extract, read.iter().flat_map(|way| way.nodes).collect())?;
+    let placed = read.into_iter().filter_map(|way| way.placed(&at));
+    Ok(placed.collect())
+}
 
-    let wanted: HashSet<i64> = read.iter().flat_map(|way| way.nodes).collect();
-    let mut at: HashMap<i64, Point> = HashMap::with_capacity(wanted.len());
+/// Where the wanted nodes are.
+fn places_of(extract: &Path, wanted: HashSet<i64>) -> anyhow::Result<HashMap<i64, Point>> {
+    let mut at = HashMap::with_capacity(wanted.len());
     ElementReader::from_path(extract)
         .with_context(|| format!("opening {}", extract.display()))?
         .for_each(|element| match element {
@@ -149,24 +180,7 @@ fn read_ways(extract: &Path) -> anyhow::Result<Vec<Way>> {
             _ => {}
         })
         .context("reading where the streets are")?;
-
-    let way = |mut way: Read| {
-        let shown = display_name(&way.tags)?;
-        // A street with two names has both in one tag.
-        let name = shown
-            .split(';')
-            .map(str::trim)
-            .find(|name| !name.is_empty())?;
-        let [a, b, c] = way.nodes.map(|node| at.get(&node).copied());
-        Some(Way {
-            id: way.id,
-            aliases: aliases(&way.tags, name),
-            name: name.to_owned(),
-            kind: way.tags.remove("highway")?,
-            points: [a?, b?, c?],
-        })
-    };
-    Ok(read.into_iter().filter_map(way).collect())
+    Ok(at)
 }
 
 /// About how far apart two points are, in degrees of latitude.
@@ -233,7 +247,7 @@ fn put_together(ways: Vec<Way>, town: impl Fn(Point) -> String) -> Vec<Street> {
 mod tests {
     use super::*;
 
-    fn way(id: i64, name: &str, kind: &str, from: f64, to: f64) -> Way {
+    fn way(id: i64, name: &str, kind: &str, [from, to]: [f64; 2]) -> Way {
         Way {
             id,
             name: name.to_owned(),
@@ -246,11 +260,11 @@ mod tests {
     #[test]
     fn the_ways_of_a_street_are_one_street_in_each_town() {
         let ways = vec![
-            way(1, "17 Avenue SW", "secondary", 0.0, 0.01),
-            way(2, "17 Avenue SW", "secondary", 0.01, 0.02),
-            way(3, "17 Avenue SW", "residential", 0.02, 0.025),
-            way(4, "17 Avenue SW", "residential", 1.0, 1.01),
-            way(5, "18 Avenue SW", "residential", 0.0, 0.01),
+            way(1, "17 Avenue SW", "secondary", [0.0, 0.01]),
+            way(2, "17 Avenue SW", "secondary", [0.01, 0.02]),
+            way(3, "17 Avenue SW", "residential", [0.02, 0.025]),
+            way(4, "17 Avenue SW", "residential", [1.0, 1.01]),
+            way(5, "18 Avenue SW", "residential", [0.0, 0.01]),
         ];
         let town = |point: Point| if point[0] < 0.5 { "here" } else { "there" }.to_owned();
         let streets = put_together(ways, town);

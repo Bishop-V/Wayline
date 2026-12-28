@@ -295,11 +295,11 @@ impl IndexWriter {
         }
         if let Some(kind) = &entry.kind {
             document.add_text(fields.kind, kind);
-            // `fast_food` is found by "fast food". Nobody calls a street by the map's word for its
-            // class, and "primary school" isn't a primary road.
-            if !is_street(kind) {
-                document.add_text(fields.kind_words, kind.replace('_', " "));
-            }
+        }
+        // `fast_food` is found by "fast food". Nobody calls a street by the map's word for its
+        // class, and "primary school" isn't a primary road.
+        if let Some(kind) = entry.kind.as_deref().filter(|kind| !is_street(kind)) {
+            document.add_text(fields.kind_words, kind.replace('_', " "));
         }
         for area in &entry.areas {
             document.add_text(fields.areas, area);
