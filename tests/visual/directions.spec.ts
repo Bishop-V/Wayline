@@ -37,3 +37,17 @@ test('directions open on Best, which lists a trip of each mode', async ({ page }
   await expect(trips.getByRole('button', { name: /^Route \d, Walk/ })).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath('best.png') });
 });
+
+test('places near where a trip ends are listed without losing the trip', async ({ page, isMobile }, testInfo) => {
+  test.skip(isMobile, 'Phones have no room for these under the routes.');
+  await openTown(page);
+  const stops = ['0.020000,0.020898||Main Street', '0.014610,0.037966||Harbour Road'];
+  await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'car']]).toString());
+  const near = page.getByRole('region', { name: 'Near Harbour Road' });
+  await near.getByRole('button', { name: 'Coffee' }).click();
+  await expect(page.getByRole('heading', { name: 'Coffee near Harbour Road' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('near.png') });
+  await page.getByRole('button', { name: 'Cancel search nearby' }).click();
+  await page.getByRole('button', { name: 'Directions', exact: true }).first().click();
+  await expect(page.getByRole('list', { name: 'Route choices' })).toBeVisible();
+});

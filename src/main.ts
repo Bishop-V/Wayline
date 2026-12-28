@@ -1607,6 +1607,8 @@ const routeAlongPanel = createRouteSearchPanel(routeAlong, {
   },
 });
 
+/** How far from where a trip ends places near it are looked for, in metres: an easy walk. */
+const destinationReach = 1000;
 const directions = createDirectionsPanel(byId('view-route'), {
   scrollContainer: panelContent,
   map: () => mapView,
@@ -1644,6 +1646,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   coverageProblem,
   planRoute,
   saveJourney: (journey, currentMode) => saveJourney(journey, currentMode, transitCredit),
+  searchNear: (place, search) => searchNearPlace(place, search, destinationReach),
   share: (button) => void shareDirections(button),
 });
 
@@ -1699,7 +1702,8 @@ async function openDirections(destination?: Place) {
     origin.value = '';
   }
   if (!destination && origin.value.trim()) {
-    origin.focus();
+    // Back to routes already found, the field's suggestions would cover them.
+    (byId('route-results').querySelector<HTMLButtonElement>('.journey[aria-pressed="true"]') ?? origin).focus();
     return;
   }
 

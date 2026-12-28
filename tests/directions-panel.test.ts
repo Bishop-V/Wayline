@@ -98,6 +98,7 @@ function setup(options: {
   const calls: string[] = [];
   const plannedModes: Mode[] = [];
   const mapCleared = { count: 0 };
+  const nearSearches: [string, object][] = [];
 
   const directions = module.createDirectionsPanel(panel, {
     scrollContainer,
@@ -142,6 +143,7 @@ function setup(options: {
       return [journey(travelMode === 'CAR' ? 600 : 1200, places.at(-1)!.name)];
     },
     saveJourney: () => { calls.push('saveJourney'); },
+    searchNear: (place, search) => { nearSearches.push([place.name, search]); },
     share: () => { calls.push('share'); },
   });
 
@@ -151,6 +153,7 @@ function setup(options: {
     endpoints,
     calls,
     plannedModes,
+    nearSearches,
     mapCleared,
     active: () => active,
     setRouteView: (value: boolean) => { routeView = value; },
@@ -208,6 +211,21 @@ test('a planner that can’t be reached offers another try, and a trip with no r
   await directions.run();
   assert.match(win.document.getElementById('route-status')!.textContent!, /^No route found/);
   assert.equal(retry(), null);
+});
+
+test('places near the destination can be looked for under the routes', async () => {
+  const { directions, endpoints, nearSearches } = setup();
+  endpoints.from = place('Start', 0, 0);
+  endpoints.to = place('Harbour Park', 0.01, 0.01);
+  await directions.run();
+  const near = () => win.document.querySelector('.route-near')!;
+  assert.equal(near().querySelector('h2')!.textContent, 'Near Harbour Park');
+  ([...near().querySelectorAll('button')].find(({ textContent }) => textContent === 'Parking') as unknown as HTMLButtonElement).click();
+  assert.deepEqual(nearSearches, [['Harbour Park', { kind: 'parking' }]]);
+
+  endpoints.to = { ...place('51.04470, -114.07190', 0.02, 0.02), kind: 'Coordinates' };
+  await directions.run();
+  assert.equal(near().querySelector('h2')!.textContent, 'Near your destination');
 });
 
 test('Best lists the best trip of each mode, and says when nothing leads there', async () => {
