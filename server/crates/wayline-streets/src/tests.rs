@@ -1,8 +1,8 @@
 //! Each test is a fault that was seen on a real street, drawn as simply as it can be.
 
 use crate::{
-    Bridge, Crossing, Deck, Kerb, Line, Point, SIDEWALK, Shape, Shapes, Street, Walk, Ways,
-    plane::{Cutter, area, intersection, ring_area},
+    Bridge, Crossing, Deck, Edge, Kerb, Line, Point, SIDEWALK, Shape, Shapes, Street, Walk, Ways,
+    plane::{Cutter, area, intersection, ring_area, sub},
     shapes,
 };
 
@@ -143,6 +143,22 @@ fn a_lowered_kerb_carries_on_the_lanes_own_sides_at_any_angle() {
 }
 
 #[test]
+fn a_lowered_kerb_has_a_slanted_line_down_each_side_and_slabs_across() {
+    let mut ways = crossroads(2.0);
+    ways.lanes.push(Street {
+        line: vec![[30.0, 0.0], [30.0, 30.0]],
+        width: 5.0,
+    });
+    let drawn = shapes(&ways);
+    let wings = drawn.joint.iter().filter(|j| j.style.is_some());
+    let mut run: Vec<f64> = wings.map(|j| (j.of[0][0] - j.of[1][0]).abs()).collect();
+    run.sort_by(f64::total_cmp);
+    // One between two slabs, and one along each slope.
+    assert_eq!(run.len(), 3, "{run:?}");
+    assert!(run[0] < 0.05 && run[1] > 0.6 && run[2] > 0.6, "{run:?}");
+}
+
+#[test]
 fn a_sidewalk_runs_on_past_a_lane_and_the_lane_does_not_cut_it() {
     let mut ways = crossroads(2.0);
     ways.lanes.push(Street {
@@ -280,10 +296,16 @@ fn a_bridge_over_a_street_changes_nothing_on_the_ground() {
     assert_eq!(after.bridge.len(), 1);
 }
 
+fn pieces(bridge: &Bridge) -> Vec<(Line, u8)> {
+    let edges = bridge.edge.iter();
+    edges.flat_map(|edge| edge.pieces(0.05)).collect()
+}
+
 /// Whether a bridge has a whole edge that passes `at` metres along `axis`, on the side where the
 /// other one is more than nothing.
 fn edged(bridge: &Bridge, axis: usize, at: f64) -> bool {
-    let whole = bridge.edge.iter().filter(|(_, faded)| *faded == 0);
+    let pieces = pieces(bridge);
+    let whole = pieces.iter().filter(|(_, faded)| *faded == 0);
     let mut steps = whole.flat_map(|(line, _)| line.windows(2));
     steps.any(|s| {
         let past = |p: [f64; 2]| p[axis] > at && p[1 - axis] > 0.0;
@@ -336,7 +358,38 @@ fn the_edge_of_a_bridge_fades_out_where_it_comes_down() {
     let bridge = &drawn.bridge[0];
     assert!(edged(bridge, 0, 0.0));
     assert!(edged(bridge, 0, 59.0) && !edged(bridge, 0, -20.0));
-    assert!(bridge.edge.iter().any(|(_, faded)| *faded == 4));
+    let pieces = pieces(bridge);
+    // Little by little: every step is there, and none is long enough to see.
+    for step in 1..=crate::deck::STEPS {
+        let long = |line: &Line| {
+            line.windows(2)
+                .map(|s| (s[1][0] - s[0][0]).abs())
+                .sum::<f64>()
+        };
+        let mut parts = pieces.iter().filter(|(_, faded)| *faded == step);
+        assert!(parts.any(|(line, _)| long(line) < 1.5), "no step {step}");
+    }
+}
+
+#[test]
+fn the_pieces_of_a_fading_edge_seldom_turn() {
+    let mut turns = 0;
+    for lean in 0..30 {
+        let edge = Edge {
+            line: vec![[0.0, 0.0], [90.0, 1.7 * f64::from(lean)]],
+            fades: [14.0, 14.0],
+        };
+        let pieces = edge.pieces(0.05);
+        assert_eq!(pieces.len(), 33);
+        let strides = pieces[..16].iter().map(|(line, _)| sub(line[1], line[0]));
+        let strides: Vec<Point> = strides.collect();
+        let same = |a: Point, b: Point| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() < 0.01;
+        turns += strides.windows(2).filter(|s| !same(s[0], s[1])).count();
+        // Nothing is left out between them.
+        assert!(pieces[..16].windows(2).all(|s| s[0].0[1] == s[1].0[0]));
+    }
+    // Cut evenly, nearly all of the 450 places between two pieces would have a turn.
+    assert!(turns < 45, "{turns}");
 }
 
 #[test]
@@ -507,7 +560,7 @@ fn a_short_bridge_keeps_its_edges_over_the_street_it_crosses() {
         decks: vec![bridge(&[[-15.0, 0.0], [15.0, 0.0]], 1)],
         ..Ways::default()
     };
-    let edge = &shapes(&ways).bridge[0].edge;
+    let edge = pieces(&shapes(&ways).bridge[0]);
     for y in [-WIDTH / 2.0, WIDTH / 2.0] {
         let over = |(line, faded): &(Line, u8)| {
             let (low, high) = (line[0][0].min(line[1][0]), line[0][0].max(line[1][0]));

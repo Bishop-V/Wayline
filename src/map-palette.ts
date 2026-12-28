@@ -54,11 +54,10 @@ const day = {
   sidewalkEdge: '#dce1e8',
   sidewalkJoint: '#e5e9ef',
   sidewalkDot: '#cfd6df',
-  // Lowered kerbs are darker sunken concrete aprons flanked by shaded flared slope wings and subtle flare score lines.
-  kerbApron: '#d5dde6',
-  kerbSlope: '#c2cdd9',
-  kerbWing: '#aebbc9',
-  kerbTactile: '#b8c3cf',
+  // Lowered kerbs are one flat shade between the sidewalk and the street, with hairlines down their slanted sides.
+  kerbApron: '#e2e8ee',
+  kerbWing: '#c6d0da',
+  kerbTactile: '#c0cad5',
   // What a path is made of, where OpenStreetMap says: its own colour, then its joints, planks or grains.
   surfaces: { concrete: ['#ffffff', '#e5e9ef'], asphalt: ['#dcdfe4', '#dcdfe4'], stone: ['#efeeea', '#dedcd4'],
     brick: ['#ecdad2', '#e0cac0'], wood: ['#eadfce', '#d8c8af'], gravel: ['#f1ede3', '#ded7c8'], earth: ['#e6dccb', '#d5c9b3'],
@@ -168,7 +167,6 @@ const night = {
   sidewalkJoint: '#424d5c',
   sidewalkDot: '#536071',
   kerbApron: '#222a34',
-  kerbSlope: '#1a212a',
   kerbWing: '#4c5969',
   kerbTactile: '#4e5b6c',
   surfaces: { concrete: ['#36404d', '#424d5c'], asphalt: ['#353b45', '#353b45'], stone: ['#33363a', '#404448'],

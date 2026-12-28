@@ -31,7 +31,7 @@ mod source_tests;
 mod tests;
 pub mod tile;
 
-pub use deck::Bridge;
+pub use deck::{Bridge, Edge};
 pub use plane::{Line, Point, Shape};
 pub use source::StreetTiles;
 
@@ -138,7 +138,7 @@ pub struct Shapes {
     pub tactile: Vec<Shape>,
     /// The sidewalks' edges away from the road.
     pub edge: Vec<Line>,
-    /// The lines between slabs. Those down the sides of a lowered kerb are `wing`.
+    /// The lines between slabs. Those down the sides of a lowered kerb and over it are `wing`.
     pub joint: Vec<Styled<Line>>,
     /// Footpaths outside the roadbed, joined to the sidewalks they lead to.
     pub path: Vec<Path>,
@@ -231,7 +231,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let lowered = kerb::lowered(ways, &paved, &curbs);
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
-    let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk);
+    let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk, &lowered.kerb);
     joint.extend(lowered.seams.into_iter().map(|of| Styled {
         of,
         style: Some("wing".to_owned()),

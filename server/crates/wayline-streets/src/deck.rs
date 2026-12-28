@@ -10,8 +10,8 @@
 use crate::{
     Deck, Line, Point, Shape, Street, Ways,
     plane::{
-        Cutter, Measured, Near, along, boxed, crossing_at, difference, dot, grow, intersection,
-        length, nearest, start, stroke, sub, union, unit,
+        Cutter, Measured, Near, along, boxed, cross, crossing_at, difference, dot, grow,
+        intersection, length, nearest, start, stroke, sub, union, unit,
     },
 };
 
@@ -24,9 +24,12 @@ const LANDING: f64 = 45.0;
 /// A gap between two bridges side by side that is no wider is only a gap in the drawing.
 const HALVES: f64 = 2.5;
 /// An edge fades in from the ground over this many metres.
-const FADE: f64 = 8.0;
-/// It does so in this many steps.
-const STEPS: u8 = 4;
+const FADE: f64 = 14.0;
+/// On a shorter bridge it takes no more than this share of the edge. Together with `FADE` that
+/// keeps within what a tile sees of the ground around it, so the fade is the same in every tile.
+const SHARE: f64 = 1.0 / 3.0;
+/// It does so in this many steps, too many to see them.
+pub(crate) const STEPS: u8 = 16;
 
 /// One bridge, or a stretch of it.
 #[derive(Debug, Clone, Default)]
@@ -35,8 +38,17 @@ pub struct Bridge {
     pub level: u8,
     /// Its deck.
     pub shape: Vec<Shape>,
-    /// Its edges, with the deck on their left, each with how far it has faded, from 0 to 4.
-    pub edge: Vec<(Line, u8)>,
+    /// Its edges, with the deck on their left.
+    pub edge: Vec<Edge>,
+}
+
+/// One edge of a bridge.
+#[derive(Debug, Clone)]
+pub struct Edge {
+    /// Where it runs.
+    pub line: Line,
+    /// Over how many metres it fades in from its start, and out towards its end.
+    pub fades: [f64; 2],
 }
 
 /// Which of two bridges is on top where they cross, heading `a` and `b` there. The answer has to
@@ -264,31 +276,100 @@ fn sides(deck: &Deck, shape: &[Shape], mut open: Vec<Shape>) -> Vec<Line> {
 }
 
 /// A side without its parts on the ground, fading in from there.
-fn edges(side: &Line, landings: &Cutter) -> Vec<(Line, u8)> {
+fn edges(side: &Line, landings: &Cutter) -> Vec<Edge> {
     let measured = Measured::new(side);
-    let mut out = Vec::new();
-    for part in landings.clip(side, false) {
+    let parts = landings.clip(side, false).into_iter();
+    let edge = |part: Line| {
         let place = |p: Point| measured.place(p).unwrap_or_default();
         let [from, to] = ends(&part).map(place);
         // An end of the side itself is where the edge of another bridge carries on.
-        let fades = |cut: bool| {
-            if cut {
-                FADE.min((to - from) * 0.3)
-            } else {
-                0.0
-            }
-        };
-        let (first, last) = (fades(from > 0.01), fades(to < measured.total() - 0.01));
-        for faded in 1..=STEPS {
-            let near = |k: u8| f64::from(STEPS - k) / f64::from(STEPS);
-            let (a, b) = (near(faded), near(faded - 1));
-            out.push((measured.between(from + first * a, from + first * b), faded));
-            out.push((measured.between(to - last * b, to - last * a), faded));
+        let cut = [from > 0.01, to < measured.total() - 0.01];
+        let fade = FADE.min((to - from) * SHARE);
+        Edge {
+            line: measured.between(from, to),
+            fades: cut.map(|cut| if cut { fade } else { 0.0 }),
         }
-        out.push((measured.between(from + first, to - last), 0));
+    };
+    parts
+        .map(edge)
+        .filter(|edge| edge.line.len() >= 2)
+        .collect()
+}
+
+impl Edge {
+    /// The edge in pieces, each with how far it has faded, from 0 to `STEPS`, for a tile whose
+    /// units are `size` metres.
+    pub(crate) fn pieces(&self, size: f64) -> Vec<(Line, u8)> {
+        let turned = |line: Line| -> Line { line.into_iter().rev().collect() };
+        let [first, last] = self.fades;
+        let (mut out, rest) = fade_in(self.line.clone(), first, size);
+        let (end, rest) = fade_in(turned(rest), last, size);
+        out.extend(end);
+        out.push((turned(rest), 0));
+        out.retain(|(line, _)| line.len() >= 2);
+        out
     }
-    out.retain(|(line, _)| line.len() >= 2);
-    out
+}
+
+/// The first metres of a line in ever less faded pieces, and the rest of it.
+///
+/// A map draws the ends of each piece square to it, and whole units turn such short pieces a
+/// little, each its own way. That shows as cracks between them in a wide shadow. So one stride of
+/// whole units is taken again and again, for as long as it stays on the line.
+fn fade_in(line: Line, fade: f64, size: f64) -> (Vec<(Line, u8)>, Line) {
+    let mut out = Vec::new();
+    if fade <= 0.0 {
+        return (out, line);
+    }
+    let measured = Measured::new(&line);
+    let step = fade / f64::from(STEPS);
+    let whole = |p: Point| p.map(|v| (v / size).round() * size);
+    let (mut at, mut far) = (whole(line[0]), 0.0);
+    let mut stride: Option<Point> = None;
+    for faded in (1..=STEPS).rev() {
+        let again = stride.map(|stride| [at[0] + stride[0], at[1] + stride[1]]);
+        let again = again.filter(|p| apart(*p, &line) <= size);
+        let straight = again.is_some();
+        let Some(next) = again.or_else(|| {
+            let ahead = |steps: f64| measured.point(far + step * steps);
+            let way = unit(sub(ahead(1.0), ahead(0.0)))?;
+            // What a stride costs is how far off the line it would end up.
+            let cost = |p: &Point| {
+                let off = unit(sub(*p, at)).map_or(f64::MAX, |to| cross(to, way).abs() * fade);
+                off + apart(*p, &line)
+            };
+            let near = (0..=10).map(|k| whole(ahead(f64::from(k).mul_add(0.05, 0.75))));
+            let around = near.flat_map(|[x, y]| {
+                let beside = [-size, 0.0, size];
+                beside
+                    .into_iter()
+                    .flat_map(move |dx| beside.map(|dy| [x + dx, y + dy]))
+            });
+            around.min_by(|a, b| cost(a).total_cmp(&cost(b)))
+        }) else {
+            break;
+        };
+        let Some(to) = measured.place(next).filter(|to| *to > far) else {
+            break;
+        };
+        stride = Some(sub(next, at));
+        let mut piece = vec![at];
+        if !straight {
+            let inside = line.iter().zip(&measured.at);
+            piece.extend(
+                inside
+                    .filter(|(_, d)| **d > far && **d < to)
+                    .map(|(p, _)| *p),
+            );
+        }
+        piece.push(next);
+        out.push((piece, faded));
+        (at, far) = (next, to);
+    }
+    let mut rest = vec![at];
+    let after = line.iter().zip(&measured.at);
+    rest.extend(after.filter(|(_, d)| **d > far).map(|(p, _)| *p));
+    (out, rest)
 }
 
 /// The bridges, the lowest first. `road` is the roadbed under them.

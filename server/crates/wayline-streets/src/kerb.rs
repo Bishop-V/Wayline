@@ -27,7 +27,7 @@ pub(crate) struct Lowered {
     /// What the sidewalk makes way for. It goes past the sidewalk's edges, since a cut that ends
     /// right on one can leave a hair of it, which closes the ring round a block and fills it.
     pub(crate) cut: Vec<Shape>,
-    /// The lines down the sides.
+    /// The lines down the sides, along the outside of the slopes.
     pub(crate) seams: Vec<Line>,
     /// Where the slopes meet the curb.
     pub(crate) sides: Vec<Point>,
@@ -96,8 +96,10 @@ fn lower_for_lane(out: &mut Lowered, width: f64, ends: (Point, Point), at: (&Cut
                 let foot = along(curb, tangent, away);
                 out.slope.push(slope(back, curb, foot));
                 out.sides.push(foot);
+                out.seams.push(vec![foot, back]);
+            } else {
+                out.seams.push(seam);
             }
-            out.seams.push(seam);
         }
     }
 }
@@ -131,7 +133,7 @@ fn lower_for_people(out: &mut Lowered, kerb: Kerb, lanes: &Cutter, curbs: &Curbs
             along(along(curb, way, side), land, deep),
         );
         out.slope.push(slope(back, at, foot));
-        out.seams.push(vec![at, back]);
+        out.seams.push(vec![foot, back]);
         out.sides.push(foot);
     }
 }

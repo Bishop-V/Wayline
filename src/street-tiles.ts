@@ -92,7 +92,7 @@ export function streetGroundLayers(palette: Palette): LayerSpecification[] {
     line('street_sidewalk_edge', 'edge', { 'line-color': palette.sidewalkEdge, 'line-width': 1.6 }),
     area('street_sidewalk', 'sidewalk', surface(palette, 0, palette.sidewalk)),
     area('street_kerb', 'kerb', palette.kerbApron),
-    area('street_kerb_slope', 'slope', palette.kerbSlope),
+    area('street_kerb_slope', 'slope', palette.kerbApron),
     area('street_kerb_tactile', 'tactile', palette.kerbTactile),
     // Most joints have one colour. Colours by surface wait for a street that has them, as they cost the map a moment.
     joint('street_joint', palette.sidewalkJoint, ['!', ['has', 'style']]),
@@ -114,7 +114,8 @@ function surface(palette: Palette, shade: 0 | 1, usual: string) {
 export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecification['paint']): LayerSpecification[] {
   // A line along a side is half under the deck, so the shadow is drawn twice as wide as it shows.
   const wide = (shadow!['line-width'] as unknown[]).map((part, i) => (i > 2 && i % 2 === 0 ? (part as number) * 2 : part));
-  const faded = ['match', ['get', 'faded'], '0', 1, '1', 0.8, '2', 0.6, '3', 0.4, 0.2];
+  // The server fades it in sixteen steps, none of which shows. It starts and ends gently.
+  const faded = ['interpolate', ['cubic-bezier', 0.4, 0, 0.6, 1], ['to-number', ['get', 'faded']], 0, 1, 17, 0];
   return ['0', '1', '2', '3', '4'].flatMap((level) => {
     const only = { filter: ['==', ['get', 'level'], level], layout: { 'line-join': 'round', 'line-cap': 'butt' } };
     return [

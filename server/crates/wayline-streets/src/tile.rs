@@ -314,20 +314,27 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     });
     tile.layer("deck", |tile, layer| {
         for bridge in &shapes.bridge {
-            tile.areas(layer, &bridge.shape, &[("level", digit(bridge.level))]);
+            tile.areas(layer, &bridge.shape, &[("level", numeral(bridge.level))]);
         }
     });
     tile.layer("deck_edge", |tile, layer| {
         for bridge in &shapes.bridge {
-            for (line, faded) in &bridge.edge {
-                let said = [("level", digit(bridge.level)), ("faded", digit(*faded))];
-                tile.line(layer, line, &said);
+            let pieces = bridge
+                .edge
+                .iter()
+                .flat_map(|edge| edge.pieces(tile.frame.size / EXTENT));
+            for (line, faded) in pieces {
+                let said = [("level", numeral(bridge.level)), ("faded", numeral(faded))];
+                tile.line(layer, &line, &said);
             }
         }
     });
     tile.out
 }
 
-fn digit(number: u8) -> &'static str {
-    ["0", "1", "2", "3", "4"][usize::from(number).min(4)]
+fn numeral(number: u8) -> &'static str {
+    const NUMERALS: [&str; 17] = [
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+    ];
+    NUMERALS[usize::from(number).min(16)]
 }

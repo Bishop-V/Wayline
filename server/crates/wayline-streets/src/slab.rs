@@ -52,10 +52,15 @@ impl Slabs<'_> {
 fn across(points: &Line, ring: bool, sides: &[Point], from: f64) -> Vec<Line> {
     let slabs = Slabs(Measured::new(points));
     let run_at = &slabs.0;
+    let lowered: Vec<f64> = sides
+        .iter()
+        .filter_map(|side| run_at.place(*side))
+        .collect();
     slabs
         .places(sides)
         .into_iter()
         .filter(|far| *far >= 0.5 || ring)
+        .filter(|far| lowered.iter().all(|side| (far - side).abs() > 1.0))
         .filter_map(|far| {
             let heading = unit(sub(run_at.point(far + 0.6), run_at.point(far - 0.6)))?;
             let (p, land) = (run_at.point(far), [heading[1], -heading[0]]);
@@ -87,11 +92,13 @@ fn once(lines: &[Line]) -> Vec<Line> {
     out
 }
 
-/// The lines between slabs. `sides` are where the sides of lowered kerbs meet the curb.
+/// The lines between slabs. `sides` are where the sides of lowered kerbs meet the curb, which have
+/// lines of their own. The slabs go on over a wide `kerb`, where the lines are `wing` like those.
 pub(crate) fn joints(
     curbs: &Curbs,
     sides: &[Point],
     sidewalk: &[Styled<Vec<Shape>>],
+    kerb: &[Shape],
 ) -> Vec<Styled<Line>> {
     let lines: Vec<Line> = curbs
         .runs
@@ -123,5 +130,15 @@ pub(crate) fn joints(
                 }),
         );
     }
+    let kerb = Cutter::new(kerb);
+    let on_kerb = lines.iter().flat_map(|line| kerb.clip(line, true));
+    out.extend(
+        on_kerb
+            .filter(|line| line_length(line) > SIDEWALK * 0.9)
+            .map(|of| Styled {
+                of,
+                style: Some("wing".to_owned()),
+            }),
+    );
     out
 }
