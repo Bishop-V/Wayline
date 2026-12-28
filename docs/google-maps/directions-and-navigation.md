@@ -51,6 +51,7 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 | Swiping up during navigation shows sharing your trip, searching along the route, the list of steps, traffic, satellite, 3D buildings and route settings. | [Navigation help][hc-nav] | **Partly.** Re-centre after dragging the map and search along the route (mode-aware chips: Fuel and EV charging for driving, plus Food, Coffee, Toilets, or free text) to add a stop ahead ([route-search.ts](../../src/route-search.ts), [navigation.ts](../../src/navigation.ts)); street route Details open turn-by-turn steps immediately ([route-presentation.ts](../../src/route-presentation.ts)). On Android and iOS, tapping the maneuver banner opens the upcoming turn step list (with map preview) and panning the map shows a Recenter button. No swipe-up sheet with trip sharing, traffic, satellite, 3D buildings or route settings. |
 | A Report button sends crashes, slowdowns, speed cameras, police, construction, lane closures, objects on the road, flooding, low visibility and unploughed roads. Other drivers confirm with "Is this still here?" | [Navigation help][hc-nav] | **Doesn't match.** No incident reports. |
 | A speedometer can be turned on; where speed limits are known it changes colour above the limit. | [Speedometer help][hc-speed] | **Partly.** While driving with guidance, the speed limit from OpenStreetMap shows with your speed beside it, which turns red above the limit. It has no setting. |
+| **Not confirmed:** whether Google Maps warns of a lower speed limit before it starts. Its help pages don't mention it. [Waze does][waze-alerts], unless the driver is already below the new limit, and each kind of alert has its own switch (seen 2026-12-28). | [Speedometer help][hc-speed] | **Not checked** against Google Maps. The web app shows and says "Speed limit 50 ahead" in time to slow down, with a switch in Settings ([navigation.md](../navigation.md#alerts-while-driving)). The phone apps don't have it yet. |
 | Eco-friendly routing suggests the most fuel-efficient route when it takes about as long as the fastest; otherwise it marks it with a leaf. Engine type: petrol, diesel, hybrid or electric. Only in some countries. | [Eco routing help][hc-eco] | **Doesn't match.** |
 | Live View, now "Lens in Maps": point the camera at buildings while walking to see arrows on the street. Needs good Street View coverage. | [Lens in Maps help][hc-lens] | **Doesn't match.** |
 
@@ -100,6 +101,7 @@ All checked 2026-12-12; desktop web checked live 2026-12-14.
 [hc-share]: https://support.google.com/maps/answer/72644
 [hc-nav]: https://support.google.com/maps/answer/3273406?hl=en
 [hc-speed]: https://support.google.com/maps/answer/9356324?hl=en
+[waze-alerts]: https://support.google.com/waze/answer/14964557?hl=en
 [hc-eco]: https://support.google.com/maps/answer/11470237?hl=en
 [hc-lens]: https://support.google.com/maps/answer/9332056?hl=en
 [blog-ask-maps]: https://blog.google/products-and-platforms/products/maps/ask-maps-immersive-navigation/

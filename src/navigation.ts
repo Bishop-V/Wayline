@@ -3,6 +3,8 @@ import {
 } from './arrival';
 import type { ArrivalGuidance } from './arrival';
 import { formatRoundedDistance } from './distance-units';
+import { readAlertsOff } from './drive-alert-settings';
+import { alertWords, DriveAlerts } from './drive-alerts';
 import { driveStatus, laneAdvice, laneDrawing, LaneVoice } from './drive-guidance';
 import type { DriveStatus, Lane } from './drive-guidance';
 import { landmarkTurn, landmarkWords, turnLandmark, withLandmark } from './landmarks';
@@ -120,6 +122,8 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   let follow = true;
   let heard = readSound();
   let laneVoice = new LaneVoice();
+  const alerts = mode === 'CAR' ? new DriveAlerts(readAlertsOff()) : undefined;
+  alerts?.start(trip);
   let rerouting: AbortController | undefined;
   let lastReroute = 0;
   let lastFix = Date.now();
@@ -150,6 +154,12 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   banner.append(bannerIcon, bannerText, laneStrip);
   const then = element('div', 'nav-then');
   then.hidden = true;
+  // Not a live region: it is read out once, with the directions, and its distance changes all the time.
+  const alertLine = element('div', 'nav-alert');
+  alertLine.hidden = true;
+  const alertText = element('strong');
+  const alertDistance = element('span');
+  alertLine.append(icon('triangle-alert'), alertText, alertDistance);
   const notice = element('p', 'nav-notice');
   notice.hidden = true;
   const spokenText = element('p', 'sr-only');
@@ -190,7 +200,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   exit.type = 'button';
   exit.addEventListener('click', () => stop());
   footer.append(sound, searchButton, summary, recentre, exit);
-  overlay.append(banner, then, notice, spokenText, speedPanel, alongDrawer, arrivalCard, footer);
+  overlay.append(banner, then, alertLine, notice, spokenText, speedPanel, alongDrawer, arrivalCard, footer);
   document.body.append(overlay);
   document.documentElement.classList.add('navigating');
   exit.focus({ preventScroll: true });
@@ -257,9 +267,9 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     if (value !== 'all') window.speechSynthesis?.cancel();
   }
 
-  /** Reads a direction out, or news that still matters when directions are off. */
-  function speak(text: string, news = false) {
-    spokenText.textContent = text;
+  /** Reads a direction out, or news that still matters when directions are off. `after` is what was said just before it. */
+  function speak(text: string, news = false, after = '') {
+    spokenText.textContent = after ? after + ' ' + text : text;
     if (!(heard === 'all' || heard === 'alerts' && news) || !('speechSynthesis' in window)) return;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = document.documentElement.lang || 'en';
@@ -425,8 +435,16 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       : 'Lanes to use, from the left: ' + lanes.flatMap(({ usable }, index) => usable ? [index + 1] : []).join(', ')));
   }
 
-  /** Lanes, the speed limit and the speed. Nothing to show clears them. */
+  /** The alert for something ahead, with the distance to it. */
+  function renderAlert(text = '', metres = 0) {
+    alertLine.hidden = !text;
+    alertText.textContent = text;
+    alertDistance.textContent = text && formatRoundedDistance(metres);
+  }
+
+  /** Lanes, the speed limit and the speed. Nothing to show clears them, and the alert. */
   function renderDrive(status?: DriveStatus) {
+    if (!status) renderAlert();
     const { limit, speed, unit = 'km/h', over = false } = status ?? {};
     renderLanes(status?.lanes ?? []);
     limitSign.hidden = !limit;
@@ -476,6 +494,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       trip = createTrip(route);
       voice = new VoiceQueue();
       laneVoice = new LaneVoice();
+      alerts?.start(trip);
       forgetLandmarks();
       along = 0;
       legOffset = 0;
@@ -518,6 +537,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       trip = createTrip(route);
       voice = new VoiceQueue();
       laneVoice = new LaneVoice();
+      alerts?.start(trip);
       forgetLandmarks();
       along = 0;
       legOffset = 0;
@@ -547,7 +567,10 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     currentPoint = onRoute ? position.snapped : fix.point;
     currentHeading = (fix.speed ?? 0) > 1 && Number.isFinite(fix.heading) ? fix.heading : position.bearing;
     host.map()?.setNavigation({ point: currentPoint, bearing: heading, follow });
-    if (mode === 'CAR' && !onRoute) renderDrive(driveStatus(trip, progressAt(trip, position), fix.speed, false));
+    if (mode === 'CAR' && !onRoute) {
+      renderDrive(driveStatus(trip, progressAt(trip, position), fix.speed, false));
+      renderAlert();
+    }
     if (check.offRoute) {
       void reroute(fix);
       return;
@@ -565,10 +588,15 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     render(progress.instruction, progress.distanceToManeuver, progress.remainingDistance, progress.remainingDuration, cue);
     const announcement = voice.due(trip, progress.stepIndex, progress.distanceToManeuver);
     if (mode === 'CAR') renderDrive(driveStatus(trip, progress, fix.speed));
+    let said = '';
     if (announcement) {
       const words = mode === 'CAR' ? laneVoice.words(trip, progress.stepIndex, announcement) : announcement.announcement;
-      speak(withLandmark(words, landmarkTurn(trip, progress.stepIndex)?.modifier, cue));
+      said = withLandmark(words, landmarkTurn(trip, progress.stepIndex)?.modifier, cue);
+      speak(said);
     }
+    const ahead = alerts?.at(along, fix.speed);
+    renderAlert(ahead && alertWords(ahead.alert), ahead?.metres);
+    if (ahead?.fresh) speak(alertWords(ahead.alert) + '.', true, said);
     if (progress.arrived) arrive();
   }
 

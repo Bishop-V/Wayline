@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { expect, test, type Page } from '@playwright/test';
 import type { AxeResults } from 'axe-core';
-import { openCafe, openTown, signUp } from './town';
+import { driver, openCafe, openTown, signUp, slowerMainStreet, startDrive } from './town';
 
 // Runs axe, an automatic accessibility checker, on the main screens in light and dark: missing names, wrong roles,
 // low contrast and the like. It can't judge everything, so a pass here doesn't replace trying a screen reader.
@@ -41,6 +41,18 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
   'saved lists': async (page) => {
     await openView(page, 'saved');
     await expect(page.locator('#view-saved')).toBeVisible();
+  },
+  settings: async (page) => {
+    await page.evaluate(() => document.querySelector<HTMLDialogElement>('#settings')?.showModal());
+    await expect(page.getByRole('group', { name: 'Alerts while driving' })).toBeVisible();
+  },
+  'driving guidance': async (page) => {
+    const drive = await driver(page);
+    await slowerMainStreet(page);
+    await page.reload();
+    const guidance = await startDrive(page);
+    await drive([0.0236, 0.02], 13.5);
+    await expect(guidance.locator('.nav-alert')).toBeVisible();
   },
   account: async (page) => {
     await page.locator('#account-button').click();
