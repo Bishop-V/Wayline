@@ -667,8 +667,12 @@ export function parseCoordinates(text: string): Place | undefined {
   let latPart: string | undefined;
   let lonPart: string | undefined;
   const comma = trimmed.split(',');
+  // Two decimals with only a space between them, as copied from a table. Whole numbers could be anything.
+  const spaced = trimmed.match(/^([+-]?\d+\.\d+)\s+([+-]?\d+\.\d+)$/);
   if (comma.length === 2) {
     [latPart, lonPart] = comma;
+  } else if (spaced) {
+    [, latPart, lonPart] = spaced;
   } else {
     // Space-separated DMS/DDM or cardinal pair: split after N/S hemisphere letter.
     const hemi = trimmed.match(/^(.+?[NS])\s+(.+?[EW])$/i);
