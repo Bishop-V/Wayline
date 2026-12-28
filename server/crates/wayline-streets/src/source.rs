@@ -31,15 +31,17 @@ const CELL_SIZE: f64 = 0.05;
 
 /// What decides a tile's shapes besides the map. A change to any of it gives tiles a new version,
 /// so nobody keeps drawing the shapes of an older server.
-pub(crate) const HOW: [&str; 13] = [
+pub(crate) const HOW: [&str; 15] = [
     include_str!("lib.rs"),
     include_str!("roadbed.rs"),
     include_str!("curb.rs"),
+    include_str!("shade.rs"),
     include_str!("slab.rs"),
     include_str!("kerb.rs"),
     include_str!("crossing.rs"),
     include_str!("deck.rs"),
     include_str!("walkway.rs"),
+    include_str!("plaza.rs"),
     include_str!("plane.rs"),
     include_str!("tile.rs"),
     include_str!("mvt.rs"),

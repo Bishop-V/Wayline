@@ -1,5 +1,5 @@
 //! What the street markings add to the basemap: the sidewalks noted only on a street, what walks
-//! are made of, how a crossing is painted, and kerbs lowered for people on foot.
+//! and squares are made of, how a crossing is painted, and kerbs lowered for people on foot.
 //!
 //! The data build writes them in grid cells (`site/maps/street-markings/`). A cell that is missing,
 //! or was written before one of these was, leaves streets as the basemap has them.
@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::Context as _;
 use serde_json::Value;
 
-use crate::{Crossing, Kerb, Line, Point, Walk, Ways, tile::Frame};
+use crate::{Crossing, Kerb, Line, Point, Styled, Walk, Ways, tile::Frame};
 
 /// One marking, its places in fractions of the world.
 #[derive(Debug)]
@@ -17,6 +17,7 @@ enum Marking {
     Sidewalk(Walk),
     Crossing(Crossing),
     Kerb(Kerb),
+    Square(Styled<Line>),
 }
 
 /// The markings of one place, such as a grid cell.
@@ -58,6 +59,14 @@ fn marking(feature: &Value) -> Option<Marking> {
             at: world(coordinates)?,
             tactile: feature["properties"]["tactile"] == true,
         }),
+        "plaza" => Marking::Square(Styled {
+            of: coordinates[0]
+                .as_array()?
+                .iter()
+                .map(world)
+                .collect::<Option<_>>()?,
+            style: surface,
+        }),
         _ => return None,
     })
 }
@@ -98,6 +107,12 @@ impl Markings {
                             line,
                             style: crossing.style.clone(),
                         }));
+                }
+                Marking::Square(square) => {
+                    ways.squares.extend(near(&square.of).map(|outline| Styled {
+                        of: vec![outline],
+                        style: square.style.clone(),
+                    }));
                 }
                 Marking::Kerb(kerb) => ways.kerbs.extend(near(&vec![kerb.at]).map(|at| Kerb {
                     at: at[0],

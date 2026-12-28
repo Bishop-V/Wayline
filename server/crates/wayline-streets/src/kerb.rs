@@ -12,8 +12,9 @@ use crate::{
 
 /// How far the slope at each side of a lane's kerb runs along the curb.
 const SLOPE: f64 = 0.8;
-/// Half as wide as a kerb for people is, and how far it reaches in from the curb.
-const RAMP: [f64; 2] = [0.55, 1.1];
+/// Half as wide as a kerb for people is, as wide as the crosswalk it leads to is drawn
+/// (`crossingDepth` in `src/street-markings.ts`), and how far it reaches in from the curb.
+const RAMP: [f64; 2] = [0.95, 1.1];
 /// The slope at each side of it.
 const RAMP_SLOPE: f64 = 0.3;
 /// Where the strip to feel underfoot starts and ends, in from the curb.
@@ -157,7 +158,7 @@ fn lower_for_people(out: &mut Lowered, kerb: Kerb, lanes: &Cutter, at: (&Curbs, 
     let taken = out
         .sides
         .iter()
-        .any(|side| nearest(*side, curb, curb).1 < 1.5);
+        .any(|side| nearest(*side, curb, curb).1 < 1.1);
     if taken || lanes.holds(along(curb, land, 0.5)) {
         return;
     }

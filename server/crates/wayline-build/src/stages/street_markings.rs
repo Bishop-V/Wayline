@@ -1,5 +1,5 @@
 //! The `street-markings` stage: lane lines, lane arrows, crosswalks, the sidewalks noted only on
-//! their road and what paths are made of, for the closest zooms, in small grid cells the web map loads around the view.
+//! their road, what paths and squares are made of and the spots of parking lots, for the closest zooms, in small grid cells the web map loads around the view.
 //!
 //! Lanes and arrows follow `scripts/prepare-street-markings.mjs`, which the stage replaces for
 //! the cells: lane counts from `lanes`, arrows from `turn:lanes`, and lines that stop short of
@@ -21,6 +21,7 @@ use std::{
 use anyhow::Context as _;
 use osmpbf::{Element, ElementReader};
 
+mod areas;
 pub mod crossings;
 mod read;
 
@@ -443,6 +444,30 @@ pub enum Marking {
         /// One ring per part of the arrow.
         rings: Vec<Ring>,
     },
+    /// A paved area for walking, such as a square.
+    Plaza {
+        /// One of the looks of [`crossings::surface_look`].
+        surface: &'static str,
+        /// Its outline.
+        outline: Ring,
+    },
+    /// One parking spot.
+    Spot {
+        /// Its outline.
+        outline: Ring,
+    },
+    /// The lines painted along a parking spot.
+    SpotLines {
+        /// Each from corner to corner.
+        lines: Vec<Vec<[f64; 2]>>,
+    },
+    /// The wheelchair sign painted on an accessible parking spot.
+    AccessibleSpot {
+        /// The middle of the spot.
+        point: [f64; 2],
+        /// How far the sign turns to line up with the spot, in degrees clockwise from upright.
+        turn: i32,
+    },
 }
 
 /// A number as JavaScript's JSON writes it.
@@ -475,6 +500,10 @@ impl Marking {
             Self::Junction { .. } => "junction",
             Self::Kerb { .. } => "kerb",
             Self::Arrow { .. } => "arrow",
+            Self::Plaza { .. } => "plaza",
+            Self::Spot { .. } => "spot",
+            Self::SpotLines { .. } => "spot_lines",
+            Self::AccessibleSpot { .. } => "spot_accessible",
         }
     }
 
@@ -535,6 +564,29 @@ impl Marking {
                     polygons.join(",")
                 )
             }
+            Self::Plaza { surface, outline } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"plaza","surface":"{surface}"}},"geometry":{{"type":"Polygon","coordinates":[{}]}}}}"#,
+                points_json(outline)
+            ),
+            Self::Spot { outline } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"spot"}},"geometry":{{"type":"Polygon","coordinates":[{}]}}}}"#,
+                points_json(outline)
+            ),
+            Self::SpotLines { lines } => {
+                let lines: Vec<String> = lines.iter().map(|line| points_json(line)).collect();
+                format!(
+                    r#"{{"type":"Feature","properties":{{"marking":"spot_lines"}},"geometry":{{"type":"MultiLineString","coordinates":[{}]}}}}"#,
+                    lines.join(",")
+                )
+            }
+            Self::AccessibleSpot {
+                point: [x, y],
+                turn,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"spot_accessible","turn":{turn}}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
+                number(*x),
+                number(*y)
+            ),
         }
     }
 
@@ -544,8 +596,13 @@ impl Marking {
             | Self::Sidewalk { line, .. }
             | Self::Path { line, .. }
             | Self::Lanes { line, .. } => Box::new(line.iter()),
-            Self::Junction { point } | Self::Kerb { point, .. } => Box::new(std::iter::once(point)),
-            Self::Arrow { rings, .. } => Box::new(rings.iter().flatten()),
+            Self::Junction { point }
+            | Self::Kerb { point, .. }
+            | Self::AccessibleSpot { point, .. } => Box::new(std::iter::once(point)),
+            Self::Arrow { rings: lines, .. } | Self::SpotLines { lines } => {
+                Box::new(lines.iter().flatten())
+            }
+            Self::Plaza { outline, .. } | Self::Spot { outline } => Box::new(outline.iter()),
         }
     }
 
@@ -900,7 +957,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        6
+        7
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -937,6 +994,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         junctions,
         paths,
         kerbs,
+        areas,
     } = roads;
     let mut pending: HashMap<String, Vec<String>> = HashMap::new();
     let mut buffered = 0_usize;
@@ -978,6 +1036,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         .chain(junctions)
         .chain(paths)
         .chain(kerbs)
+        .chain(areas)
     {
         add(marking)?;
     }

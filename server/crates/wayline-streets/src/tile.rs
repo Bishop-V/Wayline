@@ -1,9 +1,11 @@
 //! Reads the streets out of the basemap's vector tiles and writes the shapes as one.
 
 use crate::{
-    Area, Crossing, Deck, Footing, Line, Path, Point, Shape, Shapes, Street, Styled, Walk, Ways,
+    Area, Crossing, Deck, Edge, Footing, Line, Path, Point, Shape, Shapes, Street, Styled, Walk,
+    Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
     plane::{Cutter, intersection, ring_area, union},
+    shade::shaded,
 };
 
 /// The basemap's closest zoom, which the streets are read from.
@@ -315,6 +317,11 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.areas(layer, &part.of, &style(part.style.as_deref()));
         }
     });
+    tile.layer("square", |tile, layer| {
+        for square in &shapes.square {
+            tile.areas(layer, &square.of, &style(square.style.as_deref()));
+        }
+    });
     tile.layer("edge", |tile, layer| {
         shapes
             .edge
@@ -369,20 +376,27 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.line(layer, &path.line, &said);
         }
     });
+    let spans = shapes.span.iter().map(|span| (span.level(), &span.edge));
+    let decks = shapes
+        .bridge
+        .iter()
+        .map(|deck| (numeral(deck.level), &deck.edge));
+    let sides: Vec<_> = spans.chain(decks).collect();
+    let edges = |tile: &Writer, layer: &mut LayerOut, level: &'static str, edge: &Edge| {
+        for (line, faded) in edge.pieces(tile.frame.size / EXTENT) {
+            let said = [("level", level), ("faded", numeral(faded))];
+            tile.line(layer, &line, &said);
+        }
+    };
     tile.layer("deck_edge", |tile, layer| {
-        let spans = shapes.span.iter().map(|span| (span.level(), &span.edge));
-        let decks = shapes
-            .bridge
-            .iter()
-            .map(|deck| (numeral(deck.level), &deck.edge));
-        for (level, edges) in spans.chain(decks) {
-            let pieces = edges
-                .iter()
-                .flat_map(|edge| edge.pieces(tile.frame.size / EXTENT));
-            for (line, faded) in pieces {
-                let said = [("level", level), ("faded", numeral(faded))];
-                tile.line(layer, &line, &said);
-            }
+        for (level, side) in &sides {
+            side.iter().for_each(|edge| edges(tile, layer, level, edge));
+        }
+    });
+    tile.layer("deck_shade", |tile, layer| {
+        for (level, side) in &sides {
+            let shaded = side.iter().flat_map(shaded);
+            shaded.for_each(|edge| edges(tile, layer, level, &edge));
         }
     });
     tile.out

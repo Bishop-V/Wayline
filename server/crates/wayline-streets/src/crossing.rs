@@ -14,6 +14,13 @@ const REACH: f64 = 45.0;
 /// Two crosswalks whose middles are this close are one, mapped twice.
 const SAME: f64 = 4.0;
 
+/// Two crosswalks in one line with no more road than this between them are one.
+const BETWEEN: f64 = 9.0;
+/// How far out of line they may be.
+const ASKEW: f64 = 1.5;
+/// A crosswalk ends at the curb when it is this near.
+const NEAR_CURB: f64 = 4.0;
+
 struct Found {
     /// The likelier of two for one spot has less.
     rank: u8,
@@ -83,6 +90,85 @@ fn same_spot([a, b]: [Point; 2], [c, d]: [Point; 2]) -> bool {
     from_first.min(from_second) < SAME || apart(a, b, c, d) && apart(c, d, a, b)
 }
 
+/// Whether nothing but road lies between two places.
+fn open_road(a: Point, b: Point, road: &Cutter) -> bool {
+    let between = length(sub(b, a));
+    let on_road: f64 = road
+        .clip(&[a, b], true)
+        .iter()
+        .map(|part| line_length(part))
+        .sum();
+    between < 0.1 || on_road > between - 0.1
+}
+
+/// The two ends of what `a` and `b` are together, when one goes on in the other over a road that
+/// is mapped as two, one for each way. An island between them keeps them apart.
+fn joined(a: [Point; 2], b: [Point; 2], road: &Cutter) -> Option<[Point; 2]> {
+    let way = unit(sub(a[1], a[0]))?;
+    let b = if dot(way, sub(b[1], b[0])) < 0.0 {
+        [b[1], b[0]]
+    } else {
+        b
+    };
+    let straight = dot(way, unit(sub(b[1], b[0]))?) > 0.95;
+    let (first, second) = if dot(way, sub(b[0], a[0])) > 0.0 {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let gap = sub(second[0], first[1]);
+    let in_line = cross(way, gap).abs() < ASKEW && (-1.0..BETWEEN).contains(&dot(way, gap));
+    (straight && in_line && open_road(first[1], second[0], road)).then_some([first[0], second[1]])
+}
+
+/// A joined crosswalk with its ends at the curbs just ahead of them.
+fn to_the_curbs([a, b]: [Point; 2], road: &Cutter) -> [Point; 2] {
+    let Some(way) = unit(sub(b, a)) else {
+        return [a, b];
+    };
+    let reach = NEAR_CURB + GUTTER;
+    let end = |from: Point, out: f64| {
+        let ahead = [from, along(from, way, reach * out)];
+        let clear = road
+            .clip(&ahead, true)
+            .first()
+            .map_or(0.0, |part| line_length(part));
+        if clear < reach - 0.01 {
+            along(from, way, (clear - GUTTER) * out)
+        } else {
+            from
+        }
+    };
+    [end(a, -1.0), end(b, 1.0)]
+}
+
+/// Joins the crosswalks that go on in each other.
+fn join(mut kept: Vec<Found>, road: &Cutter) -> Vec<Found> {
+    let painted = |crossing: &Found| crossing.style.as_deref() != Some("none");
+    let mut out: Vec<Found> = Vec::new();
+    while let Some(mut crossing) = kept.pop() {
+        let mut grown = false;
+        while let Some((at, ends)) = kept.iter().enumerate().find_map(|(at, other)| {
+            let alike = painted(other) == painted(&crossing);
+            let ends = joined(crossing.ends, other.ends, road).filter(|_| alike)?;
+            Some((at, ends))
+        }) {
+            let other = kept.swap_remove(at);
+            if other.rank < crossing.rank {
+                crossing.rank = other.rank;
+                crossing.style = other.style;
+            }
+            crossing.ends = ends;
+            grown = true;
+        }
+        if grown {
+            crossing.ends = to_the_curbs(crossing.ends, road);
+        }
+        out.push(crossing);
+    }
+    out
+}
+
 /// The mapped crosswalks, and one wherever a path or sidewalk goes over a street with none mapped.
 pub(crate) fn crossings(ways: &Ways, road: &Cutter) -> Vec<Crossing> {
     let mut middles = Near::default();
@@ -122,7 +208,8 @@ pub(crate) fn crossings(ways: &Ways, road: &Cutter) -> Vec<Crossing> {
             kept.push(crossing);
         }
     }
-    kept.into_iter()
+    join(kept, road)
+        .into_iter()
         .filter(|crossing| crossing.style.as_deref() != Some("none"))
         .map(|crossing| Crossing {
             line: crossing.ends.to_vec(),
