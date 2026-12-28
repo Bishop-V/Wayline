@@ -81,6 +81,22 @@ test('suggestions that begin with what was typed come first, the best known of t
   assert.deepEqual(search.orderSuggestions('cafe', places.slice(0, 2), 5).map(({ id }) => id), ['1', '2']);
 });
 
+test('a town called exactly what was typed is suggested before the businesses named after it', () => {
+  const town = (id: string, name: string, point: [number, number]) => ({ ...suggested(id, name, 'locality', point), source: 'world' as const });
+  const shops = [
+    suggested('1', 'Lund Bakery', 'bakery'), suggested('2', 'Lund Cycles', 'bicycle'), suggested('3', 'Lund Hall', 'events_venue'),
+    suggested('4', 'Lund Optik', 'optician'), suggested('5', 'Lund Tyres', 'tyres'),
+  ];
+  const order = (places: import('../src/places.ts').Place[]) => search.orderSuggestions('lund', places, 5).map(({ id }) => id);
+  assert.deepEqual(order([...shops, town('town', 'Lund', [0.1, 0])]), ['town', '1', '2', '3', '4']);
+  // Also where a memorial or station in the town has its name.
+  const station = suggested('station', 'Lund', 'station');
+  assert.deepEqual(order([station, ...shops, town('town', 'Lund', [0.1, 0])]).slice(0, 2), ['town', 'station']);
+  // A station here comes before a town of the same name far away, and part of a name isn't enough.
+  assert.equal(order([station, ...shops, town('town', 'Lund', [80, 0])])[0], 'station');
+  assert.equal(order([...shops, town('town', 'Lunde', [0.1, 0])])[0], '1');
+});
+
 test('typing a kind of place offers it as a search', () => {
   const terms = new Map(Object.entries({
     coffee: { category: 'coffee' as const }, 'coffee shop': { category: 'coffee' as const },
