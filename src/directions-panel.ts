@@ -6,7 +6,7 @@ import { geocodeTrip, hasRouteElevation, journeyMode, PlannerUnavailable } from 
 import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
 import { canNavigate, startNavigation, stopNavigation } from './navigation-start';
 import { parseCoordinates } from './places';
-import type { Place } from './places';
+import type { BrowseQuery, Place } from './places';
 import { avoidFor, parseAvoid } from './route-avoid';
 import type { RenderTime } from './trip-clock';
 import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, routeNames, transitCredit } from './route-presentation';
@@ -14,6 +14,11 @@ import type { Endpoint } from './route-stops';
 import { savedTurnsButton } from './saved-turns';
 import { action, element, message } from './ui';
 import { valhallaServes as defaultValhallaServes } from './valhalla';
+
+const destinationSearches: [label: string, icon: string, search: BrowseQuery][] = [
+  ['Restaurants', 'utensils', { category: 'food' }], ['Coffee', 'coffee', { category: 'coffee' }],
+  ['Hotels', 'bed-double', { category: 'hotels' }], ['Parking', 'circle-parking', { kind: 'parking' }],
+];
 
 /** How long the Best list waits for a slow planner once it has been asked, in milliseconds. */
 const bestWait = 5000;
@@ -78,6 +83,8 @@ export type DirectionsPanelHost = {
   planRoute: (places: Place[], travelMode: Mode, schedule: RouteTiming, signal: AbortSignal, options: RouteOptions) => Promise<Journey[]>;
   /** Downloads a journey as GPX. */
   saveJourney: (journey: Journey, currentMode: Mode) => void;
+  /** Lists places of a kind around a place, leaving the directions as they are. */
+  searchNear?: (place: Place, search: BrowseQuery) => void;
   /** Opens the share dialog for the current directions. */
   share: (button: HTMLButtonElement) => void;
 };
@@ -214,6 +221,18 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     return list();
   }
 
+  /** Kinds of place to look for where the trip ends. */
+  function nearDestination(searchNear: NonNullable<DirectionsPanelHost['searchNear']>, place: Place) {
+    const near = element('section', 'route-near');
+    // A spot picked on the map, or where the person is, has no name to show.
+    const named = /\p{L}/u.test(place.name) && !['Dropped pin', 'Your location'].includes(place.name);
+    near.append(element('h2', '', named ? 'Near ' + place.name : 'Near your destination'));
+    const chips = element('div', 'route-along-chips');
+    chips.append(...destinationSearches.map(([label, glyph, search]) => action(label, glyph, () => searchNear(place, search), 'route-along-chip')));
+    near.append(chips);
+    return near;
+  }
+
   function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean, best = false) {
     results.replaceChildren();
     if (!journeys.length) {
@@ -234,6 +253,8 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     results.append(shareButton, list, elevation);
     const credit = transitCredit(journeys);
     if (credit) results.append(credit);
+    const end = host.endpoints[host.destination()];
+    if (host.searchNear && end) results.append(nearDestination(host.searchNear, end));
     const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
     const modeOf = (journey: Journey) => best ? journeyMode(journey) : currentMode;
     const names = best ? journeys.flatMap((journey) => routeNames([journey], modeOf(journey))) : routeNames(journeys, currentMode);

@@ -638,6 +638,10 @@
   border-color: var(--detail-icon);
   color: var(--detail-icon);
 }
+/* Kinds of place to look for at the destination, where there's room for them under the routes. */
+.route-near { padding: 0.7rem 1rem 0.75rem; border-top: 1px solid var(--border); }
+.route-near h2 { margin: 0; font-size: 0.9rem; font-weight: 650; overflow-wrap: anywhere; }
+@media (width < 900px) { .route-near { display: none; } }
 /* With room beside the panel, the search is a bar over the map, where the search bar's categories would be, and what it
    finds takes the place of the route choices. */
 .route-along-back { display: none; }
