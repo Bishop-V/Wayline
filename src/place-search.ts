@@ -10,6 +10,8 @@ const browseCategories = new Map<string, Category>([
   ['bar', 'bars'], ['bars', 'bars'], ['pub', 'bars'], ['pubs', 'bars'], ['bars and pubs', 'bars'],
   ['cafe', 'coffee'], ['cafes', 'coffee'], ['coffee', 'coffee'], ['coffee shop', 'coffee'], ['coffee shops', 'coffee'],
   ['park', 'parks'], ['parks', 'parks'], ['transit', 'transit'],
+  ['things to do', 'sights'], ['attractions', 'sights'], ['tourist attractions', 'sights'], ['museum', 'museums'], ['museums', 'museums'],
+  ['pharmacy', 'pharmacies'], ['pharmacies', 'pharmacies'], ['drugstore', 'pharmacies'], ['drug store', 'pharmacies'],
 ]);
 
 type BrowseTerm = Pick<BrowseQuery, 'category' | 'kind' | 'cuisine'>;
@@ -22,6 +24,11 @@ for (const [kind, names] of Object.entries({
   toilets: ['toilet', 'toilets', 'restroom', 'restrooms', 'washroom', 'washrooms'],
   fitness_centre: ['gym', 'gyms', 'fitness center', 'fitness centers'],
   veterinary: ['vet', 'vets'],
+  library: ['library', 'libraries'],
+  bank: ['bank', 'banks'],
+  atm: ['atm', 'atms'],
+  hospital: ['hospital', 'hospitals'],
+  bakery: ['bakery', 'bakeries'],
   parking: ['car park', 'car parks', 'parkade', 'parkades'],
 })) {
   for (const name of names) browseTerms.set(name, { kind });

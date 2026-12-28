@@ -130,6 +130,7 @@ function setup(options: {
     syncSearchPanelToggle: () => {},
     syncSearchExtras: () => { calls.push('syncSearchExtras'); },
     syncNearbySearchControl: () => {},
+    syncAreaButton: () => { calls.push('syncAreaButton'); },
     syncBrowseFilters: () => {},
     updateBrowse: (query) => { activeBrowse = query; },
     browseCuisineLabel: (cuisine) => cuisine,
@@ -269,12 +270,13 @@ test('run handles coordinate searches inside and outside the map', async () => {
 });
 
 test('run shows empty-state status when a submitted text search has no matches', async () => {
-  const { searchPanel, searchInput, setSubmittedSearch, text } = setup();
+  const { searchPanel, searchInput, setSubmittedSearch, text, hidden } = setup();
   searchInput.value = 'no-such-place';
   setSubmittedSearch('no-such-place');
   await searchPanel.run(true);
-  assert.equal(text('place-heading'), 'Search results');
-  assert.equal(text('explore-status'), 'No matching places or addresses.');
+  assert.equal(hidden('place-heading'), true);
+  assert.equal(text('explore-status'), 'Can’t find “no-such-place”. Check the spelling, or try adding a city.');
+  assert.equal(text('search-result-count'), '');
 });
 
 const newWestminster = (places: Place[], what = 'fedex') => ({

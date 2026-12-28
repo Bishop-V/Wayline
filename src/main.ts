@@ -1300,6 +1300,11 @@ function syncNearbySearchControl() {
     || (!activeBrowse && !browseLocation?.name) || (Boolean(visiblePlaceDetail()) && !hasSeparatePlacePane() && !hasFullResults()));
 }
 
+/** As on Google Maps, "Search this area" only comes up once the map has moved away from where the results are. */
+function syncAreaButton() {
+  searchResultArea.hidden = !hasFullResults() || refreshSearch.checked || !searchPanel.mapMoved;
+}
+
 function syncResultsMode() {
   const showingResults = hasFullResults();
   byId('app').toggleAttribute('data-browsing-category', showingResults);
@@ -1307,7 +1312,7 @@ function syncResultsMode() {
   byId('search-result-count').hidden = !submittedSearch;
   byId('browse-count').hidden = !activeBrowse;
   refreshSearch.checked = refreshOnMove;
-  searchResultArea.hidden = !showingResults || refreshSearch.checked;
+  syncAreaButton();
   syncNearbySearchControl();
   syncSearchExtras();
   syncSearchTag();
@@ -1487,6 +1492,7 @@ const searchPanel = createSearchPanel(byId('view-explore'), {
   syncSearchPanelToggle,
   syncSearchExtras,
   syncNearbySearchControl,
+  syncAreaButton,
   syncBrowseFilters,
   updateBrowse,
   browseCuisineLabel,
@@ -2440,7 +2446,10 @@ async function startMap() {
   mapLayers.attach();
   mapView.onMoveEnd(() => mapLayers.moved());
   mapView.showStopNames(stopNames);
-  mapView.onMoveEnd(() => searchPanel.refreshArea());
+  mapView.onMoveEnd(() => {
+    searchPanel.refreshArea();
+    syncAreaButton();
+  });
   mapView.onMoveEnd(areaWeather.show);
   areaWeather.show();
   const updateZoomButtons = () => syncZoomButtons(mapView, byId<HTMLButtonElement>('zoom-in'), byId<HTMLButtonElement>('zoom-out'));

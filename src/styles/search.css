@@ -282,6 +282,8 @@
 .search-results-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem; padding: 0.7rem 1rem; border-top: 1px solid var(--border); font-size: 0.8125rem; }
 .search-results-controls label { display: inline-flex; align-items: center; gap: 0.35rem; }
 .search-results-controls input { margin: 0; accent-color: var(--accent); }
+/* With no heading over it, what a search that found nothing says needs the heading's room. */
+.section-heading:has(#place-heading[hidden]) ~ #explore-status:not(:empty) { margin-top: 1rem; }
 #search-result-count, #browse-count { color: var(--muted); }
 .search-result-area { position: absolute; z-index: 1; top: var(--second-row); left: calc((100% + var(--map-content-left)) / 2); transform: translateX(-50%); display: flex; align-items: center; gap: 0.35rem; max-width: calc(100% - var(--map-content-left) - 1rem); box-shadow: var(--shadow); background: var(--panel); white-space: nowrap; }
 .search-result-area .lucide { width: 15px; height: 15px; }
