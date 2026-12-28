@@ -20,12 +20,6 @@ beforeEach(async () => {
 });
 after(async () => { globalThis.fetch = realFetch; await server.close(); });
 
-const answer = (status: number, body: string) => {
-  const asked: string[] = [];
-  globalThis.fetch = async (url) => { asked.push(String(url)); return new Response(body, { status }); };
-  return asked;
-};
-
 test('the map draws the streets the server worked out, bridges over the ground and the lowest first', async () => {
   const { mapStyle } = await server.ssrLoadModule('/src/map-style.ts') as MapStyle;
   for (const theme of ['light', 'dark'] as const) {
@@ -49,17 +43,26 @@ test('the phone apps keep drawing streets from the basemap alone', async () => {
   assert.ok(!('streets' in mapStyle('light', { webPins: false, lazyDetails: false }).sources));
 });
 
-test('a server without street tiles leaves the streets to the browser', async () => {
-  for (const [status, body] of [[404, 'not found'], [200, '<!doctype html>']] as const) {
-    const asked = answer(status, body);
-    const { followStreetTiles, hasStreetTiles } = await server.ssrLoadModule('/src/street-tiles.ts') as StreetTiles;
-    assert.ok(hasStreetTiles());
-    await new Promise<void>((resolve) => { followStreetTiles(resolve); });
-    assert.match(asked[0], /\/maps\/streets\/tiles\.json$/);
-    assert.ok(!hasStreetTiles());
-    const { mapStyle } = await server.ssrLoadModule('/src/map-style.ts') as MapStyle;
-    const style = mapStyle('light');
-    assert.ok(!('streets' in style.sources) && style.layers.some(({ id }) => id === 'street_corners'));
-    server.moduleGraph.invalidateAll();
-  }
+test('street tiles come from the server, with its version in their address', async () => {
+  const asked: string[] = [];
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    return new Response(String(url).endsWith('tiles.json') ? '{"version":"abc"}' : 'tile');
+  };
+  const { serveStreetTiles } = await server.ssrLoadModule('/src/street-tiles.ts') as StreetTiles;
+  const { config } = await import('maplibre-gl');
+  serveStreetTiles();
+  const { data } = await config.REGISTERED_PROTOCOLS.streets({ url: 'streets://10354/22427' }, new AbortController());
+  assert.equal(new TextDecoder().decode(data as ArrayBuffer), 'tile');
+  assert.match(asked[1], /\/maps\/streets\/16\/10354\/22427\.pbf\?v=abc$/);
+});
+
+test('a street tile worked out on the device takes every basemap tile whose streets reach it', async () => {
+  const { streetSources } = await server.ssrLoadModule('/src/device-streets.ts') as typeof import('../src/device-streets.ts');
+  // It lies in the north-west quarter of its basemap tile, so streets reach it from the tiles north and west too.
+  const { tiles, bounds: [west, south, east, north] } = streetSources(10354, 22426);
+  assert.deepEqual(tiles, [[5176, 11212], [5176, 11213], [5177, 11212], [5177, 11213]]);
+  // 60 metres around it at the least.
+  const [width, height] = [360 / 65536, 0.0036];
+  assert.ok(east - west > width + 2 * 60 / 73_000 && north - south > height + 2 * 60 / 111_000);
 });

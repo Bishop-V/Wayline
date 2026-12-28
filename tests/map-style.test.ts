@@ -344,20 +344,11 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
     assert.ok(nAt('sidewalk_edge') < nAt('roads_other_sidewalk') && nAt('roads_other_sidewalk') < nAt('sidewalk_joints'));
     const style = mapStyle(theme);
     const at = (id: string) => style.layers.findIndex((layer) => layer.id === id);
-    // Web style starts curb sidewalks crisply at z17 with no pre-z17 fade-in layer.
+    // The web map draws them as finished shapes: footpaths under the buildings, and sidewalks over every road.
     assert.equal(at('roads_other_sidewalk'), -1);
-    assert.equal(style.layers[at('curb_sidewalks')].minzoom, 17);
-    assert.equal((style.layers[at('curb_sidewalks')] as { layout?: { 'line-cap'?: string } }).layout?.['line-cap'], 'butt');
-    assert.equal((style.layers[at('curb_sidewalks_surface')] as { layout?: { 'line-cap'?: string } }).layout?.['line-cap'], 'butt');
-    // Plain curb sidewalks, surfaces, and slab joints sit below all roads (including service ramps/alleys).
-    // Only lowered kerbs sit above service roads and below real streets and rounded corners.
-    for (const road of ['roads_other', 'roads_minor_service', 'parking_aisles']) {
-      assert.ok(at('curb_sidewalks_joints') < at(road), road);
-      assert.ok(at(road) < at('curb_kerb_aprons'), road);
-    }
-    for (const road of ['roads_link', 'roads_minor', 'roads_major', 'roads_highway', 'street_corners']) assert.ok(at('curb_kerb_wings') < at(road), road);
-    assert.ok(at('curb_sidewalks_edge') < at('curb_sidewalks'));
-    assert.ok(at('roads_other_cycleway') > at('street_corners'));
+    assert.ok(at('street_paths') >= 0 && at('street_paths') < at('buildings') && at('street_paths') < at('roads_other'));
+    for (const road of ['roads_other', 'roads_minor_service', 'parking_aisles', 'roads_minor', 'roads_highway']) assert.ok(at(road) < at('street_road'), road);
+    assert.ok(at('roads_other_cycleway') > at('street_sidewalk'));
     // Bridge access roads use service width, and bridge paths draw cleanly without dashed blue-grey ladders.
     assert.equal(at('roads_bridges_minor_casing_access'), -1);
     assert.equal(at('roads_bridges_other_sidewalk'), -1);
@@ -628,7 +619,7 @@ test('close in, a link road is as wide as a side street and school grounds are p
   assert.equal(at('landuse_school', 'fill-opacity', 18, { kind: 'school' }), 0);
 });
 
-test('close in, buildings are solid, bike lanes are subtle dashed stripes, and corner fillets wait for flat street colour', () => {
+test('close in, buildings are solid, bike lanes are subtle dashed stripes, and street shapes wait for flat street colour', () => {
   const style = mapStyle('light');
   const layers = style.layers;
   const ids = layers.map((item) => item.id);
@@ -656,11 +647,9 @@ test('close in, buildings are solid, bike lanes are subtle dashed stripes, and c
   // A named footpath is a band from the zoom that shows sidewalks (17), so its line goes.
   const named = { kind: 'path', kind_detail: 'footway', name: 'Elbow Promenade' };
   assert.deepEqual([15, 16, 17, 18].map((zoom) => at('roads_other_path', 'line-opacity', zoom, named)), [1, 1, 0, 0]);
-  // Street corners wait until zoom 17 when every road (including highways) has finished turning streetClose.
-  assert.equal(layers.find((item) => item.id === 'street_corners')?.minzoom, 17);
-  // Web style relies on curb_sidewalks_surface instead of duplicating street_sidewalks_surface.
+  // The shapes wait until zoom 17, when every road (highways too) has finished turning their colour.
+  assert.equal(layers.find((item) => item.id === 'street_road')?.minzoom, 17);
   assert.ok(!ids.includes('street_sidewalks_surface'));
-  assert.ok(ids.includes('curb_sidewalks_surface'));
   assert.ok(mapStyle('light', { lazyDetails: false }).layers.some((item) => item.id === 'street_sidewalks_surface'));
 });
 

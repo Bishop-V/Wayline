@@ -5,6 +5,7 @@ import type { Theme } from './map-palette';
 import { asset } from './region';
 import { roadWidth, widthAt, widthGrowth } from './map-detail';
 import { cellLoader } from './map-cells';
+import { streetTilesSource } from './street-tiles';
 
 export const streetMarkingsSource = 'street-markings';
 export const streetMarkingsFile = 'street-markings.geojson';
@@ -17,7 +18,7 @@ export const streetMarkingsFetchZoom = streetMarkingZoom.crossing - 0.5;
 /** The most lanes a road can have and still get a line between each, as scripts/prepare-street-markings.mjs keeps. */
 export const maxMarkedLanes = 8;
 
-export function streetMarkingColors(theme: Theme) {
+function streetMarkingColors(theme: Theme) {
   // A shade off each road's own fill, so the markings read without competing with names and routes.
   return theme === 'dark'
     ? { zebra: '#8b97a8', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac' }
@@ -68,15 +69,14 @@ function laneLines(theme: Theme): LayerSpecification[] {
 /**
  * Markings draw on the road surface, above every road at ground level and below bridges and names: lane lines, then
  * turn arrows, then crosswalks mapped only as a point on the road. `crossing` is the paint of the footpaths that the
- * crosswalks continue.
+ * crosswalks continue. `fromTiles` takes the crosswalks from the street tiles, where they end at the curb.
  */
 export function streetMarkingLayers(
   theme: Theme,
   crossing: { color: string; width: ExpressionSpecification },
-  options: { crossingSource?: string } = {},
+  fromTiles: boolean,
 ): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
-  const crossingSource = options.crossingSource ?? streetMarkingsSource;
   return [
     ...laneLines(theme),
     {
@@ -86,7 +86,7 @@ export function streetMarkingLayers(
         'fill-opacity': 1,
       },
     },
-    ...crossingLayers(theme, crossing, crossingSource),
+    ...crossingLayers(theme, crossing, fromTiles),
   ];
 }
 
@@ -95,9 +95,9 @@ export function streetMarkingLayers(
  * which takes its space in the label placement before the arrows do. Names and pins are placed before it, and keep the
  * arrows off that space themselves where they take it.
  */
-export function arrowClearLayers(source = streetMarkingsSource): LayerSpecification[] {
+export function arrowClearLayers(): LayerSpecification[] {
   const layer = (id: string, marked: string, placement: 'point' | 'line-center') => ({
-    id, type: 'symbol', source, minzoom: streetMarkingsFetchZoom, filter: marking(marked),
+    id, type: 'symbol', source: streetMarkingsSource, minzoom: streetMarkingsFetchZoom, filter: marking(marked),
     layout: {
       'symbol-placement': placement, 'text-field': 'O', 'text-font': ['Noto Sans Regular'],
       'text-size': ['interpolate', ['exponential', 2], ['zoom'],
@@ -111,20 +111,21 @@ export function arrowClearLayers(source = streetMarkingsSource): LayerSpecificat
 }
 
 /** How far a crosswalk reaches along the road, doubling in pixels with each zoom as the ground does. */
-export const crossingDepth: [number, number][] = [[17, 5.5], [18, 10], [20, 38]];
+const crossingDepth: [number, number][] = [[17, 5.5], [18, 10], [20, 38]];
 
 /**
  * Crosswalks as they are painted. Each feature is a line from curb to curb, so dashes along it are bars that run the
  * way the traffic does. Nothing is painted on an unmarked crossing, which has no layer here.
  */
-function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionSpecification }, source: string): LayerSpecification[] {
+function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionSpecification }, fromTiles: boolean): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
   const depth = (size: (width: number) => number): ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'],
     ...crossingDepth.flatMap(([zoom, width]) => [zoom, size(width)])] as ExpressionSpecification;
-  const styles = (...names: string[]): ExpressionSpecification =>
-    ['all', marking('crossing'), ['in', ['get', 'style'], ['literal', names]]];
+  const source = fromTiles ? { source: streetTilesSource, 'source-layer': 'crossing' } : { source: streetMarkingsSource };
+  const crossings = (style: ExpressionSpecification) => ['all', ...(fromTiles ? [] : [marking('crossing')]), style] as ExpressionSpecification;
+  const styles = (...names: string[]) => crossings(['in', ['get', 'style'], ['literal', names]]);
   const layer = (id: string, filter: ExpressionSpecification, paint: Record<string, unknown>, cap: 'butt' | 'round' = 'butt') => ({
-    id, type: 'line', source, minzoom: streetMarkingZoom.crossing, filter, layout: { 'line-cap': cap },
+    id, type: 'line', ...source, minzoom: streetMarkingZoom.crossing, filter, layout: { 'line-cap': cap },
     paint: { 'line-color': colors.zebra, 'line-opacity': 0.95, ...paint },
   }) as LayerSpecification;
   // The two lines along the edges of a crosswalk, solid or broken.
@@ -141,8 +142,8 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
     ...edges('dashes', ['dashes'], [3, 3]),
     ...edges('dots', ['dots'], [0, 2.2], 'round'),
     // A crossing with nothing said about its paint, as in cells built before styles, keeps a plain line.
-    layer('street_crossings_plain', ['all', marking('crossing'), ['match', ['get', 'style'],
-      ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'none'], false, true]],
+    layer('street_crossings_plain', crossings(['match', ['get', 'style'],
+      ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'none'], false, true]),
       { 'line-color': plain.color, 'line-width': plain.width }),
   ];
 }
