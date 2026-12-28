@@ -3,7 +3,7 @@
 use crate::{
     Crossing, Deck, Line, Path, Point, Shape, Shapes, Street, Walk, Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
-    plane::{Cutter, intersection, ring_area},
+    plane::{Cutter, intersection, ring_area, union},
 };
 
 /// The basemap's closest zoom, which the streets are read from.
@@ -14,6 +14,8 @@ pub const ZOOM: u8 = 16;
 const EXTENT: f64 = 8192.0;
 /// How far past its edges a tile is written, in its units.
 const BUFFER: f64 = 128.0;
+/// The smallest area written, in square units: anything less is a slip of the rounding.
+const LEAST: f64 = 8.0;
 /// How far, in metres, a tile's shapes depend on what is around it.
 pub const MARGIN: f64 = 60.0;
 const CIRCUMFERENCE: f64 = 40_075_016.686;
@@ -222,12 +224,23 @@ impl Writer {
         out
     }
     fn areas(&self, layer: &mut LayerOut, shapes: &Vec<Shape>, said: &Said<'_>) {
-        for shape in intersection(shapes, &self.bounds) {
+        let whole = |ring: &Line| -> Line {
+            let units = self.units(ring).into_iter();
+            #[allow(clippy::cast_precision_loss, reason = "units of a tile")]
+            units.map(|[x, y]| [x as f64, y as f64]).collect()
+        };
+        // Whole units can bring two sides of a shape onto each other. Joining it again in them
+        // leaves no sides that cross, which a map could fill the wrong way.
+        let rounded = intersection(shapes, &self.bounds)
+            .iter()
+            .map(|shape| shape.iter().map(whole).collect())
+            .collect();
+        for shape in union(&rounded) {
+            #[allow(clippy::cast_possible_truncation, reason = "units of a tile")]
             let rings: Vec<Units> = shape
                 .iter()
-                .filter(|ring| ring_area(ring).abs() > 0.02)
-                .map(|ring| self.units(ring))
-                .filter(|ring| ring.len() >= 3)
+                .filter(|ring| ring_area(ring).abs() > LEAST)
+                .map(|ring| ring.iter().map(|p| p.map(|v| v.round() as i64)).collect())
                 .collect();
             layer.add(true, &rings, said);
         }

@@ -24,6 +24,9 @@ pub(crate) struct Lowered {
     pub(crate) kerb: Vec<Shape>,
     pub(crate) slope: Vec<Shape>,
     pub(crate) tactile: Vec<Shape>,
+    /// What the sidewalk makes way for. It goes past the sidewalk's edges, since a cut that ends
+    /// right on one can leave a hair of it, which closes the ring round a block and fills it.
+    pub(crate) cut: Vec<Shape>,
     /// The lines down the sides.
     pub(crate) seams: Vec<Line>,
     /// Where the slopes meet the curb.
@@ -45,14 +48,15 @@ fn to_curb(curbs: &Curbs, p: Point) -> f64 {
 }
 
 /// A line over a sidewalk with its end at the curb first, when it does go from the curb straight
-/// through to the far side, not along the sidewalk or into it.
+/// through to the far side, not along the sidewalk or into it. Behind a lawn there is no curb, and
+/// either end may come first.
 fn through(part: &Line, curbs: &Curbs) -> Option<(Point, Point)> {
     let (first, last) = (*part.first()?, *part.last()?);
     let (from_first, from_last) = (to_curb(curbs, first), to_curb(curbs, last));
-    let is = from_first.min(from_last) <= 0.3
-        && from_first.max(from_last) >= SIDEWALK * 0.8
-        && line_length(part) <= SIDEWALK * 2.2;
-    is.then_some(if from_first < from_last {
+    let long = line_length(part);
+    let at_curb = from_first.min(from_last) <= 0.3 && from_first.max(from_last) >= SIDEWALK * 0.8;
+    let behind_lawn = from_first.min(from_last) > SIDEWALK && long >= SIDEWALK * 0.8;
+    ((at_curb || behind_lawn) && long <= SIDEWALK * 2.2).then_some(if from_first < from_last {
         (first, last)
     } else {
         (last, first)
@@ -158,6 +162,7 @@ pub(crate) fn lowered(ways: &Ways, paved: &Vec<Shape>, curbs: &Curbs) -> Lowered
     for kerb in &ways.kerbs {
         lower_for_people(&mut out, *kerb, &lanes, curbs);
     }
+    out.cut = out.kerb.iter().chain(&out.slope).cloned().collect();
     out.kerb = intersection(&union(&out.kerb), paved);
     out.slope = difference(&intersection(&union(&out.slope), paved), &out.kerb);
     out.tactile = intersection(&union(&out.tactile), &out.kerb);

@@ -229,8 +229,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let paved = paving(&curbs, &solid);
 
     let lowered = kerb::lowered(ways, &paved, &curbs);
-    let sunken = lowered.kerb.iter().chain(&lowered.slope).cloned().collect();
-    let sidewalk = by_surface(difference(&paved, &sunken), &curbs, &walks);
+    let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
     let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk);
     joint.extend(lowered.seams.into_iter().map(|of| Styled {
