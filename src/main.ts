@@ -210,7 +210,7 @@ const routeSuggestions = createRouteSuggestions({
   setEndpoint: (side, place) => setEndpoint(side, place),
   setStatus: (text) => { routeStatus.textContent = text; },
   resetRoute: () => directions.reset(),
-  planSelectedEndpoints: () => directions.planSelectedEndpoints(),
+  plan: () => routeForm.requestSubmit(),
   mark: (place) => mapView?.mark(place.point, false, place.kind === 'Coordinates' ? undefined : place),
 });
 const recentSearches = createRecentSearches({
@@ -790,7 +790,7 @@ function directionsThrough(places: Place[]) {
   }
   const [start, ...stops] = places.slice(0, maxDestinations + 1);
   // Transit plans one destination, so several stops are driven, as on Google Maps.
-  if (stops.length > 1 && mode() === 'TRANSIT') routeForm.querySelector<HTMLInputElement>('input[name="mode"][value="CAR"]')!.checked = true;
+  if (stops.length > 1 && mode() === 'TRANSIT') setMode('CAR');
   pendingRouteOrigin = undefined;
   directions.reset();
   routeStatus.textContent = '';
@@ -1187,7 +1187,7 @@ async function openSharedRoute() {
   try {
     const places = await Promise.all(link.stops.map((stop) => stop.here ? undefined : sharedStop(stop)));
     if (request !== shareRequest) return true;
-    routeForm.querySelector<HTMLInputElement>('input[name="mode"][value="' + link.mode + '"]')!.checked = true;
+    setMode(link.mode);
     for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
       input.checked = link.avoid?.includes(input.value as DriveAvoidOption) ?? false;
     }
@@ -1502,6 +1502,12 @@ const searchPanel = createSearchPanel(byId('view-explore'), {
 });
 
 const mode = () => new FormData(routeForm).get('mode') as Mode;
+function setMode(next: Mode) {
+  const choice = routeForm.querySelector<HTMLInputElement>('input[name="mode"][value="' + next + '"]');
+  if (choice) choice.checked = true;
+}
+// Directions open in the mode picked last, and in driving the first time.
+setMode(readLocal<Mode>('route-mode', 'CAR'));
 const routeStops = createRouteStops(routeForm, {
   inputs: routeInputs,
   endpoints,
@@ -2096,8 +2102,15 @@ routeForm.addEventListener('change', (event) => {
     );
   }
   if (event.target === routeTiming) syncRouteTiming();
-  if (modeChanged) routeStops.update();
-  if (directions.planSelectedEndpoints()) return;
+  if (modeChanged) {
+    storeLocal('route-mode', mode());
+    routeStops.update();
+  }
+  // Also plans with stops that were typed but not picked, as Enter does.
+  if (routeForm.checkValidity()) {
+    void directions.run();
+    return;
+  }
   directions.reset();
   routeStatus.textContent = '';
 });

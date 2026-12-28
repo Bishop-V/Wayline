@@ -75,7 +75,6 @@
 .search-panel-actions:has(#search-loading:not([hidden])) > button:not(#tab-route),
 .search-panel-actions:has(#tab-route:not([hidden])) > #search-loading { display: none; }
 .loading-circle { display: inline-block; flex: none; width: 1.125rem; height: 1.125rem; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; }
-#route-submit:not(:disabled) .loading-circle, #route-submit:disabled .lucide { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .loading-circle { animation: loading-spin 700ms linear infinite; }
   @keyframes loading-spin { to { transform: rotate(1turn); } }

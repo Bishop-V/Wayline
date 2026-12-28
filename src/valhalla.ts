@@ -3,6 +3,7 @@ import { resolveDistanceUnits } from './distance-units';
 import { driveCostingOptions } from './drive-options';
 import { decodePolyline, encodePolyline } from './navigation-core';
 import type { LonLat, OsrmRoute, OsrmStep } from './navigation-core';
+import { PlannerUnavailable } from './motis';
 import type { Journey, Leg, Mode, RouteOptions, RouteStop, RouteTiming, Step } from './motis';
 import type { Place, Point } from './places';
 import { ServerProblem, ServerUnreachable, serverMeta, serverNavigationRoutes, thisSite } from './server-api';
@@ -99,7 +100,7 @@ export async function valhallaRoutes(request: RouteRequest, signal?: AbortSignal
       } else if (error.slug === 'invalid-request' || error.slug === 'rate-limited') {
         throw new Error(error.message);
       } else {
-        throw new Error('The routing service is unavailable.');
+        throw new PlannerUnavailable();
       }
     } else if (!(error instanceof ServerUnreachable)) {
       throw error;
@@ -134,14 +135,14 @@ async function legacyValhallaRoutes({ points, mode, options, heading, alternates
     body: JSON.stringify(body),
   }).catch((error) => {
     if (signal?.aborted) throw error;
-    throw new Error('The routing service is unavailable.');
+    throw new PlannerUnavailable();
   });
   const data = await response.json().catch(() => undefined) as (OsrmResponse & ValhallaError) | undefined;
   if (!response.ok || !data?.routes?.length) {
     if (data?.error_code === 442 || data?.code === 'NoRoute' || data?.error_code === 171) {
       throw new Error('No route found between these points.');
     }
-    throw new Error(data?.error || data?.message || 'The routing service is unavailable.');
+    throw data?.error || data?.message ? new Error(data.error || data.message) : new PlannerUnavailable();
   }
   return data.routes;
 }

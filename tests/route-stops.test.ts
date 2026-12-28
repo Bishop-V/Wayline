@@ -147,7 +147,7 @@ test('adding and removing stops updates labels, transit state and focus controls
   assert.equal(hidden('route-stop-hint'), true);
 });
 
-test('stops are capped at nine destinations and blocked in transit mode', () => {
+test('stops are capped at nine destinations, and transit offers no more', () => {
   const { stops, setMode, text, hidden } = setup('CAR');
   stops.setCount(20);
   stops.update();
@@ -160,7 +160,9 @@ test('stops are capped at nine destinations and blocked in transit mode', () => 
   stops.setCount(1);
   setMode('TRANSIT');
   assert.equal(stops.canAdd(), false);
-  assert.equal(text('route-stop-hint'), 'Multiple stops are available for walking, biking, and driving.');
+  stops.update();
+  assert.equal(hidden('route-add-stop'), true);
+  assert.equal(hidden('route-stop-hint'), true);
   stops.add();
   assert.equal(stops.list.length, 1);
 });

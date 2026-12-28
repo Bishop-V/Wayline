@@ -3,7 +3,7 @@
 import { parseDriveAvoid } from './drive-options';
 import type { MapView } from './map-renderer';
 import { createModeTimes, noTripReason, showModeTime, travelModes } from './mode-times';
-import { geocodeTrip, hasRouteElevation } from './motis';
+import { geocodeTrip, hasRouteElevation, PlannerUnavailable } from './motis';
 import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
 import { canNavigate, startNavigation, stopNavigation } from './navigation-start';
 import { parseCoordinates } from './places';
@@ -92,7 +92,6 @@ export type DirectionsPanel = {
 export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelHost): DirectionsPanel {
   const part = <T extends HTMLElement = HTMLElement>(id: string) => panel.querySelector<T>('#' + id)!;
   const form = part<HTMLFormElement>('route-form');
-  const submitButton = part<HTMLButtonElement>('route-submit');
   const timingSelect = part<HTMLSelectElement>('route-timing');
   const dateInput = part<HTMLInputElement>('route-date');
   const status = part('route-status');
@@ -286,7 +285,6 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     form.hidden = results.hidden = false;
     detail.hidden = true;
     detail.replaceChildren();
-    submitButton.disabled = false;
     results.replaceChildren();
   }
 
@@ -296,8 +294,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     const controller = new AbortController();
     currentRoute = controller;
     const currentMode = host.mode();
-    submitButton.disabled = true;
-    status.textContent = 'Planning route…';
+    status.replaceChildren(element('span', 'loading-circle'), 'Planning route…');
     const data = new FormData(form);
     const preference = (data.get('route-preference') ?? 'recommended') as RouteOptions['preference'];
     const options = routeOptionsFor(currentMode, preference);
@@ -339,12 +336,16 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
       status.textContent = '';
       renderJourneys(result, currentMode, schedule.kind !== 'now');
     } catch (error) {
-      if (!controller.signal.aborted) status.textContent = message(error);
-    } finally {
-      if (currentRoute === controller) {
-        currentRoute = undefined;
-        submitButton.disabled = false;
+      if (controller.signal.aborted) return;
+      status.textContent = message(error);
+      if (error instanceof PlannerUnavailable) {
+        const retry = element('button', 'text-button', 'Try again');
+        retry.type = 'button';
+        retry.addEventListener('click', () => void run());
+        status.append(retry);
       }
+    } finally {
+      if (currentRoute === controller) currentRoute = undefined;
       // Only once the chosen mode has its answer, so the other tabs never hold it up.
       if (trip) fillModeTimes(trip.key, trip.places, trip.schedule);
     }

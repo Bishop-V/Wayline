@@ -171,7 +171,7 @@
   & #menu-button { pointer-events: auto; }
   & .results-panel { inset: 0 auto 0 var(--sidebar-offset); width: var(--route-pane-width); max-height: none; }
   & .sidebar-body { padding: 0; }
-  &:has(#map-sidebar[hidden]) .route-panel-header { padding-inline-start: 3.6rem; }
+  &:has(#map-sidebar[hidden]) :is(.route-panel-header, .journey-detail-header) { padding-inline-start: 3.6rem; }
 
   @media (width > 600px) {
     & .results-panel { box-shadow: none; }
@@ -184,10 +184,7 @@
     & .results-panel { bottom: auto; max-height: 58dvh; border-radius: 0 0 var(--side-card-radius) var(--side-card-radius); }
     &[data-panel-open="true"] { --map-controls-bottom: var(--resting-controls-bottom); }
     & .route-panel-header { min-height: 3.75rem; }
-    &:has(#map-sidebar[hidden]) .route-panel-header { padding-inline-start: 3.1rem; }
-    & .mode-list input + span { font-size: 0.75rem; }
-    & .mode-list .mode-time { font-size: 0.6875rem; }
-    & .route-suggestions { max-height: min(10rem, 20dvh); }
+    &:has(#map-sidebar[hidden]) :is(.route-panel-header, .journey-detail-header) { padding-inline-start: 3.1rem; }
   }
 }
 

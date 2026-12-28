@@ -25,7 +25,8 @@ type RouteSuggestionsHost = {
   setEndpoint(side: Endpoint, place: Place): void;
   setStatus(text: string): void;
   resetRoute(): void;
-  planSelectedEndpoints(): boolean;
+  /** Plans the trip, looking up any stop that was typed but not picked. */
+  plan(): void;
   mark(place: Place): void;
 };
 
@@ -68,7 +69,7 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
     const next = host.routeStops().sides().find((endpoint) => !routeInputs[endpoint].value.trim());
     host.setStatus('');
     if (next) routeInputs[next].focus();
-    else if (!host.planSelectedEndpoints()) byId('route-submit').focus({ preventScroll: true });
+    else host.plan();
   }
 
   function showRouteSuggestions(side: Endpoint) {
@@ -148,6 +149,14 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
       showRouteSuggestions(side);
     });
     input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        // Enter goes on to the next empty stop, and plans once there is none.
+        event.preventDefault();
+        const next = host.routeStops().sides().find((endpoint) => !routeInputs[endpoint].value.trim());
+        if (next) routeInputs[next].focus();
+        else host.plan();
+        return;
+      }
       if (event.key !== 'ArrowDown' || routeSuggestions.hidden) return;
       const next = routeLocation.hidden ? routePlaces.querySelector('button') : routeLocation;
       if (!next) return;
@@ -155,6 +164,12 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
       next.focus();
     });
   }
+  // The list covers the rest of the panel, so moving on to anything else in it, as with Tab, puts the list away. A
+  // press on the map picks a point for the field instead.
+  byId('view-route').addEventListener('focusout', ({ relatedTarget }) => {
+    if (!routeSuggestionSide || !(relatedTarget instanceof HTMLElement)) return;
+    if (!relatedTarget.closest('#route-endpoints, .maplibregl-map')) closeRouteSuggestions();
+  });
   routeLocation.addEventListener('click', async () => {
     const side = routeSuggestionSide;
     const signal = currentRouteSuggestions?.signal;

@@ -93,9 +93,10 @@ export function createRouteStops(form: HTMLFormElement, host: RouteStopsHost): R
     transit.disabled = multiple;
     transit.closest('label')!.title = multiple ? 'Transit supports one destination' : 'Transit';
     const currentMode = host.mode();
-    addStopButton.disabled = currentMode === 'TRANSIT' || stops.length >= maxDestinations;
-    hint.textContent = currentMode === 'TRANSIT' ? 'Multiple stops are available for walking, biking, and driving.'
-      : stops.length >= maxDestinations ? 'You can add up to nine destinations.' : '';
+    // Transit plans one destination, so there's nothing to add one with, as on Google Maps.
+    addStopButton.hidden = currentMode === 'TRANSIT';
+    addStopButton.disabled = !canAdd();
+    hint.textContent = stops.length >= maxDestinations ? 'You can add up to nine destinations.' : '';
     hint.hidden = !hint.textContent;
     stops.forEach((side, index) => {
       const stopRow = row(side);
