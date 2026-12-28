@@ -44,6 +44,8 @@ const COVERED: f64 = 0.7;
 const STREETED: f64 = 0.25;
 /// How many square metres of a bridge are under another when it isn't just drawn a little over it.
 const UNDER: f64 = 8.0;
+/// Two bridges' outlines that are this near to each other touch.
+const TOUCH: f64 = 0.4;
 /// A bridge lies over the street it comes down to for this long.
 const LAP: f64 = 1.2;
 /// The smallest hole a whole bridge has, in square metres.
@@ -582,11 +584,8 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     let carried = Cutter::new(&grow(&covered, 0.2));
     let (joins, walkway) = paths(ways, &low, &covered);
     let mut open = landings.clone();
-    open.extend_from_slice(&joins);
-    let joins = Cutter::new(&grow(&union(&joins), 0.1));
     open.extend(down.iter().filter_map(|street| foot(&street.line, FOOT)));
     open.extend(walkways_down(ways, &decks));
-    let open = Cutter::new(&union(&open));
     // The outlines of two that touch can leave a speck of ground between them.
     let mut lower = low.clone();
     for shape in union(&low.into_iter().chain(covered.clone()).collect()) {
@@ -594,19 +593,25 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         let specks = holes.filter(|ring| ring_area(ring).abs() < SPECK);
         lower.extend(specks.map(|ring| vec![ring.into_iter().rev().collect()]));
     }
-    let low = closed(&lower).into_iter().map(|shape| (true, vec![shape]));
-    let span = low
-        .chain(covered.into_iter().map(|shape| (false, vec![shape])))
-        .map(|(low, shape)| Span {
+    let lower = closed(&lower);
+    // Where a path goes from one to the other, neither has an edge along the other.
+    let joins = union(&joins);
+    let spans = |low: bool, shapes: &[Shape], other: &[Shape]| -> Vec<Span> {
+        let met = intersection(&joins, &grow(&union(&other.to_vec()), TOUCH));
+        let open: Vec<Shape> = open.iter().chain(&met).cloned().collect();
+        let (open, met) = (Cutter::new(&union(&open)), Cutter::new(&grow(&met, 0.1)));
+        let span = |shape: &Shape| Span {
             low,
             edge: shape
                 .iter()
-                .flatten()
-                .flat_map(|ring| around(ring, &open, &joins))
+                .flat_map(|ring| around(ring, &open, &met))
                 .collect(),
-            shape,
-        })
-        .collect();
+            shape: vec![shape.clone()],
+        };
+        shapes.iter().map(span).collect()
+    };
+    let mut span = spans(true, &lower, &covered);
+    span.extend(spans(false, &covered, &lower));
     let landings = Cutter::new(&landings);
     let under: Vec<Vec<usize>> = decks
         .iter()

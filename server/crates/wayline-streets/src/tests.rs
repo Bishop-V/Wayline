@@ -1,8 +1,8 @@
 //! Each test is a fault that was seen on a real street, drawn as simply as it can be.
 
 use crate::{
-    Area, Bridge, Crossing, Deck, Edge, Footing, Kerb, Line, Path, Point, SIDEWALK, Shape, Shapes,
-    Street, Styled, Walk, Ways,
+    Area, Bridge, Crossing, Deck, Edge, Kerb, Line, Point, SIDEWALK, Shape, Shapes, Street, Styled,
+    Walk, Ways,
     plane::{Cutter, area, intersection, ring_area, sub},
     shapes,
 };
@@ -712,27 +712,4 @@ fn a_short_bridge_keeps_its_edges_over_the_street_it_crosses() {
         };
         assert!(edge.iter().any(over), "no edge at {y}: {edge:?}");
     }
-}
-
-#[test]
-fn bike_paths_side_by_side_have_one_line_and_those_that_cross_keep_theirs() {
-    let path = |line: &[Point]| Path {
-        line: line.to_vec(),
-        footing: Footing::Cycle,
-    };
-    let drawn = shapes(&Ways {
-        paths: vec![
-            path(&[[-60.0, 0.0], [60.0, 0.0]]),
-            path(&[[50.0, 2.0], [-50.0, 2.0]]),
-            path(&[[0.0, -30.0], [0.0, 40.0]]),
-        ],
-        ..Ways::default()
-    });
-    assert_eq!(drawn.path.len(), 3);
-    let along: f64 = drawn
-        .cycle
-        .iter()
-        .map(|line| crate::plane::line_length(line))
-        .sum();
-    assert!((along - 190.0).abs() < 1.0, "{along}");
 }

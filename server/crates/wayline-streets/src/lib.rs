@@ -21,6 +21,8 @@ mod deck;
 mod kerb;
 pub mod markings;
 mod mvt;
+#[cfg(test)]
+mod path_tests;
 mod plane;
 mod roadbed;
 mod slab;
@@ -39,8 +41,8 @@ pub use walkway::Walkway;
 
 use curb::{Curbs, Walks};
 use plane::{
-    Cutter, along, area, difference, grow, intersection, line_length, stroke, sub, thinned, union,
-    unit,
+    Cutter, along, area, difference, grow, intersection, length, line_length, stroke, sub, thinned,
+    union, unit,
 };
 
 /// How wide a sidewalk is, in metres.
@@ -192,7 +194,7 @@ pub struct Shapes {
     /// The line down the middle of the bike paths, on the ground and over streets. Paths side by
     /// side have one.
     pub cycle: Vec<Line>,
-    /// The same on bridges, and on low bridges.
+    /// The same on bridges, and under them.
     pub bridge_cycle: [Vec<Line>; 2],
     /// The streets on bridges, the lowest first.
     pub bridge: Vec<Bridge>,
@@ -255,9 +257,49 @@ const TWINS: f64 = 2.6;
 /// They are when they stay so near for this long, and otherwise only cross.
 const ALONG: f64 = 9.0;
 
+/// Whether two lines' ends are at one place.
+fn same(a: Point, b: Point) -> bool {
+    length(sub(a, b)) < 0.05
+}
+
+/// The line that goes on from `end`, out of those `left`, when nothing else meets there.
+fn going_on(end: Point, left: &mut Vec<Line>, tips: &[Point]) -> Option<Line> {
+    if tips.iter().filter(|tip| same(**tip, end)).count() != 2 {
+        return None;
+    }
+    let meets = |l: &Line| same(l[0], end) || same(l[l.len() - 1], end);
+    let at = left.iter().position(meets)?;
+    let mut next = left.swap_remove(at);
+    if !same(next[0], end) {
+        next.reverse();
+    }
+    Some(next)
+}
+
+/// `line` carried on from its end as far as the others go, and turned round.
+fn carried_on(mut line: Line, left: &mut Vec<Line>, tips: &[Point]) -> Line {
+    while let Some(next) = going_on(line[line.len() - 1], left, tips) {
+        line.extend(next.into_iter().skip(1));
+    }
+    line.reverse();
+    line
+}
+
+/// Lines whose ends meet, and no third one's there, as one.
+fn run_on(lines: impl Iterator<Item = Line>) -> Vec<Line> {
+    let mut left: Vec<Line> = lines.filter(|line| line.len() >= 2).collect();
+    let tips: Vec<Point> = left.iter().flat_map(|l| [l[0], l[l.len() - 1]]).collect();
+    let mut out: Vec<Line> = Vec::new();
+    while let Some(line) = left.pop() {
+        let line = carried_on(line, &mut left, &tips);
+        out.push(carried_on(line, &mut left, &tips));
+    }
+    out
+}
+
 /// One line for the bike paths that run side by side.
-fn middles<'a>(lines: impl Iterator<Item = &'a Line>) -> Vec<Line> {
-    let mut lines: Vec<&Line> = lines.filter(|line| line.len() >= 2).collect();
+fn middles(lines: &[Line]) -> Vec<Line> {
+    let mut lines: Vec<&Line> = lines.iter().filter(|line| line.len() >= 2).collect();
     // The longest are most likely whole, and the same ones in every tile.
     lines.sort_by(|a, b| line_length(b).total_cmp(&line_length(a)));
     let mut out: Vec<Line> = Vec::new();
@@ -350,14 +392,15 @@ pub fn shapes(ways: &Ways) -> Shapes {
         .paths
         .iter()
         .filter(|path| path.footing == Footing::Cycle);
-    let on_bridges = [false, true].map(|low| {
+    // One line all the way where a path goes from one bridge to another, so its dashes run on.
+    let on_bridges = [false, true].map(|covered| {
         let paths = walkway
             .iter()
-            .filter(|path| path.low == low && path.is_cycleway());
-        middles(paths.map(|path| &path.line))
+            .filter(|path| path.covered == covered && path.is_cycleway());
+        middles(&run_on(paths.map(|path| path.line.clone())))
     });
     Shapes {
-        cycle: middles(cycle.map(|path| &path.line)),
+        cycle: middles(&run_on(cycle.map(|path| path.line.clone()))),
         bridge_cycle: on_bridges,
         span,
         walkway,

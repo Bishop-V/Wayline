@@ -7,6 +7,7 @@ import { asset } from './region';
 import { closeColorZooms, laneCap, roadWidth, widthGrowth } from './map-detail';
 import { mapPalette } from './map-palette';
 import { cellLoader } from './map-cells';
+import { streetTilesZoom } from './street-tiles';
 
 export const mapDetailsSource = 'map-details';
 export const mapDetailsFile = 'map-details.geojson';
@@ -88,9 +89,13 @@ export function parkingLayers(theme: Theme): LayerSpecification[] {
   ];
 }
 
-/** Aisles are soft lines with no casing or name, as wide as service roads, drawn over the basemap's own service road. */
-export function parkingAisleLayer(theme: Theme): LayerSpecification {
+/**
+ * Aisles are soft lines with no casing or name, as wide as service roads, drawn over the basemap's own service road.
+ * With `closeTiles` only that shows close in, where both have one colour: they lie a little apart.
+ */
+export function parkingAisleLayer(theme: Theme, closeTiles = false): LayerSpecification {
   return {
+    ...(closeTiles ? { maxzoom: streetTilesZoom } : {}),
     id: 'parking_aisles', type: 'line', source: mapDetailsSource, minzoom: mapDetailZoom.parkingAisle, filter: kind('parking_aisle'),
     layout: { 'line-cap': laneCap, 'line-join': 'round' },
     paint: {
