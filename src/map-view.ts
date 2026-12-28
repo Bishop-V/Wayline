@@ -35,6 +35,7 @@ import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
 import { groundAreaImages, spotSignLayer } from './ground-areas';
 import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
+import { attachMicroDetails } from './micro-details';
 import { streetMarkingsAround, streetMarkingsFetchZoom, streetMarkingsSource } from './street-markings';
 import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages } from './poi-symbols';
@@ -422,6 +423,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     });
   }
   map.on('moveend', showStreetMarkings);
+  const loadMicroDetails = attachMicroDetails(map);
   // Made at the end of createMap, so its style.load handler runs after this one and its layers go in above Wayline's.
   let overlays: ReturnType<typeof createMapOverlays>;
   map.on('style.load', () => {
@@ -437,6 +439,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     showMapDetails();
     streetMarkingsKey = undefined;
     showStreetMarkings();
+    loadMicroDetails(theme, pixelRatio);
     poiImages ??= tilePoiImages(pixelRatio);
     void poiImages.then((images) => {
       if (map.style !== style) return;
@@ -450,8 +453,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         if (map.getLayer(layer)) map.setLayoutProperty(layer, 'icon-image', icon);
       }
     }).catch((error) => console.warn('Could not load Wayline POI pins', error));
-    // The signs painted on parking spots are part of the ground, not among the names and pins.
-    const symbols = map.getStyle().layers.filter((layer) => layer.type === 'symbol').filter(({ id }) => id !== spotSignLayer);
+    // The signs painted on parking spots and ground micro-details are part of the ground, not among the names and pins.
+    const symbols = map.getStyle().layers.filter((layer) => layer.type === 'symbol').filter(({ id }) => id !== spotSignLayer && !id.startsWith('micro_'));
     const firstSymbol = symbols[0]?.id;
     basemapLabels = new Set(symbols.filter((layer) => layer.layout?.['text-field']).map((layer) => layer.id));
     const neighbourhood = symbols.find((layer) => layer.id === neighbourhoodLayer);

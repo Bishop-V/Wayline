@@ -116,6 +116,8 @@ export const labelPriority = {
   // Invisible boxes over junctions and crosswalks, placed just before the arrows so no arrow lands there.
   arrowClear: 9.5,
   arrow: 10,
+  // Ground-level micro-details placed last so they never displace street names, pins or arrows.
+  micro: 11,
 };
 
 /**
