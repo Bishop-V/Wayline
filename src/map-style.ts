@@ -1,7 +1,7 @@
 import { language_script_pairs, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { bikeLaneWidth, bridgeEdgeWidth, closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadCap, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, worldView } from './map-detail';
+import { bikeLaneWidth, bridgeEdgeWidth, closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadCap, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, widthGrowth, worldView } from './map-detail';
 import type { WidthStops } from './map-detail';
 import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './region';
 import { sideStreetsLayer, sideStreetsSource } from './side-streets';
@@ -246,7 +246,7 @@ const replacedByMainRoads = /^roads_(?:(?:tunnels|bridges)_)?(?:major|highway)(?
 const mergedCasingZoom = 12;
 
 const widthCurve = (stops: WidthStops, at: (width: number, zoom: number) => ExpressionSpecification | number = (width) => width) =>
-  ['interpolate', ['exponential', 1.6], ['zoom'], ...stops.flatMap(([zoom, width]) => [zoom, at(width, zoom)])] as ExpressionSpecification;
+  ['interpolate', widthGrowth, ['zoom'], ...stops.flatMap(([zoom, width]) => [zoom, at(width, zoom)])] as ExpressionSpecification;
 const isTrunk: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'trunk'];
 const isPrimary: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'primary'];
 /** A primary road with no route number, which the main roads archive names apart: through a city, one big street of many. */
@@ -272,7 +272,7 @@ function asLink(zoom: number, width: number | ExpressionSpecification): number |
   const rest = Array.isArray(width) ? width.slice(1) : [width];
   return ['case', ['has', 'is_link'], widthAt(roadWidth.local, zoom), ...rest] as unknown as ExpressionSpecification;
 }
-const majorWidth = ['interpolate', ['exponential', 1.6], ['zoom'], ...majorStops.flatMap((zoom) => {
+const majorWidth = ['interpolate', widthGrowth, ['zoom'], ...majorStops.flatMap((zoom) => {
   const width = widthAt(roadWidth.major, zoom);
   const highway = Math.max(width, widthAt(roadWidth.highway, zoom));
   return [zoom, asLink(zoom, ['case', isTrunk, highway,
@@ -290,7 +290,7 @@ const overviewCasing = {
   major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.75, 0],
     7, ['case', isTrunk, 0.75, isPrimary, 0.4, 0], overviewHighwayZoom, ['case', isTrunk, 0.75, isPrimary, 0.4, 0], 10, 1] as ExpressionSpecification,
 };
-const highwayWidth = ['interpolate', ['exponential', 1.6], ['zoom'],
+const highwayWidth = ['interpolate', widthGrowth, ['zoom'],
   ...roadWidth.highway.flatMap(([zoom, width]) => [zoom, asLink(zoom, width)])] as ExpressionSpecification;
 const roadWidths: [RegExp, ExpressionSpecification][] = [
   [/^roads_(?:(?:tunnels|bridges)_)?minor(?:_casing)?$/, widthCurve(roadWidth.local)],
@@ -573,7 +573,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       const stops = [...new Set([...pathWidth, ...roadWidth.service].map(([zoom]) => zoom))].sort((a, b) => a - b);
       layer.paint = {
         'line-color': ['match', ['get', 'kind'], 'path', palette.footpath, palette.other],
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], ...stops.flatMap((zoom) => [zoom,
+        'line-width': ['interpolate', widthGrowth, ['zoom'], ...stops.flatMap((zoom) => [zoom,
           ['match', ['get', 'kind'], 'path', widthAt(pathWidth, zoom), widthAt(roadWidth.service, zoom)]])],
       } as typeof layer.paint;
     }

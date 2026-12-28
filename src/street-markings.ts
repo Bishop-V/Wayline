@@ -3,7 +3,7 @@
 import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification } from 'maplibre-gl';
 import type { Theme } from './map-palette';
 import { asset } from './region';
-import { roadWidth, widthAt } from './map-detail';
+import { roadWidth, widthAt, widthGrowth } from './map-detail';
 import { cellLoader } from './map-cells';
 
 export const streetMarkingsSource = 'street-markings';
@@ -57,7 +57,7 @@ function laneLines(theme: Theme): LayerSpecification[] {
         'line-color': byRoad(colors.highwayLane, colors.localLane, colors.lane),
         'line-width': ['interpolate', ['exponential', 2], ['zoom'], streetMarkingZoom.lanes, 0.6, 18, 0.8, 20, 2],
         'line-dasharray': [4, 4],
-        'line-offset': ['interpolate', ['exponential', 1.6], ['zoom'], ...laneStops.flatMap((zoom) => [zoom, ['*', share,
+        'line-offset': ['interpolate', widthGrowth, ['zoom'], ...laneStops.flatMap((zoom) => [zoom, ['*', share,
           byRoad(widthAt(roadWidth.highway, zoom) / 2, widthAt(roadWidth.local, zoom) / 2, widthAt(roadWidth.major, zoom) / 2)]])],
         'line-opacity': 1,
       },

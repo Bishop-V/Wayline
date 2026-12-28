@@ -239,6 +239,26 @@ test('buildings first show at the zoom Google Maps shows them, and main roads st
   }
 });
 
+test('close in, every street keeps to its place on the ground, at every zoom between two stops too', async () => {
+  const { roadWidth, widthAt } = await server.ssrLoadModule('/src/map-detail.ts') as typeof import('../src/map-detail.ts');
+  const style = mapStyle('light');
+  const drawn = (id: string, zoom: number, properties: Record<string, string>) => {
+    const paint = style.layers.find((layer) => layer.id === id)!.paint as Record<string, unknown>;
+    const parsed = createExpression(paint['line-width'] as never, 'line-width');
+    assert.equal(parsed.result, 'success');
+    return (parsed.value as { evaluate: (globals: object, feature: object) => number }).evaluate({ zoom }, { type: 2, properties });
+  };
+  const streets = [['roads_minor', 'local', {}], ['roads_link', 'local', {}], ['roads_other', 'service', { kind: 'other' }],
+    ['roads_major', 'major', { kind_detail: 'secondary' }], ['roads_highway', 'highway', { kind_detail: 'motorway' }]] as const;
+  for (const [id, road, properties] of streets) {
+    for (const zoom of [17, 17.25, 17.5, 18, 18.5, 19]) {
+      const ground = widthAt(roadWidth[road], 18) * 2 ** (zoom - 18);
+      assert.ok(Math.abs(drawn(id, zoom, properties) / ground - 1) < 0.04, `${id} at ${zoom}: ${drawn(id, zoom, properties)} for ${ground}`);
+      assert.ok(Math.abs(drawn(id, zoom, properties) - widthAt(roadWidth[road], zoom)) < 0.01, `${id} at ${zoom}`);
+    }
+  }
+});
+
 test('at city zoom each class of main street has its own width, above a side street\'s', async () => {
   const { roadWidth, widthAt } = await server.ssrLoadModule('/src/map-detail.ts') as typeof import('../src/map-detail.ts');
   const layer = mapStyle('light').layers.find((l) => l.id === 'roads_major') as { paint: Record<string, unknown> };
