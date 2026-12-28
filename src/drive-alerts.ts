@@ -1,22 +1,31 @@
 // What to warn a driver about ahead, and when. No DOM, so it can be tested in Node and mirrored by the native apps.
-// Everything comes from the route already on the device. OpenStreetMap doesn't have every sign, so no alert never means
+// Speed limits come with the route, and the rest from road-alerts.ts. OpenStreetMap doesn't have every sign, so no alert never means
 // that nothing is there, and nothing here says so.
+import { driveAlertKinds } from './drive-alert-settings';
 import type { DriveAlertKind } from './drive-alert-settings';
 import { postedLimit, shownSpeed } from './drive-guidance';
 import type { SpeedLimit } from './drive-guidance';
 import { distance } from './navigation-core';
 import type { LonLat, NavStep, NavTrip } from './navigation-core';
 
-export type DriveAlert = {
-  kind: DriveAlertKind;
+type Ahead = {
   /** Distance along the trip where it starts, in metres. */
   at: number;
   point: LonLat;
+};
+export type LimitAlert = Ahead & {
+  kind: 'limit';
   /** The new limit. */
   limit: SpeedLimit;
   /** Whether the road before it is known to have a higher limit. Otherwise only a speed above the new one gives an alert. */
   lower: boolean;
 };
+export type RoadAlert = Ahead & {
+  kind: Exclude<DriveAlertKind, 'limit'>;
+  /** Where the last of them ends, when several close together are one alert, or a stretch of road does. */
+  end: number;
+};
+export type DriveAlert = LimitAlert | RoadAlert;
 
 const metresPerSecond = ({ value, unit }: SpeedLimit) => value * (unit === 'mph' ? 1.609344 : 1) / 3.6;
 
@@ -74,7 +83,7 @@ const runsInto = ({ at, limit }: Drop, next: Drop) =>
 
 /** The lower limits on one road. Limits that drop again right away are one alert, for the last of them. */
 function lowerLimitsOn(road: NavStep[]) {
-  const alerts: DriveAlert[] = [];
+  const alerts: LimitAlert[] = [];
   let last: Drop | undefined;
   for (const drop of dropsOn(road).filter(({ at }) => at - road[0].start > afterTurnMetres)) {
     const { at, point, limit, before } = drop;
@@ -102,7 +111,7 @@ export function alertDistance(from: number, to: number) {
 }
 
 /** Nobody needs telling who already drives slowly enough. Without a speed, only what the road says counts. */
-const tooFast = ({ limit, lower }: DriveAlert, speed: number | undefined) =>
+const tooFast = ({ limit, lower }: LimitAlert, speed: number | undefined) =>
   speed == null ? lower : shownSpeed(speed, limit.unit) > limit.value;
 
 /** Whether there is a turn to slow down for first. */
@@ -115,52 +124,113 @@ function paceAt({ steps }: NavTrip, along: number) {
   return duration ? metres / duration : 0;
 }
 
+/** The speed to slow down to, in metres a second: a stop, a crawl, and a usual limit by a school. */
+const roadSpeed: Record<RoadAlert['kind'], number> = { crossing: 0, bump: 5, school: 8 };
+
+const speedFor = (alert: DriveAlert) => alert.kind === 'limit' ? metresPerSecond(alert.limit) : roadSpeed[alert.kind];
+
+/** How far apart alerts of a kind can be and still be one, such as each track of a crossing or the bumps along a street. */
+const together: Record<RoadAlert['kind'], number> = { crossing: 60, bump: 250, school: 150 };
+/** Bumps nearer than this are one, mapped twice or as a stretch of road. */
+const oneBumpMetres = 30;
+
+/** Joins alerts of the same kind that follow closely, so that each is said once. */
+export function joinAlerts(alerts: readonly RoadAlert[]) {
+  const joined: RoadAlert[] = [];
+  for (const alert of [...alerts].sort((a, b) => a.at - b.at)) {
+    const last = joined.filter(({ kind }) => kind === alert.kind).at(-1);
+    if (last && alert.at - last.end <= together[alert.kind]) last.end = Math.max(last.end, alert.end);
+    else joined.push({ ...alert });
+  }
+  return joined;
+}
+
 /** The words of an alert, on the screen and aloud. */
-export function alertWords({ limit }: DriveAlert) {
-  return 'Speed limit ' + limit.value + ' ahead';
+export function alertWords(alert: DriveAlert) {
+  switch (alert.kind) {
+    case 'limit': return 'Speed limit ' + alert.limit.value + ' ahead';
+    case 'crossing': return 'Railway crossing ahead';
+    case 'bump': return alert.end - alert.at > oneBumpMetres ? 'Speed bumps ahead' : 'Speed bump ahead';
+    case 'school': return 'School zone ahead';
+  }
 }
 
 /** How near a place on a new route has to be to one already told about to be the same. */
 const samePlaceMetres = 40;
+function samePlace(one: DriveAlert, other: DriveAlert) {
+  const sameThing = one.kind === 'limit' && other.kind === 'limit' ? one.limit.value === other.limit.value : one.kind === other.kind;
+  return sameThing && distance(one.point, other.point) <= samePlaceMetres;
+}
 
 /** Gives each alert on a trip once, in time for the speed. */
 export class DriveAlerts {
   private readonly off: ReadonlySet<DriveAlertKind>;
   private trip: NavTrip | undefined;
-  private alerts: DriveAlert[] = [];
+  private limits: LimitAlert[] = [];
+  private onRoad: RoadAlert[] = [];
   private given = new Set<DriveAlert>();
+  /** What the driver was told about just before a new route. */
+  private told: DriveAlert[] = [];
   private along = 0;
 
   constructor(off: ReadonlySet<DriveAlertKind> = new Set()) {
     this.off = off;
   }
 
+  /** Whether anything but speed limits is switched on. */
+  get wantsRoad() {
+    return driveAlertKinds.some((kind) => kind !== 'limit' && !this.off.has(kind));
+  }
+
   /** Starts on a trip. After a new route, what the driver was just told about isn't said again. */
   start(trip: NavTrip) {
-    const told = [...this.given].filter(({ at }) => at > this.along - farthest);
+    this.told = [...this.given].filter(({ at }) => at > this.along - farthest);
     this.trip = trip;
     this.along = 0;
-    this.alerts = this.off.has('limit') ? [] : lowerLimits(trip);
-    this.given = new Set(this.alerts.filter((alert) => alert.at <= farthest && told.some((other) =>
-      other.kind === alert.kind && other.limit.value === alert.limit.value && distance(other.point, alert.point) <= samePlaceMetres)));
+    this.onRoad = [];
+    this.limits = this.off.has('limit') ? [] : lowerLimits(trip);
+    this.given = new Set(this.limits.filter((alert) => this.alreadyTold(alert)));
+  }
+
+  /** Adds what is on the road ahead, as it loads. */
+  add(alerts: readonly RoadAlert[]) {
+    const before = [...this.given];
+    this.onRoad = joinAlerts([...this.onRoad, ...alerts.filter(({ kind }) => !this.off.has(kind))]);
+    this.given = new Set([
+      ...before.filter(({ kind }) => kind === 'limit'),
+      // One already given can have grown.
+      ...this.onRoad.filter((alert) => this.alreadyTold(alert)
+        || before.some(({ kind, at }) => kind === alert.kind && at >= alert.at && at <= alert.end)),
+    ]);
   }
 
   /**
-   * The alert to show at a point of the trip with the distance to it, and whether it's new, to be said aloud. The
-   * speed is in metres a second, and nothing when the device doesn't know it.
+   * The alert to show at a point of the trip with the distance to it, and the new ones to say aloud. The speed is in
+   * metres a second, and nothing when the device doesn't know it.
    */
-  at(along: number, speed?: number): { alert: DriveAlert; metres: number; fresh: boolean } | undefined {
+  at(along: number, speed?: number): { alert: DriveAlert; metres: number; say: DriveAlert[] } | undefined {
     this.along = along;
-    const shown = this.alerts.find((alert) => alert.at > along && this.given.has(alert));
-    if (shown) return { alert: shown, metres: shown.at - along, fresh: false };
-    const next = this.alerts.find((alert) => alert.at > along);
-    if (!next || !this.due(next, along, Number.isFinite(speed) ? speed : undefined)) return undefined;
-    this.given.add(next);
-    return { alert: next, metres: next.at - along, fresh: true };
+    const say = this.due(along, Number.isFinite(speed) ? speed : undefined);
+    for (const alert of say) this.given.add(alert);
+    const [alert] = [...this.given].filter(({ at }) => at > along).sort((a, b) => a.at - b.at);
+    return alert && { alert, metres: alert.at - along, say };
   }
 
-  private due(alert: DriveAlert, along: number, speed: number | undefined) {
-    return tooFast(alert, speed) && !turnBefore(this.trip!, along, alert.at)
-      && alert.at - along <= alertDistance(speed ?? paceAt(this.trip!, along), metresPerSecond(alert.limit));
+  private alreadyTold(alert: DriveAlert) {
+    return alert.at <= farthest && this.told.some((other) => samePlace(alert, other));
+  }
+
+  /** The alerts to give now, nearest first. */
+  private due(along: number, speed: number | undefined) {
+    const pace = speed ?? paceAt(this.trip!, along);
+    return [...this.nextLimit(along, speed), ...this.onRoad]
+      .filter((alert) => alert.at > along && !this.given.has(alert) && alert.at - along <= alertDistance(pace, speedFor(alert)))
+      .sort((a, b) => a.at - b.at);
+  }
+
+  /** One lower limit at a time, so that the sign it speaks of is always the next one, and only if it helps. */
+  private nextLimit(along: number, speed: number | undefined): DriveAlert[] {
+    const limit = this.limits.find(({ at }) => at > along);
+    return limit && tooFast(limit, speed) && !turnBefore(this.trip!, along, limit.at) ? [limit] : [];
   }
 }

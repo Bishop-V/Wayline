@@ -817,6 +817,28 @@ test('a wrong turn can still be saved once a new route has replaced it', async (
   await expect(guidance.locator('.nav-notice')).toHaveText('Saved to report later: Turn right onto Mill Lane');
 });
 
+test('driving guidance warns of a railway crossing on the route, and not of one beside it', async ({ page }, testInfo) => {
+  const drive = await driver(page);
+  const crossing = (lon: number, lat: number) => ({ type: 'Feature', properties: { alert: 'rail_crossing' }, geometry: { type: 'Point', coordinates: [lon, lat] } });
+  await page.route('**/road-alerts/*.json', (route) => route.fulfill({ json: route.request().url().endsWith('cells.json')
+    ? { size: 0.25, cells: ['0_0'] }
+    : { type: 'FeatureCollection', features: [crossing(0.024492, 0.02), crossing(0.028983, 0.0199)] } }));
+  await openTown(page);
+  const guidance = await startDrive(page);
+  const alert = guidance.locator('.nav-alert');
+  await expect.poll(async () => {
+    await drive([0.0234, 0.02], 13.5);
+    return alert.textContent();
+  }).toBe('Railway crossing ahead100 m');
+  await expect(guidance.locator('[aria-live]')).toHaveText('Railway crossing ahead.');
+  await onScreen(page, alert);
+  await page.screenshot({ path: testInfo.outputPath('driving-crossing.png') });
+  await drive([0.0246, 0.02], 13.5);
+  await expect(alert).toBeHidden();
+  await drive([0.0284, 0.02], 13.5);
+  await expect(alert).toBeHidden();
+});
+
 test('live vehicles show on the map with their agency credited', async ({ page, isMobile }, testInfo) => {
   await openTown(page);
   // A pointer opens the quick row first; a touch opens the whole panel.
