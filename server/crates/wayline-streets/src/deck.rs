@@ -32,6 +32,8 @@ const SHARE: f64 = 1.0 / 3.0;
 /// It does so in this many steps, too many to see them.
 pub(crate) const STEPS: u8 = 16;
 
+/// How wide the map draws a sidewalk on a bridge.
+const SIDEWALK_BAND: f64 = 2.8;
 /// How wide a footpath on a bridge is taken to be.
 const WALKWAY: f64 = 2.5;
 /// How far a bridge's outline can be from what it carries, and the share of it that has to be
@@ -539,14 +541,21 @@ fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 2] {
     [union(&shapes(low).collect()), union(&high)]
 }
 
-/// The bridge with this outline and all that it carries, a little of which can be beside it.
-fn carrying(outline: Shape, decks: &[Deck]) -> Vec<Shape> {
+/// The bridge with this outline and all that it carries. The map draws streets and sidewalks a
+/// little wider than some bridges, and the edges have to go round them.
+fn carrying(outline: Shape, ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
     let mut all = vec![outline];
     let inside = Cutter::new(&grow(&all, 1.0));
-    for Deck { street, .. } in decks {
-        if line_length(&street.line) > 1.0 && share(&street.line, &inside) > CARRIED {
-            // Streets are drawn a little wider than some bridges.
-            all.extend(stroke(&street.line, street.width + 1.0));
+    let streets = decks
+        .iter()
+        .map(|Deck { street, .. }| (&street.line, street.width));
+    let sidewalks = ways.walkways.iter().filter(|path| {
+        let kind = path.style.as_deref();
+        matches!(kind, Some("sidewalk" | "footway" | "pedestrian" | "steps"))
+    });
+    for (line, width) in streets.chain(sidewalks.map(|path| (&path.of, SIDEWALK_BAND))) {
+        if line_length(line) > 1.0 && share(line, &inside) > CARRIED {
+            all.extend(stroke(line, width + 1.0));
         }
     }
     all
@@ -611,11 +620,11 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     let down = down(ways, &decks);
     let landings = landings(ways, &decks, &down, road);
     let [low, high] = outlines(ways, &decks);
-    let high: Vec<Shape> = high
-        .into_iter()
-        .flat_map(|outline| carrying(outline, &decks))
-        .collect();
     // The parts of a bridge can be mapped one by one, with a slit between them.
+    let high: Vec<Shape> = closed(&high)
+        .into_iter()
+        .flat_map(|outline| carrying(outline, ways, &decks))
+        .collect();
     let covered = closed(&high);
     let carried = Cutter::new(&grow(&covered, 0.2));
     let (joins, walkway) = paths(ways, &low, &covered);

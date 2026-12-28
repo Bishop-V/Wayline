@@ -484,6 +484,29 @@ fn a_path_bridge_passes_under_a_street_bridge_and_joins_it_further_on() {
 }
 
 #[test]
+fn the_edge_goes_round_a_street_and_sidewalk_wider_than_the_outline() {
+    // Both parts are narrower than the street, and it is more than a little on each.
+    let mut ways = bridge_with_a_footpath([[-60.0, -2.0], [0.0, -2.0], [0.0, 9.0], [-60.0, 9.0]]);
+    ways.walkways[0] = Styled {
+        of: vec![[-60.0, 8.0], [60.0, 8.0]],
+        style: Some("sidewalk".to_owned()),
+    };
+    ways.areas.push(area_of(&[
+        [0.0, -2.0],
+        [60.0, -2.0],
+        [60.0, 9.0],
+        [0.0, 9.0],
+    ]));
+    let drawn = shapes(&ways);
+    let [span] = &drawn.span[..] else {
+        panic!("one whole bridge");
+    };
+    // Outside the sidewalk's band too, which is wider than the outline there.
+    let mut points = span.edge.iter().flat_map(|edge| &edge.line);
+    assert!(points.all(|p| p[1] < -WIDTH / 2.0 || p[1] > 9.4));
+}
+
+#[test]
 fn a_square_under_a_bridge_is_no_bridge() {
     let square = [[-20.0, -30.0], [20.0, -30.0], [20.0, 30.0], [-20.0, 30.0]];
     let drawn = shapes(&bridge_with_a_footpath(square));
