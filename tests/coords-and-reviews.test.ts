@@ -48,6 +48,11 @@ test('parseCoordinates accepts decimal degrees, DMS, DDM, and cardinal formats i
   assert.ok(cardinalDec);
   assert.ok(Math.abs(cardinalDec.point[1] - 51.0447) < 1e-6);
   assert.ok(Math.abs(cardinalDec.point[0] - (-114.0719)) < 1e-6);
+
+  // Without a comma, as copied from two cells of a table.
+  for (const text of ['-33.8568 151.2153', '-33.8568\t151.2153']) {
+    assert.deepEqual(places.parseCoordinates(text)?.point, [151.2153, -33.8568]);
+  }
 });
 
 test('parseCoordinates rejects out-of-range coordinates and malformed strings', () => {
@@ -57,6 +62,9 @@ test('parseCoordinates rejects out-of-range coordinates and malformed strings', 
   assert.equal(places.parseCoordinates(`41°24'70"N 2°10'00"E`), undefined);
   assert.equal(places.parseCoordinates(`41°24'12"E 2°10'26"N`), undefined);
   assert.equal(places.parseCoordinates('not coordinates'), undefined);
+  // Two whole numbers could be anything, such as a house and its street.
+  assert.equal(places.parseCoordinates('12 34'), undefined);
+  assert.equal(places.parseCoordinates('91.5 10.5'), undefined);
 });
 
 test('sortReviews orders reviews by newest, highest rating, and lowest rating', () => {

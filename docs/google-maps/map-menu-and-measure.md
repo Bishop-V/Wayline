@@ -17,7 +17,7 @@ Google's own help sends people to "Add a missing place" through search (search t
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| The search box accepts decimal degrees (`41.40338, 2.17403`), degrees, minutes and seconds (`41°24'12.2"N 2°10'26.5"E`), and degrees with decimal minutes. Latitude comes first, decimals use a dot, latitude stays within ±90 and longitude within ±180. | [Coordinates help (computer)][hc-coords] | **Matches.** `parseCoordinates` in [places.ts](../../src/places.ts) accepts decimal degrees, DMS (`41°24'12.2"N 2°10'26.5"E`), DDM (`41°24.203'N 2°10.442'E`), and cardinal decimal degrees with ±90/±180 and minute/second bounds checks. |
+| The search box accepts decimal degrees (`41.40338, 2.17403`), degrees, minutes and seconds (`41°24'12.2"N 2°10'26.5"E`), and degrees with decimal minutes. Latitude comes first, decimals use a dot, latitude stays within ±90 and longitude within ±180. | [Coordinates help (computer)][hc-coords] | **Matches.** `parseCoordinates` in [places.ts](../../src/places.ts) accepts decimal degrees, DMS (`41°24'12.2"N 2°10'26.5"E`), DDM (`41°24.203'N 2°10.442'E`), and cardinal decimal degrees with ±90/±180 and minute/second bounds checks. Two decimals with only a space or a tab between them work too. |
 
 ## Dropped pins (phone)
 
