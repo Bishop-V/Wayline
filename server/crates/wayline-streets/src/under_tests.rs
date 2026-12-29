@@ -124,3 +124,32 @@ fn a_footbridge_path_that_ends_on_a_lane_stops_at_its_edge() {
     });
     assert!(nearest_to(&drawn, [0.0, 0.0]) > 2.0);
 }
+
+#[test]
+fn paths_that_meet_beside_a_road_stay_joined() {
+    // One ends where the other passes by, on its way off the road.
+    let drawn = shapes(&Ways {
+        lanes: vec![lane(&[[0.0, -30.0], [0.0, 30.0]])],
+        walkways: vec![
+            path(&[[20.0, 3.0], [3.0, 3.0]]),
+            path(&[[0.0, 0.0], [3.0, 3.0], [3.0, 20.0]]),
+        ],
+        ..Ways::default()
+    });
+    assert!(nearest_to(&drawn, [3.0, 3.0]) < 0.5);
+}
+
+#[test]
+fn a_deck_covers_a_slit_of_bare_ground_beside_a_road() {
+    // A street's edge at y = 2, and a deck's at 2.3.
+    let drawn = shapes(&Ways {
+        streets: vec![lane(&[[-30.0, 0.0], [30.0, 0.0]])],
+        decks: vec![Deck {
+            street: lane(&[[-30.0, 4.3], [30.0, 4.3]]),
+            ..Deck::default()
+        }],
+        ..Ways::default()
+    });
+    let decks = drawn.bridge.iter().flat_map(|deck| deck.shape.clone());
+    assert!(Cutter::new(&decks.collect::<Vec<_>>()).holds([0.0, 2.15]));
+}

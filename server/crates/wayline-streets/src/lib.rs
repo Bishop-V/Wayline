@@ -543,11 +543,12 @@ pub fn shapes(ways: &Ways) -> Shapes {
         walkways: rooftop::leading(ways),
         ..ways.clone()
     };
-    let ways = &bends::curved(ways);
+    // Before the bends are rounded, which would take the places where paths meet off each other.
     let ways = &Ways {
         walkways: under::stopped(ways),
         ..ways.clone()
     };
+    let ways = &bends::curved(ways);
     let roadbed::Roadbed {
         road,
         solid,
@@ -581,8 +582,9 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let deck::Bridges {
         span,
         mut walkway,
-        bridge,
+        mut bridge,
     } = deck::bridges(ways, &road);
+    under::close_slits(&mut bridge, &road);
     let under = under::under(ways, &bridge);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {

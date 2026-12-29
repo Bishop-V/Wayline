@@ -8,7 +8,8 @@ use crate::{
     Line, Point, Shape, Street, Styled, Ways,
     deck::{Bridge, apart},
     plane::{
-        Cutter, along, dot, grow, intersection, length, line_length, stroke, sub, union, unit,
+        Cutter, along, difference, dot, grow, intersection, length, line_length, stroke, sub,
+        union, unit,
     },
 };
 
@@ -20,6 +21,8 @@ const MEETS: f64 = 0.8;
 const SLIT: f64 = 0.3;
 /// No arrow is this near to the next place that holds them off.
 const EVERY: f64 = 3.0;
+/// A deck covers a gap to a road that is narrower than twice this.
+const NARROW: f64 = 0.4;
 /// A path stops this far outside a road: half the width it is drawn at, so its round end does too.
 const CLEAR: f64 = 1.3;
 /// No more of a path's end is cut off than this.
@@ -110,22 +113,43 @@ pub(crate) fn under(ways: &Ways, bridges: &[Bridge]) -> Under {
     }
 }
 
-/// Whether another line goes `way` from `end`, or near enough.
-fn leaves(other: &Line, end: Point, way: Point) -> bool {
-    let turns = |next: &Point| unit(sub(*next, end)).is_some_and(|to| dot(way, to) < 0.9);
+/// Takes the decks over the slits of bare ground that they leave beside a road, which would show
+/// as white slivers.
+pub(crate) fn close_slits(bridges: &mut [Bridge], road: &Vec<Shape>) {
+    for bridge in bridges {
+        let beside = grow(&bridge.shape, 2.0 * NARROW);
+        let mut both = intersection(road, &grow(&beside, 2.0 * NARROW));
+        both.extend(bridge.shape.clone());
+        let both = union(&both);
+        let closed = grow(&grow(&both, NARROW), -NARROW);
+        let slits = intersection(&difference(&closed, &both), &beside);
+        if !slits.is_empty() {
+            // A hair over the sides of the deck and the road, so that nothing shows between.
+            bridge.shape.extend(grow(&slits, 0.05));
+            bridge.shape = union(&bridge.shape);
+        }
+    }
+}
+
+/// Whether another line goes from `end` by a way that is none of `ways`.
+fn leaves(other: &Line, end: Point, ways: &[Point]) -> bool {
+    let new = |next: &Point| {
+        unit(sub(*next, end)).is_some_and(|to| ways.iter().all(|way| dot(*way, to) < 0.9))
+    };
     (0..other.len())
         .filter(|at| length(sub(other[*at], end)) < 0.3)
         .flat_map(|at| [at.checked_sub(1), Some(at + 1)])
         .flatten()
         .filter_map(|next| other.get(next))
-        .any(turns)
+        .any(new)
 }
 
 /// Whether a path goes on from its first point, another way than it came.
 fn carries_on(line: &Line, others: &[Line]) -> bool {
     let end = line[0];
     // `ours` is the way the path came in by, seen from its end.
-    unit(sub(line[1], end)).is_some_and(|ours| others.iter().any(|other| leaves(other, end, ours)))
+    unit(sub(line[1], end))
+        .is_some_and(|ours| others.iter().any(|other| leaves(other, end, &[ours])))
 }
 
 /// Whether a place is on one of the roads, or `spare` metres from it.
@@ -154,7 +178,7 @@ fn walk(line: &Line) -> impl Iterator<Item = (usize, f64, Point)> + '_ {
 
 /// `line` with its first point moved back off the road it ends on.
 fn cut_back(line: &Line, roads: &[&Street]) -> Option<Line> {
-    if !on_road(roads, line[0], 0.0) {
+    if roads.is_empty() {
         return None;
     }
     let mut steps = walk(line).take_while(|(_, gone, _)| *gone <= MOST);
@@ -169,13 +193,39 @@ fn cut_back(line: &Line, roads: &[&Street]) -> Option<Line> {
     Some(out)
 }
 
-/// Takes a path's first point back off a road, when it ends there.
+/// Whether a path leaves `line` at one of its points, another way than the line goes either side.
+/// A second copy of the line, from the next tile, doesn't.
+fn branches(line: &Line, at: usize, others: &[Line]) -> bool {
+    let here = line[at];
+    let toward = |next: Option<&Point>| next.and_then(|next| unit(sub(*next, here)));
+    let ours = [toward(line.get(at - 1)), toward(line.get(at + 1))];
+    let ours: Vec<Point> = ours.into_iter().flatten().collect();
+    others.iter().any(|other| leaves(other, here, &ours))
+}
+
+/// Takes a path's first point back off a road that it ends on or all but. Others that it passes over are
+/// below it.
 fn stop(line: &mut Line, all: &[Line], roads: &[&Street]) {
     if line.len() < 2 || carries_on(line, all) {
         return;
     }
-    if let Some(cut) = cut_back(line, roads) {
-        *line = cut;
+    let end = line[0];
+    let ends_on = roads
+        .iter()
+        .copied()
+        .filter(|road| on_road(&[*road], end, CLEAR));
+    let ends_on: Vec<&Street> = ends_on.collect();
+    // No further back than where another path branches off, which would be left hanging.
+    let held = (1..line.len()).find(|at| branches(line, *at, all));
+    let held = held.unwrap_or(line.len() - 1);
+    if let Some(cut) = cut_back(&line[..=held].to_vec(), &ends_on) {
+        let from = if cut.len() >= 2 {
+            cut
+        } else {
+            vec![line[held]]
+        };
+        let rest = line[held + 1..].iter();
+        *line = from.into_iter().chain(rest.copied()).collect();
     }
 }
 
@@ -187,7 +237,14 @@ pub(crate) fn stopped(ways: &Ways) -> Vec<Styled<Line>> {
         .chain(&ways.lanes)
         .filter(|road| road.line.len() >= 2)
         .collect();
-    let all: Vec<Line> = ways.walkways.iter().map(|path| path.of.clone()).collect();
+    // A path on the ground carries one on too.
+    let ground = ways.paths.iter().map(|path| &path.line);
+    let all = ways.walkways.iter().map(|path| &path.of);
+    let all: Vec<Line> = all
+        .chain(ground)
+        .filter(|l| l.len() >= 2)
+        .cloned()
+        .collect();
     let mut out = ways.walkways.clone();
     for path in &mut out {
         path.of.reverse();
