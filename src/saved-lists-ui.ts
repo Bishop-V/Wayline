@@ -403,7 +403,6 @@ export function savedListsView(options: Options) {
       action('Edit', 'pencil', () => { editing = true; render(); options.panel.querySelector<HTMLElement>('input')?.focus(); }),
       shownToggle(list),
       action('Export', 'download', () => exportList(list)),
-      ...importControl(),
     );
     if (!list.starter) {
       tools.append(action('Delete', 'trash-2', () => {
