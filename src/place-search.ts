@@ -35,6 +35,18 @@ for (const [kind, names] of Object.entries({
 }
 browseTerms.set('pizza', { category: 'food', cuisine: 'pizza' });
 
+/** The words for one cuisine: alone, and with "food" or "restaurant" after it. */
+const cuisinePhrases = (cuisine: string) => [cuisine, cuisine + ' food', cuisine + ' restaurant', cuisine + ' restaurants'];
+
+// Kinds of food people ask for anywhere. A site whose server lists places has no list of its own to learn them
+// from. They count only as written: "vegas" is not a way to spell vegan. A word that is also a town, such as
+// "sandwich", is left out.
+const commonCuisines = new Map<string, BrowseTerm>(['vegan', 'vegetarian', 'sushi', 'ramen', 'noodle', 'burger',
+  'seafood', 'donut', 'breakfast', 'chinese', 'french', 'greek', 'indian', 'italian', 'japanese',
+  'korean', 'lebanese', 'mediterranean', 'mexican', 'portuguese', 'thai', 'vietnamese']
+  .flatMap((cuisine) => cuisinePhrases(cuisine).map((term) => [term, { cuisine }])));
+for (const cuisine of ['burger', 'noodle', 'donut']) commonCuisines.set(cuisine + 's', { cuisine });
+
 function plural(value: string) {
   if (/[^aeiou]y$/.test(value)) return value.slice(0, -1) + 'ies';
   if (/(?:ch|sh|ss|x|z)$/.test(value)) return value + 'es';
@@ -51,7 +63,7 @@ export function loadBrowseTerms() {
       for (const term of [name, plural(name)]) if (!terms.has(term)) terms.set(term, { kind });
     }
     for (const cuisine of new Set(places.flatMap((place) => cuisineTerms(place.cuisine)))) {
-      for (const term of [cuisine, cuisine + ' food', cuisine + ' restaurant', cuisine + ' restaurants']) {
+      for (const term of cuisinePhrases(cuisine)) {
         if (!terms.has(term)) terms.set(term, { cuisine });
       }
     }
@@ -96,7 +108,7 @@ function similarTerm(query: string, terms: Map<string, BrowseTerm>) {
 /** Whether the words only name a kind of place with a letter put right, as "resturants" does, and "paris" (parks). */
 export function isCorrectedTerm(input: string, terms: Map<string, BrowseTerm>) {
   const name = normalize(input);
-  return !terms.has(name) && Boolean(similarTerm(name, terms));
+  return !terms.has(name) && !commonCuisines.has(name) && Boolean(similarTerm(name, terms));
 }
 
 /** "24 hour pharmacy", "gas open 24 hours", "24/7 gym". */
@@ -111,7 +123,7 @@ export function parseBrowseQuery(input: string, terms = browseTerms): BrowseQuer
   const near = location && normalize(location[2]) ? location[2].trim() : undefined;
   const remaining = normalize(location ? location[1] ?? '' : query);
   const name = remaining.replace(/^open | open$/g, '');
-  const term = terms.get(name) ?? similarTerm(name, terms);
+  const term = terms.get(name) ?? commonCuisines.get(name) ?? similarTerm(name, terms);
   if (remaining && !term) return;
   if (!term && !openNow && !nearMe) return;
   return { ...term, ...(allDay ? { allDay } : {}), nearMe: nearMe && !near, openNow: openNow || remaining !== name, ...(near ? { near } : {}) };
@@ -211,6 +223,27 @@ function importance(place: Place) {
   return 3;
 }
 
+/** How near a landmark a place of its name has borrowed it, as a bike rental or a shop outside does. */
+const borrowedReachMetres = 500;
+
+/** Whether `other` is a lesser place beside `place`, a landmark, that has borrowed its name: a rental, say, or a shop. */
+function lendsItsName(place: Place, other: Place) {
+  return place.kind === 'attraction' && other.kind !== 'attraction' && importance(other) >= 3
+    && normalize(other.name) === normalize(place.name)
+    && metres(proximityTo(place.point)(other.point)) <= borrowedReachMetres;
+}
+
+/** Moves each landmark ahead of the namesakes that were listed before it, usually for being nearer. */
+function landmarksFirst<T>(listed: T[], borrowed: (landmark: T, other: T) => boolean) {
+  const ordered = [...listed];
+  for (const item of listed) {
+    const from = ordered.indexOf(item);
+    const to = ordered.findIndex((other) => borrowed(item, other));
+    if (to >= 0 && to < from) ordered.splice(to, 0, ...ordered.splice(from, 1));
+  }
+  return ordered;
+}
+
 type Ranked = { place: Place; tier: number; reach: number; intent: number; prominence: number; distance: number };
 const compare = (a: Ranked, b: Ranked) => a.tier - b.tier || a.reach - b.reach || a.intent - b.intent
   || a.prominence - b.prominence || a.distance - b.distance
@@ -283,7 +316,9 @@ function rankMatches(input: string, center: Point, places: Place[]) {
       ranked.set(key, { ...best, place: mergeDuplicates(best.place, best === result ? existing.place : result.place) });
     } else ranked.set(key, result);
   }
-  return [...ranked.values()].sort(compare);
+  // Only among places that match the search as well as each other.
+  return landmarksFirst([...ranked.values()].sort(compare), (landmark, other) => landmark.tier === other.tier
+    && landmark.reach === other.reach && landmark.intent === other.intent && lendsItsName(landmark.place, other.place));
 }
 
 /**
@@ -309,8 +344,9 @@ export function orderSuggestions(input: string, places: Place[], limit: number) 
   };
   const order = (place: Place) => leads(place) ? -10 : !here.includes(place) ? Infinity
     : importance(place) - (exactly.includes(place) ? 5 : 0);
-  for (const { place } of places.map((item) => ({ place: item, order: order(item) }))
-    .sort((a, b) => a.order === b.order ? 0 : a.order - b.order)) {
+  const sorted = places.map((item) => ({ place: item, order: order(item) }))
+    .sort((a, b) => a.order === b.order ? 0 : a.order - b.order).map(({ place }) => place);
+  for (const place of landmarksFirst(sorted, lendsItsName)) {
     if (kept.some((other) => normalize(other.name) === normalize(place.name)
       && metres(proximityTo(other.point)(place.point)) < 150)) continue;
     kept.push(place);

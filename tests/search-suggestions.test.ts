@@ -119,3 +119,27 @@ test('typing a kind of place offers it as a search', () => {
   assert.deepEqual(search.suggestedSearches('pi', terms), []);
   assert.deepEqual(search.suggestedSearches('coffee house', terms), []);
 });
+
+test('a landmark leads a nearer bike rental or stop of the same name, typed or searched', async () => {
+  // Far from any indexed region, so only the places given count.
+  const centre: [number, number] = [151.2150, -33.8570];
+  const places: import('../src/places.ts').Place[] = [
+    { id: 'rental', name: 'Opera Quay', kind: 'bicycle_rental', point: [151.2151, -33.8571] },
+    { id: 'stop', name: 'Opera Quay', kind: 'bus_stop', point: [151.2152, -33.8572] },
+    { id: 'sight', name: 'Opera Quay', kind: 'attraction', point: [151.2180, -33.8600] },
+  ];
+  assert.equal(search.orderSuggestions('opera quay', places, 5)[0].id, 'sight');
+  const found = await search.searchPlaces('opera quay', centre, places);
+  assert.equal(found[0].id, 'sight');
+  // A sight far off lends its name to nothing here: the nearer place stays first.
+  const far: import('../src/places.ts').Place[] = [places[0], { ...places[2], point: [151.2150, -33.6] }];
+  assert.equal(search.orderSuggestions('opera quay', far, 5)[0].id, 'rental');
+  assert.equal((await search.searchPlaces('opera quay', centre, far))[0].id, 'rental');
+  // Seen from 100 km off the pair still keeps its order, and leaves a café close by where it was.
+  const away: [number, number] = [151.2150, -34.76];
+  assert.equal((await search.searchPlaces('opera quay', away, [places[0], places[2]]))[0].id, 'sight');
+  const cafe: import('../src/places.ts').Place = { id: 'cafe', name: 'Opera Quay', kind: 'cafe', point: [151.2150, -34.761] };
+  const ids = (found: import('../src/places.ts').Place[]) => found.map(({ id }) => id);
+  assert.deepEqual(ids(await search.searchPlaces('opera quay', away, [places[2], places[0], cafe])), ['cafe', 'sight', 'rental']);
+  assert.deepEqual(ids(search.orderSuggestions('opera quay', [cafe, places[0], places[2]], 5)), ['cafe', 'sight', 'rental']);
+});

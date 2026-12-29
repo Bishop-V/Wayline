@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
 import { createServer } from 'vite';
@@ -47,6 +48,7 @@ function setup(options: {
   terms?: never;
   framed?: Point[][];
   view?: [Point, Point];
+  firstPhoneNumber?: (value: string) => string | undefined;
 } = {}) {
   win.document.body.innerHTML = `<div id="search-dock">
     <input id="search-input" value="">
@@ -143,7 +145,7 @@ function setup(options: {
     directionsTo: () => { calls.push('directionsTo'); },
     rememberSearch: (query) => { remembered.push(query); },
     areaAt: async () => undefined,
-    firstPhoneNumber: () => undefined,
+    firstPhoneNumber: options.firstPhoneNumber ?? (() => undefined),
     placesWorldwide: async () => options.worldwide ?? [],
     geocodeEverywhere: () => ({
       local: Promise.resolve([]),
@@ -209,6 +211,15 @@ test('every listed place shows whether it is open, also when only the server can
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('a phone number in a listed place stays on one line', async () => {
+  const { searchPanel } = setup({ firstPhoneNumber: (value) => value });
+  searchPanel.displayBrowse([{ ...place('1', 'Bean One'), phone: '+81 3-1234-5678' }]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(win.document.querySelector('#place-list .browse-phone')?.textContent, '+81 3-1234-5678');
+  const styles = await readFile(new URL('../src/styles/search.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.browse-phone \{ display: inline-block; max-width: 100%; \}/);
 });
 
 test('syncSelection marks the open selected browse card as aria-current', () => {
