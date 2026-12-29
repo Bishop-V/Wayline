@@ -2,8 +2,10 @@ import { kindLabel } from './places';
 import type { Place } from './places';
 import { glyphIcon, poiIcon } from './poi-symbols';
 import { resultRow } from './place-results';
+import { fileErrors, maxImportBytes, maxImportPlaces, readPlacesFile } from './saved-import';
+import type { Imported } from './saved-import';
 import {
-  allSavedPlaces, createList, deleteList, editList, emojiIcon, inList, listById, listFileName, listGeoJSON, listGlyph, listIcons,
+  allSavedPlaces, createList, deleteList, editList, emojiIcon, importList, inList, listById, listFileName, listGeoJSON, listGlyph, listIcons,
   listsWith, maxListDescription, maxListName, movePlace, readSavedLists, removePlace, togglePlace,
 } from './saved-lists';
 import type { SavedList, SavedLists } from './saved-lists';
@@ -46,6 +48,8 @@ export function savedListsView(options: Options) {
   let state = load();
   let openList: string | undefined;
   let editing = false;
+  /** What a chosen file held, shown until it is saved as a list or turned down. */
+  let importing: Imported | undefined;
   const saveButtons = new Set<{ place: Place; connected(): boolean; update(): void }>();
   let picker: { close(focus?: boolean): void; update(): void } | undefined;
 
@@ -207,6 +211,8 @@ export function savedListsView(options: Options) {
 
   /** Redraws the panel after a change, which may come from another device, without losing what someone is typing. */
   function renderAroundTyping() {
+    // A file waiting to be saved, or the name being typed for it, stays as it is.
+    if (importing && options.panel.querySelector('.saved-import-preview')) return;
     if (editing && openList && listById(state, openList) && options.panel.querySelector('.saved-list-editor')) return;
     const newListName = () => options.panel.querySelector<HTMLInputElement>('.saved-new-list input');
     const typed = newListName();
@@ -225,7 +231,87 @@ export function savedListsView(options: Options) {
       editing = false;
     }
     options.status.textContent = '';
-    options.panel.replaceChildren(list ? (editing ? listEditor(list) : listPage(list)) : overview());
+    options.panel.replaceChildren(importing ? importPreview(importing) : list ? (editing ? listEditor(list) : listPage(list)) : overview());
+  }
+
+  /** The Import button and the file chooser it opens. */
+  function importControl() {
+    const picker = element('input');
+    picker.type = 'file';
+    picker.accept = '.geojson,.json,.csv,.gpx,.kml';
+    picker.hidden = true;
+    picker.addEventListener('change', () => {
+      const file = picker.files?.[0];
+      if (file) void chooseFile(file);
+    });
+    const button = action('Import', 'upload', () => { picker.value = ''; picker.click(); }, 'text-button saved-import');
+    return [button, picker];
+  }
+
+  async function chooseFile(file: File) {
+    const read = file.size > maxImportBytes ? { error: fileErrors.large }
+      : await file.text().then((text) => readPlacesFile(text), () => ({ error: fileErrors.broken }));
+    if ('error' in read) {
+      options.status.textContent = read.error;
+      return;
+    }
+    importing = { ...read, name: read.name || file.name.replace(/\.[^.]*$/, '').slice(0, maxListName) };
+    editing = false;
+    render();
+    options.panel.querySelector<HTMLElement>('.saved-import-preview input')?.focus();
+  }
+
+  function importPreview(found: Imported) {
+    const form = element('form', 'saved-list-editor saved-import-preview');
+    form.setAttribute('aria-label', 'Import places');
+    const count = found.entries.length;
+    const summary = [
+      placeCount(count) + ' found.',
+      found.unplaced && placeCount(found.unplaced) + ' with no position in the file will be skipped; they aren’t looked up.',
+      found.repeats && placeCount(found.repeats) + ' listed twice will be saved once.',
+      found.dropped && 'Only the first ' + maxImportPlaces + ' are taken; ' + found.dropped + ' more are left out.',
+    ].filter(Boolean).join(' ');
+    const name = element('input');
+    name.type = 'text';
+    name.required = true;
+    name.maxLength = maxListName;
+    name.value = found.name;
+    const label = element('label', 'saved-field');
+    label.append(element('span', '', 'List name'), name);
+    const close = () => {
+      importing = undefined;
+      render();
+      options.panel.querySelector<HTMLElement>(openList ? '.saved-list-title' : '.saved-import')?.focus();
+    };
+    const save = action('Save list', 'check', () => undefined, 'emphasis');
+    save.type = 'submit';
+    save.disabled = !count;
+    const buttons = element('div', 'saved-editor-actions');
+    buttons.append(save, action('Cancel', 'x', close));
+    form.append(element('h2', '', 'Import places'), element('p', 'saved-import-summary', summary), label, buttons);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const made = importList(state, name.value, found.entries);
+      if (!made.list) {
+        options.status.textContent = 'Give the list a name.';
+        name.focus();
+        return;
+      }
+      const before = openList;
+      importing = undefined;
+      openList = made.list.id;
+      if (!commit(made.state)) {
+        // Kept on screen, so another try doesn't need the file again.
+        openList = before;
+        importing = found;
+        return;
+      }
+      options.panel.querySelector<HTMLElement>('.saved-list-title')?.focus();
+    });
+    form.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { event.stopPropagation(); close(); }
+    });
+    return form;
   }
 
   function overview() {
@@ -264,7 +350,9 @@ export function savedListsView(options: Options) {
       commit(made.state);
       options.panel.querySelector<HTMLElement>('.saved-list-title')?.focus();
     });
-    section.append(lists, create);
+    const tools = element('div', 'saved-list-tools');
+    tools.append(...importControl());
+    section.append(lists, create, tools);
     return section;
   }
 
@@ -304,6 +392,7 @@ export function savedListsView(options: Options) {
       action('Edit', 'pencil', () => { editing = true; render(); options.panel.querySelector<HTMLElement>('input')?.focus(); }),
       shownToggle(list),
       action('Export', 'download', () => exportList(list)),
+      ...importControl(),
     );
     if (!list.starter) {
       tools.append(action('Delete', 'trash-2', () => {

@@ -188,6 +188,14 @@ export function deleteList(state: SavedLists, id: string) {
   return { ...state, lists: state.lists.filter((list) => list.id !== id || Boolean(list.starter)) };
 }
 
+/** A new list holding places read from a file. The lists already kept are left as they are. */
+export function importList(state: SavedLists, name: string, entries: SavedEntry[]): { state: SavedLists; list?: SavedList } {
+  const made = createList(state, name);
+  if (!made.list) return made;
+  const list = { ...made.list, entries };
+  return { state: update(made.state, list.id, () => list), list };
+}
+
 /** Every saved place once, in list order. */
 export function allSavedPlaces(state: SavedLists) {
   const places: Place[] = [];
