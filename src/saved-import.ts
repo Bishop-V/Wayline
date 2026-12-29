@@ -9,6 +9,8 @@ import type { SavedEntry } from './saved-lists';
 
 export const maxImportBytes = 5 * 1024 * 1024;
 export const maxImportPlaces = 2000;
+/** What Google writes as the comment on a saved place it has no position for. It isn't the person's note. */
+const placeholderNote = 'No location information is available for this saved place';
 const maxPlaceName = 200;
 
 export type Imported = {
@@ -89,6 +91,9 @@ function gather(name: unknown, rows: Row[], now: number): ImportResult {
   return rows.length ? result : { error: fileErrors.empty };
 }
 
+/** The first of these with words in it. Exports write an empty name where another spelling holds the real one. */
+const first = (...values: unknown[]) => values.find((value) => typeof value === 'string' && value.trim() && value !== placeholderNote);
+
 type Loose = Record<string, unknown>;
 const object = (value: unknown): Loose => value && typeof value === 'object' && !Array.isArray(value) ? value as Loose : {};
 
@@ -104,10 +109,10 @@ function geoJSON(text: string, now: number): ImportResult {
     // Takeout keeps a place's name and address a level down, under either of two spellings.
     const location = object(properties.location ?? properties.Location);
     return {
-      name: location.name ?? location['Business Name'] ?? properties.name ?? properties.Title ?? properties.title,
-      address: location.address ?? location.Address ?? properties.address,
+      name: first(location.name, location['Business Name'], properties.name, properties.Title, properties.title),
+      address: first(location.address, location.Address, properties.address),
       lat: at[1], lon: at[0],
-      note: properties.note ?? properties.Comment ?? properties.description,
+      note: first(properties.note, properties.Comment, properties.description),
       kind: properties.kind, osm: properties.osm, saved: properties.saved ?? properties.date ?? properties.Published,
       link: properties.google_maps_url ?? properties['Google Maps URL'],
     };
@@ -151,15 +156,21 @@ function csv(text: string, now: number): ImportResult {
   const start = rows.findIndex((fields) => header(fields).some((value) => value === 'title' || value === 'name' || value === 'url'));
   if (start < 0) return { error: fileErrors.empty };
   const columns = header(rows[start]);
-  const read = (fields: string[], ...names: string[]) => names.map((name) => fields[columns.indexOf(name)]?.trim()).find(Boolean);
-  return gather('', rows.slice(start + 1).map((fields): Row => ({
-    name: read(fields, 'title', 'name'),
-    note: read(fields, 'note', 'comment', 'description'),
-    address: read(fields, 'address'),
-    lat: read(fields, 'latitude', 'lat'),
-    lon: read(fields, 'longitude', 'lon', 'lng'),
-    link: read(fields, 'url', 'link'),
-  })), now);
+  // Each column is found once: a header can be as wide as the file.
+  const column = (...names: string[]) => names.map((name) => columns.indexOf(name)).filter((index) => index >= 0);
+  const link = column('url', 'link');
+  // Takeout translates its column names with the account's language, but keeps title, note and link in that order.
+  const found = (names: number[], place: number) => names.length || link[0] === undefined || link[0] <= place ? names : [place];
+  const wanted = {
+    name: found(column('title', 'name'), 0),
+    note: found(column('note', 'comment', 'description'), 1),
+    address: column('address'),
+    lat: column('latitude', 'lat'),
+    lon: column('longitude', 'lon', 'lng'),
+    link,
+  };
+  return gather('', rows.slice(start + 1).map((fields): Row => Object.fromEntries(Object.entries(wanted)
+    .map(([key, indexes]) => [key, indexes.map((index) => fields[index]?.trim()).find(Boolean)]))), now);
 }
 
 const children = (node: Element, name: string) => [...node.getElementsByTagName(name)];
@@ -169,7 +180,8 @@ const words = (html: string) => html.replace(/<[^>]*>/g, ' ');
 
 function xml(text: string, now: number): ImportResult {
   // Map files have no use for a document type, and one can be made to swell without end.
-  if (/<!DOCTYPE/i.test(text)) return { error: fileErrors.broken };
+  // Only what comes before the first element counts: a place's description may hold a whole web page.
+  if (/^(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*<!DOCTYPE/i.test(text)) return { error: fileErrors.broken };
   const file = new DOMParser().parseFromString(text, 'application/xml');
   if (file.getElementsByTagName('parsererror').length) return { error: fileErrors.broken };
   const root = file.documentElement;

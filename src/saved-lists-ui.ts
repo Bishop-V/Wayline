@@ -6,7 +6,7 @@ import { fileErrors, maxImportBytes, maxImportPlaces, readPlacesFile } from './s
 import type { Imported } from './saved-import';
 import {
   allSavedPlaces, createList, deleteList, editList, emojiIcon, importList, inList, listById, listFileName, listGeoJSON, listGlyph, listIcons,
-  listsWith, maxListDescription, maxListName, movePlace, readSavedLists, removePlace, togglePlace,
+  listsWith, maxListDescription, maxListName, maxSavedPlaces, movePlace, readSavedLists, removePlace, togglePlace,
 } from './saved-lists';
 import type { SavedList, SavedLists } from './saved-lists';
 import { action, element, iconAction, setControlLabel } from './ui';
@@ -293,7 +293,9 @@ export function savedListsView(options: Options) {
       event.preventDefault();
       const made = importList(state, name.value, found.entries);
       if (!made.list) {
-        options.status.textContent = 'Give the list a name.';
+        options.status.textContent = name.value.trim()
+          ? 'That would be more than ' + maxSavedPlaces.toLocaleString('en') + ' saved places. Delete a list first.'
+          : 'Give the list a name.';
         name.focus();
         return;
       }

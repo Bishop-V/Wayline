@@ -104,3 +104,29 @@ test('importing makes a new list and leaves the others as they are', () => {
   assert.equal(made.list?.entries.length, 1);
   assert.equal(JSON.stringify(made.state.lists.slice(0, state.lists.length)), before);
 });
+
+test('translated CSV columns, placeholder comments, a wide header and a web page in a description are read', () => {
+  const german = read('Titel,Notiz,URL,Tags\nSchönes Café,lecker,"https://www.google.com/maps/search/48.10000,11.50000",\n');
+  assert.deepEqual(german.entries.map(({ place, note }) => [place.name, note]), [['Schönes Café', 'lecker']]);
+  const takeout = { features: [{ geometry: { type: 'Point', coordinates: [0, 0] }, properties: {
+    google_maps_url: 'http://maps.google.com/?q=48.1,11.5', Title: 'My spot', Location: { 'Business Name': '' },
+    Comment: 'No location information is available for this saved place',
+  } }] };
+  assert.deepEqual(read(JSON.stringify(takeout)).entries.map(({ place, note }) => [place.name, note]), [['My spot', undefined]]);
+  const wide = 'url' + ','.repeat(40_000) + '\n' + 'a\n'.repeat(40_000);
+  const started = Date.now();
+  files.readPlacesFile(wide);
+  assert.ok(Date.now() - started < 3000);
+  const kml = '<?xml version="1.0"?><kml><Document><Placemark><name>A</name><description>&lt;!DOCTYPE html&gt;x</description>'
+    + '<Point><coordinates>1,2</coordinates></Point></Placemark></Document></kml>';
+  assert.equal(read(kml).entries.length, 1);
+});
+
+test('an import stops short of what synced lists can hold', () => {
+  const state = lists.readSavedLists(null, []);
+  const many = Array.from({ length: lists.maxSavedPlaces + 1 }, (_, index) => ({
+    place: { id: 'p' + index, name: 'p', kind: 'place', point: [1, 2] as [number, number] }, savedAt: 1,
+  }));
+  assert.equal(lists.importList(state, 'Too many', many).list, undefined);
+  assert.equal(lists.allSavedPlaces(lists.importList(state, 'Fits', many.slice(1)).state).length, lists.maxSavedPlaces);
+});
