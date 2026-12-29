@@ -244,7 +244,7 @@ export function savedListsView(options: Options) {
       const file = picker.files?.[0];
       if (file) void chooseFile(file);
     });
-    const button = action('Import', 'upload', () => { picker.value = ''; picker.click(); }, 'text-button saved-import');
+    const button = action('Import', 'upload', () => { picker.value = ''; picker.click(); }, 'saved-import');
     return [button, picker];
   }
 
