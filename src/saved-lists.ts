@@ -52,6 +52,8 @@ const starters: { starter: StarterList; name: string; icon: string; color: strin
 
 export const maxListName = 60;
 export const maxListDescription = 300;
+/** The most places an import may leave saved in all, short of what an account's synced lists can hold. */
+export const maxSavedPlaces = 15_000;
 
 function newId() {
   return 'list-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
@@ -84,11 +86,24 @@ function validPlace(value: unknown): value is Place {
     && place.point.every((coordinate) => typeof coordinate === 'number' && Number.isFinite(coordinate));
 }
 
+/** Remembers places as they go by, to tell a repeat (as `samePlace` does) without reading the whole list again. */
+function placesSeen() {
+  const keys = new Set<string>();
+  return (place: Place) => {
+    const feature = osmFeature(place);
+    const own = [place.id, ...(feature ? ['feature ' + feature] : [])];
+    const seen = own.some((key) => keys.has(key));
+    if (!seen) for (const key of own) keys.add(key);
+    return seen;
+  };
+}
+
 function cleanEntries(value: unknown, now: number): SavedEntry[] {
   const entries: SavedEntry[] = [];
+  const seen = placesSeen();
   for (const item of Array.isArray(value) ? value : []) {
     const entry = item && typeof item === 'object' && 'place' in item ? item as Partial<SavedEntry> : { place: item as Place };
-    if (!validPlace(entry.place) || entries.some((other) => samePlace(other.place, entry.place!))) continue;
+    if (!validPlace(entry.place) || seen(entry.place)) continue;
     const note = cleanText(entry.note, maxListDescription);
     entries.push({ place: entry.place, savedAt: typeof entry.savedAt === 'number' ? entry.savedAt : now, ...(note ? { note } : {}) });
   }
@@ -188,11 +203,22 @@ export function deleteList(state: SavedLists, id: string) {
   return { ...state, lists: state.lists.filter((list) => list.id !== id || Boolean(list.starter)) };
 }
 
+/** A new list holding places read from a file. The lists already kept are left as they are. */
+export function importList(state: SavedLists, name: string, entries: SavedEntry[]): { state: SavedLists; list?: SavedList } {
+  const held = state.lists.reduce((count, list) => count + list.entries.length, 0);
+  if (held + entries.length > maxSavedPlaces) return { state };
+  const made = createList(state, name);
+  if (!made.list) return made;
+  const list = { ...made.list, entries };
+  return { state: update(made.state, list.id, () => list), list };
+}
+
 /** Every saved place once, in list order. */
 export function allSavedPlaces(state: SavedLists) {
   const places: Place[] = [];
+  const seen = placesSeen();
   for (const list of state.lists) {
-    for (const { place } of list.entries) if (!places.some((other) => samePlace(other, place))) places.push(place);
+    for (const { place } of list.entries) if (!seen(place)) places.push(place);
   }
   return places;
 }

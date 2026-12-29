@@ -15,6 +15,7 @@ import { setupVehicleTrips } from './vehicle-trips';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
 import { syncZoomButtons } from './map-detail';
+import { linkQuery, linkView, readMapLink } from './map-links';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
 import { setupMapMenu } from './map-menu';
 import { setupMapLayers } from './map-layers-ui';
@@ -235,6 +236,10 @@ const recentSearches = createRecentSearches({
     openView('recents');
   },
 });
+/** Goes to a pasted link's spot at its zoom. A spot off the map has already been said to be. */
+function showLinkedView(point: Point, zoom: number) {
+  if (onMap(point)) mapView?.showAt?.(point, zoom);
+}
 /** Searches for words as though someone had typed them and pressed Enter. */
 function submitSearch(query: string) {
   searchInput.value = query;
@@ -1391,6 +1396,11 @@ async function renderNearbySuggestions() {
   const query = searchInput.value.trim();
   const parsed = query ? parseBrowseQuery(query, await loadBrowseTerms()) : undefined;
   if (nearbyChooser?.place !== place || searchInput.value.trim() !== query) return;
+  // A link isn't something to look for around a place; sending it opens it.
+  if (readMapLink(query)) {
+    nearbySuggestionsList.replaceChildren(action('Open this link', 'search', () => byId<HTMLFormElement>('search-form').requestSubmit()));
+    return;
+  }
   const match = parsed?.category;
   const rows = Object.entries(categories).flatMap(([key, { title, icon: glyph }]) => {
     const category = key as Category;
@@ -2092,6 +2102,11 @@ searchDock.addEventListener('focusout', (event) => {
 });
 byId('search-form').addEventListener('submit', (event) => {
   event.preventDefault();
+  // A pasted link is read here and becomes the spot or the words it holds, so it is never sent or remembered.
+  const pasted = searchInput.value;
+  const link = readMapLink(pasted);
+  // A link is its own place, so it leaves "Search nearby" behind.
+  if (link && closeNearbyChooser()) searchInput.value = pasted;
   if (nearbyChooser) {
     const query = searchInput.value.trim();
     const chooser = nearbyChooser;
@@ -2111,6 +2126,8 @@ byId('search-form').addEventListener('submit', (event) => {
   searchBeforePlace = undefined;
   droppedPin.dismiss();
   clearAreaTrail();
+  const inPlace = link && linkQuery(link);
+  if (inPlace) searchInput.value = inPlace;
   // A new search lets go of the place selected before it: its pin, its name and any outline.
   selected = undefined;
   selectedArea = undefined;
@@ -2120,9 +2137,15 @@ byId('search-form').addEventListener('submit', (event) => {
   byId('place-detail').hidden = true;
   searchPanel.syncSelection();
   syncSearchPanelToggle();
+  if (link && 'problem' in link) {
+    searchPanel.showProblem(link.problem);
+    return;
+  }
   const query = searchInput.value.trim();
   if (query) recentSearches.remember({ query });
-  void searchPanel.run(true, hasFullResults(), false, true);
+  const searched = searchPanel.run(true, hasFullResults(), false, true);
+  const zoomed = link && linkView(link);
+  if (zoomed) void searched.then(() => showLinkedView(zoomed.point, zoomed.zoom));
 });
 routeForm.addEventListener('submit', (event) => { event.preventDefault(); void directions.run(); });
 routeForm.addEventListener('change', (event) => {

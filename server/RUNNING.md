@@ -60,7 +60,13 @@ docker compose exec wayline wayline data sync --no-reload
 docker compose kill -s HUP wayline
 ```
 
-The image has `osmium`, so `[data] areas` works in a container too: joining several areas, or cutting out a city.
+The image has `osmium`, so `[data] areas` works in a container too: joining several areas, or cutting out a city. To [change the area](#change-the-area), run the command as the user who ran `init`, since the settings file is theirs, then sync and restart. `set` takes the whole list. A server built from an extract has no areas yet, so there `add` would leave only the one you add.
+
+```sh
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline data areas set alberta "british columbia"
+docker compose exec wayline wayline data sync --no-reload
+docker compose restart
+```
 
 Keep `listen` at its default, `127.0.0.1:8100`, with this compose file: Caddy and the container's health check both reach the server there.
 
@@ -239,7 +245,9 @@ release_url = "https://releases.example.org/wayline-data/latest"
 
 A new server can name them in `wayline init`, or with `--areas "alberta,british columbia"`. `[data] areas` names what the server covers, anywhere in North America: any Canadian province or territory or US state, Mexico, Greenland and the countries of Central America and the Caribbean that have downloads, and the larger Canadian cities. [`areas.toml`](crates/wayline-kit/areas.toml) lists them.
 
-1. Install `osmium` (the `osmium-tool` package). On NixOS the module brings it.
+With containers, use the commands under [With containers](#with-containers) for steps 2 and 5.
+
+1. Install `osmium` (the `osmium-tool` package). On NixOS the module and the container image bring it.
 2. Choose the areas:
 
    ```sh

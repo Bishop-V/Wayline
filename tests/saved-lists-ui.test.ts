@@ -130,3 +130,24 @@ test('lists arriving from another device leave what is being typed alone', () =>
   assert.equal(document.querySelector('.save-picker-row strong')!.textContent, 'Top spots');
   view.closePicker();
 });
+
+test('Import shows what a file holds, and saves it as a new list only when asked', async () => {
+  const { view, kept } = setup();
+  view.render();
+  const panel = document.getElementById('lists')!;
+  const picker = panel.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const choose = async (text: string) => {
+    Object.defineProperty(picker, 'files', { value: [{ name: 'weekend.csv', size: text.length, text: () => Promise.resolve(text) }], configurable: true });
+    picker.dispatchEvent(new Event('change'));
+    await new Promise((resolve) => setTimeout(resolve));
+  };
+  await choose('name,lat,lon\n"unclosed');
+  assert.match(document.getElementById('status')!.textContent!, /couldn’t be read/);
+  await choose('name,lat,lon\nPier,51.5,-0.1\nNowhere,,');
+  assert.match(panel.querySelector('.saved-import-summary')!.textContent!, /1 place found\. 1 place with no position/);
+  assert.equal(kept(), null);
+  assert.equal(panel.querySelector<HTMLInputElement>('input[type="text"]')!.value, 'weekend');
+  panel.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.equal(kept().lists.at(-1)!.name, 'weekend');
+  assert.equal(kept().lists.at(-1)!.entries[0].place.name, 'Pier');
+});
