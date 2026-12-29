@@ -219,7 +219,7 @@ test('a phone number in a listed place stays on one line', async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(win.document.querySelector('#place-list .browse-phone')?.textContent, '+81 3-1234-5678');
   const styles = await readFile(new URL('../src/styles/search.css', import.meta.url), 'utf8');
-  assert.match(styles, /\.browse-phone \{[^}]*white-space: nowrap/);
+  assert.match(styles, /\.browse-phone \{ display: inline-block; max-width: 100%; \}/);
 });
 
 test('syncSelection marks the open selected browse card as aria-current', () => {

@@ -296,8 +296,8 @@
 .browse-summary { display: grid; gap: 0.18rem; overflow-wrap: anywhere; }
 .browse-summary strong { font-size: 1rem; font-weight: 650; line-height: 1.2; }
 .browse-meta, .browse-rating { color: var(--muted); font-size: 0.8125rem; line-height: 1.35; }
-/* Spaces and hyphens in a number are not places to wrap. */
-.browse-phone { white-space: nowrap; }
+/* A number goes to the next line whole, and breaks only when it is longer than a line, as a list of them can be. */
+.browse-phone { display: inline-block; max-width: 100%; }
 .place-accessibility-badge { color: var(--detail-icon); white-space: nowrap; }
 .place-accessibility-badge .lucide { width: 13px; height: 13px; }
 .browse-rating { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.15rem 0.3rem; }
