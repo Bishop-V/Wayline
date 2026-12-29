@@ -35,6 +35,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `POST /api/wayline/v1/routes/order` answers the quickest order to visit a route's stops in, keeping the start and the destination, for the web app's **Find quickest order**. It takes the same request as `/routes` and needs no new setting or data.
 - `micro-details` now includes speed bumps (`traffic_calming=*`) with style and road-bearing properties so the web map draws matching pavement-aligned graphics and ground shapes for mapped speed tables and calming strips.
 - The street markings carry the entrances to underground and multi-storey car parks that OpenStreetMap maps, and close in the web map draws each with a small parking sign and its driveway going on under the building.
 - `wayline data sync` gathers manhole covers, planters, fountains and public bike parking (the `micro-details` stage) in `0.05°` grid cells beside the map, keeping tag-derived properties so the web map draws matching simple graphics close to street level.

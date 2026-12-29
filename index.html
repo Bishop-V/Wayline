@@ -182,6 +182,10 @@
                   <button id="swap-route" type="button" class="icon-button" data-tooltip="Reverse starting point and destination" aria-label="Reverse starting point and destination"><i data-lucide="arrow-up-down"></i></button>
                 </div>
                 <button id="route-add-stop" type="button" class="route-add-stop"><i data-lucide="circle-plus"></i> Add destination</button>
+                <div id="route-order" class="route-order" hidden>
+                  <button id="route-order-button" type="button" class="route-add-stop"><i data-lucide="list-ordered"></i> Find quickest order</button>
+                  <p class="route-order-note"><span id="route-order-status" role="status"></span> <button id="route-order-undo" type="button" class="text-button" hidden>Undo</button></p>
+                </div>
                 <div class="route-tools">
                   <label class="sr-only" for="route-timing">Trip time</label>
                   <select id="route-timing">

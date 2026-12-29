@@ -40,6 +40,8 @@ struct Fake {
     ways: Option<Value>,
     /// The same once a route has been asked to leave places out.
     ways_around: Option<Value>,
+    /// The order `/optimized_route` puts the positions in.
+    order: Vec<u32>,
 }
 
 type Shared_ = Arc<Mutex<Fake>>;
@@ -72,6 +74,29 @@ async fn route(
             .into_response(),
         None => ([(header::CONTENT_TYPE, "application/json")], ROUTE).into_response(),
     }
+}
+
+/// Answers Valhalla's native format, with the locations in the order to visit them.
+async fn optimized(
+    State(fake): State<Shared_>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let paved_only = body["costing_options"]["auto"]["exclude_unpaved"] == true;
+    let error = record(&fake, "/optimized_route", headers, body);
+    let (order, only_unpaved) = {
+        let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+        (fake.order.clone(), fake.only_unpaved)
+    };
+    if let Some(error) = error.or((only_unpaved && paved_only).then_some(NO_PATH)) {
+        let json = [(header::CONTENT_TYPE, "application/json")];
+        return (StatusCode::BAD_REQUEST, json, error).into_response();
+    }
+    let locations: Vec<Value> = order
+        .iter()
+        .map(|index| json!({ "original_index": index }))
+        .collect();
+    Json(json!({ "trip": { "locations": locations } })).into_response()
 }
 
 async fn isochrone(
@@ -111,6 +136,7 @@ async fn fake_valhalla() -> (SocketAddr, Shared_) {
     let fake = Shared_::default();
     let app = Router::new()
         .route("/route", post(route))
+        .route("/optimized_route", post(optimized))
         .route("/isochrone", post(isochrone))
         .route("/trace_attributes", post(trace))
         .route("/status", get(|| async { r#"{"version":"3.5.1"}"# }))
@@ -544,4 +570,106 @@ async fn an_engine_that_is_down_is_a_503_and_not_ready() {
     let (address, _fake) = fake_valhalla().await;
     let (_, routing) = module(format!("http://{address}"), Vec::new()).await;
     assert_eq!(routing.ready().await, Readiness::Ready);
+}
+
+/// Five places around Lisbon: a start, three stops and a destination.
+fn round_trip() -> Value {
+    json!({
+        "mode": "drive",
+        "stops": [
+            [-9.149994, 38.725419], [-9.1399, 38.7137], [-9.1427, 38.7369],
+            [-9.1366, 38.7077], [-9.1600, 38.7200],
+        ],
+        "alternatives": true,
+        "avoid": ["tolls"],
+    })
+}
+
+#[tokio::test]
+async fn stops_come_back_in_the_order_to_visit_them() {
+    let (address, fake) = fake_valhalla().await;
+    fake.lock().unwrap_or_else(PoisonError::into_inner).order = vec![0, 2, 1, 3, 4];
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let (status, headers, body) = post_json(&app, "/routes/order", &round_trip()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(body["order"], json!([0, 2, 1, 3, 4]));
+    assert_eq!(body["source"]["server"], "maps.example.org");
+    assert_eq!(body["providers"][0]["name"], "Valhalla");
+
+    let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(fake.paths, ["/optimized_route"]);
+    let sent = &fake.bodies[0];
+    assert_eq!(sent["costing"], "auto");
+    assert_eq!(sent["costing_options"]["auto"]["use_tolls"], 0);
+    assert_eq!(sent["locations"].as_array().map(Vec::len), Some(5));
+    // Only the order is wanted, in Valhalla's own format, which names each position.
+    for key in ["format", "alternates", "banner_instructions"] {
+        assert!(sent.get(key).is_none(), "{key}");
+    }
+    assert!(fake.headers[0].get(header::COOKIE).is_none());
+}
+
+#[tokio::test]
+async fn one_stop_between_the_ends_has_only_one_order() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut trip = round_trip();
+    trip["stops"].as_array_mut().expect("stops").truncate(3);
+    let (status, _, body) = post_json(&app, "/routes/order", &trip).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["order"], json!([0, 1, 2]));
+    assert_eq!(calls(&fake), 0);
+}
+
+#[tokio::test]
+async fn an_order_keeps_the_limits_and_area_of_a_route() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut far = round_trip();
+    far["stops"][2] = json!([36.82, -1.29]);
+    let (status, _, body) = post_json(&app, "/routes/order", &far).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["detail"],
+        "Stop 2 is outside the area this server routes in."
+    );
+    let mut many = round_trip();
+    many["stops"] = json!(vec![[-9.14, 38.72]; 21]);
+    let (status, _, body) = post_json(&app, "/routes/order", &many).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(calls(&fake), 0, "the engine isn't asked");
+}
+
+#[tokio::test]
+async fn an_order_that_moves_an_end_or_repeats_a_stop_is_not_passed_on() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    for order in [
+        vec![1, 0, 2, 3, 4],
+        vec![0, 1, 1, 3, 4],
+        vec![0, 1, 2, 4],
+        vec![0, 1, 2, 3, 4, 5],
+    ] {
+        fake.lock().unwrap_or_else(PoisonError::into_inner).order = order.clone();
+        let (status, _, _) = post_json(&app, "/routes/order", &round_trip()).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{order:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_order_takes_unpaved_roads_when_nothing_else_leads_there() {
+    let (address, fake) = fake_valhalla().await;
+    {
+        let mut fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+        fake.only_unpaved = true;
+        fake.order = vec![0, 3, 2, 1, 4];
+    }
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut trip = round_trip();
+    trip["avoid"] = json!(["unpaved"]);
+    let (status, _, body) = post_json(&app, "/routes/order", &trip).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["order"], json!([0, 3, 2, 1, 4]));
+    assert_eq!(calls(&fake), 2);
 }

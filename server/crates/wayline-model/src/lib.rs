@@ -40,7 +40,7 @@ pub use places::{
 pub use problem::{PROBLEM_TYPE_BASE, Problem, ProblemKind};
 pub use routing::{
     DistanceUnits, IsochroneRequest, Isochrones, NavigationRoutes, Route, RouteAvoid, RouteLeg,
-    RoutePreference, RouteRequest, RouteStep, Routes, StreetMode,
+    RouteOrder, RoutePreference, RouteRequest, RouteStep, Routes, StreetMode,
 };
 pub use search::{
     Courier, FoundIn, Nearby, ResultType, Reverse, SearchArea, SearchCategories, SearchCategory,

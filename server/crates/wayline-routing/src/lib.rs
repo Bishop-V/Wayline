@@ -25,7 +25,8 @@ use axum::{
 use serde::Deserialize;
 use wayline_kit::{ApiProblem, Module, Readiness, Shared, UpstreamSettings, Validate};
 use wayline_model::{
-    IsochroneRequest, Isochrones, NavigationRoutes, Problem, RouteRequest, Routes, Source,
+    IsochroneRequest, Isochrones, NavigationRoutes, Problem, RouteOrder, RouteRequest, Routes,
+    Source,
 };
 
 pub use engine::{Osrm, RoutingEngine, Valhalla, Way};
@@ -104,6 +105,7 @@ impl Module for Routing {
         Router::new()
             .route("/routes", post(routes))
             .route("/routes/navigation", post(navigation))
+            .route("/routes/order", post(order))
             .route("/isochrones", post(isochrones))
             .with_state(Arc::clone(self))
     }
@@ -190,6 +192,35 @@ async fn navigation(
     })))
 }
 
+/// Find the quickest order for stops
+///
+/// The same request as `POST /routes`, answered with the order to visit its stops in, keeping the
+/// start and the destination where they are. Plan the route in that order to see what it saves:
+/// the engine estimates the order from travel times between each pair of places, so it isn't
+/// promised to be quicker than the one asked with. `heading` and `alternatives` don't change it.
+#[utoipa::path(
+    post,
+    path = "/api/wayline/v1/routes/order",
+    tag = "routing",
+    request_body = RouteRequest,
+    responses(
+        (status = 200, description = "The stops in the order to visit them", body = RouteOrder),
+        (status = 400, description = "A request outside the limits", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A place outside this server's area (`outside-coverage`), or no route between the places (`no-route`)", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The routing engine didn't answer", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn order(State(routing): State<Arc<Routing>>, body: Bytes) -> Result<Response, ApiProblem> {
+    let request: RouteRequest = request::parse(&body, "route request")?;
+    let valhalla = request::order_body(&request, &routing.coverage, &routing.language)?;
+    let order = avoid::order(&routing.engine, &request, valhalla).await?;
+    Ok(private(Json(RouteOrder {
+        source: routing.source.clone(),
+        providers: routing.engine.providers(),
+        order,
+    })))
+}
+
 /// Travel time areas
 ///
 /// The area reachable from a place within each travel time, by car, bicycle or on foot, as
@@ -227,13 +258,14 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
     #[derive(utoipa::OpenApi)]
     #[openapi(
-        paths(routes, navigation, isochrones),
+        paths(routes, navigation, order, isochrones),
         components(schemas(
             wayline_model::RouteRequest,
             wayline_model::Routes,
             wayline_model::Route,
             wayline_model::RouteLeg,
             wayline_model::RouteStep,
+            wayline_model::RouteOrder,
             wayline_model::NavigationRoutes,
             wayline_model::IsochroneRequest,
             wayline_model::Isochrones,

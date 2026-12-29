@@ -2,7 +2,7 @@
 //! the routes it finds are checked against the ways they follow, and an app can say what's left.
 
 use serde_json::{Map, Value, json};
-use wayline_kit::ApiProblem;
+use wayline_kit::{ApiProblem, UpstreamError};
 use wayline_model::{Problem, ProblemKind, RouteAvoid, RouteRequest, StreetMode};
 
 use crate::{
@@ -61,6 +61,37 @@ pub(crate) async fn plan(
     }
     mark(engine, request.mode, &checked, unpaved_needed, &mut answer).await;
     Ok(answer)
+}
+
+/// The engine's quickest order for the positions, allowing unpaved roads when nothing else leads
+/// there, as routes do. With fewer than two stops between the start and the destination there is
+/// only one order, so the engine isn't asked.
+pub(crate) async fn order(
+    engine: &impl RoutingEngine,
+    request: &RouteRequest,
+    mut body: Value,
+) -> Result<Vec<u32>, ApiProblem> {
+    let count = u32::try_from(request.stops.len()).map_err(|_| UpstreamError::Decode)?;
+    if count < 4 {
+        return Ok((0..count).collect());
+    }
+    let order = match engine.order(&body).await {
+        Err(ApiProblem(problem))
+            if is_no_route(&problem) && request::leaves_out_unpaved(request) =>
+        {
+            request::allow_unpaved(&mut body);
+            engine.order(&body).await?
+        }
+        answer => answer?,
+    };
+    // Only an order of the same positions with both ends in place is passed on.
+    let mut sorted = order.clone();
+    sorted.sort_unstable();
+    let ends = order.first() == Some(&0) && order.last() == Some(&(count - 1));
+    if !ends || !sorted.into_iter().eq(0..count) {
+        return Err(UpstreamError::Decode.into());
+    }
+    Ok(order)
 }
 
 /// Lists on each route what it still has of what was to be avoided.

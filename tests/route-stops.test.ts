@@ -223,3 +223,14 @@ test('move, reverse, insert and clear keep text and endpoints in step', () => {
   assert.deepEqual(stops.sides().map((side) => inputs[side].value), ['', '', '']);
   assert.deepEqual(Object.keys(endpoints), []);
 });
+
+test('reorder moves each stop to its new place and plans the route again', () => {
+  const { stops, inputs, events } = setup('CAR');
+  stops.setCount(3);
+  const names = ['Home', 'Bakery', 'Library', 'Park'];
+  stops.sides().forEach((side, index) => stops.writeField(side, { text: names[index], place: place(names[index], index) }));
+  events.length = 0;
+  stops.reorder([0, 2, 1, 3]);
+  assert.deepEqual(stops.sides().map((side) => inputs[side].value), ['Home', 'Library', 'Bakery', 'Park']);
+  assert.ok(events.includes('plan'));
+});

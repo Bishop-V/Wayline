@@ -1621,6 +1621,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   destination: () => routeStops.list.at(-1)!,
   waypointName: (side) => routeStops.waypointName(side),
   updateStops: () => routeStops.update(),
+  reorderStops: (order) => routeStops.reorder(order),
   closeSuggestions: () => routeSuggestions.close(),
   clearPendingOrigin: () => { pendingRouteOrigin = undefined; },
   clearAlong: () => routeAlongPanel.clear(),

@@ -183,6 +183,18 @@ pub struct NavigationRoutes {
     pub waypoints: Vec<serde_json::Value>,
 }
 
+/// The answer to `POST /api/wayline/v1/routes/order`: the quickest order to visit the stops in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct RouteOrder {
+    /// The server that answered.
+    pub source: Source,
+    /// Who worked out the order, and the map data it follows.
+    pub providers: Vec<Provider>,
+    /// The request's positions in `stops`, counted from 0, in the order to visit them. It starts
+    /// with 0 and ends with the last one, as the start and the destination stay where they are.
+    pub order: Vec<u32>,
+}
+
 /// The body of `POST /api/wayline/v1/isochrones`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]

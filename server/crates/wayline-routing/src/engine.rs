@@ -15,6 +15,11 @@ pub trait RoutingEngine: Send + Sync + 'static {
     /// Routes for a request body built by this module, in the OSRM shape.
     fn routes(&self, body: &Value) -> impl Future<Output = Result<Osrm, ApiProblem>> + Send;
 
+    /// The quickest order to visit the positions of a request body built by this module in,
+    /// keeping the first and the last where they are: each entry is a position's index in the
+    /// request.
+    fn order(&self, body: &Value) -> impl Future<Output = Result<Vec<u32>, ApiProblem>> + Send;
+
     /// The ways a route follows, from its line with precision 6 and the kind of travel it was
     /// found for, as the engine names it.
     fn ways(
@@ -182,6 +187,30 @@ impl RoutingEngine for Valhalla {
             return Err(engine_error(&value));
         }
         Ok(answer)
+    }
+
+    async fn order(&self, body: &Value) -> Result<Vec<u32>, ApiProblem> {
+        #[derive(Deserialize)]
+        struct Answer {
+            trip: Trip,
+        }
+        #[derive(Deserialize)]
+        struct Trip {
+            /// In the order to visit them.
+            locations: Vec<Location>,
+        }
+        #[derive(Deserialize)]
+        struct Location {
+            original_index: u32,
+        }
+        let value = self.post("/optimized_route", body).await?;
+        let answer = Answer::deserialize(value).map_err(|_| UpstreamError::Decode)?;
+        Ok(answer
+            .trip
+            .locations
+            .into_iter()
+            .map(|location| location.original_index)
+            .collect())
     }
 
     async fn ways(&self, shape: &str, costing: &str) -> Result<Vec<Way>, ApiProblem> {

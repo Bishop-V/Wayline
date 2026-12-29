@@ -12,8 +12,10 @@ import type { RenderTime } from './trip-clock';
 import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, routeNames, transitCredit } from './route-presentation';
 import type { Endpoint } from './route-stops';
 import { savedTurnsButton } from './saved-turns';
+import { createStopOrder } from './stop-order';
+import type { StopOrderServices } from './stop-order';
 import { action, element, message } from './ui';
-import { valhallaServes as defaultValhallaServes } from './valhalla';
+import { serverOrdersStops, serverStopOrder, valhallaRoutes, valhallaServes as defaultValhallaServes } from './valhalla';
 
 const destinationSearches: [label: string, icon: string, search: BrowseQuery][] = [
   ['Restaurants', 'utensils', { category: 'food' }], ['Coffee', 'coffee', { category: 'coffee' }],
@@ -85,6 +87,10 @@ export type DirectionsPanelHost = {
   saveJourney: (journey: Journey, currentMode: Mode) => void;
   /** Lists places of a kind around a place, leaving the directions as they are. */
   searchNear?: (place: Place, search: BrowseQuery) => void;
+  /** Moves the fields so that the one at `order[i]` comes to position `i`, and plans the route again. */
+  reorderStops?: (order: readonly number[]) => void;
+  /** Finds and measures orders of stops; defaults to this site's server. */
+  stopOrder?: StopOrderServices;
   /** Opens the share dialog for the current directions. */
   share: (button: HTMLButtonElement) => void;
 };
@@ -138,6 +144,24 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
       ...(avoid.length ? { avoid } : {}),
     };
   }
+
+  const orderBox = panel.querySelector<HTMLElement>('#route-order');
+  const stopOrder = orderBox && host.reorderStops ? createStopOrder(orderBox, {
+    ...(host.stopOrder ?? {
+      available: serverOrdersStops,
+      order: serverStopOrder,
+      measure: async (request, signal) => (await valhallaRoutes(request, signal))[0],
+    }),
+    points: () => host.sides().map((side) => host.endpoints[side]?.point),
+    settings: () => JSON.stringify([
+      form.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value,
+      chosenAvoid(), new FormData(form).get('route-preference'),
+    ]),
+    mode: host.mode,
+    options: (travelMode) => routeOptionsFor(travelMode,
+      (new FormData(form).get('route-preference') ?? 'recommended') as RouteOptions['preference']),
+    reorder: host.reorderStops,
+  }) : undefined;
 
   /** Identifies the trip on the mode tabs: its stops, its time and the options every mode shares. */
   function tripKey() {
@@ -237,6 +261,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
 
   function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean, best = false) {
     results.replaceChildren();
+    stopOrder?.refresh();
     if (!journeys.length) {
       status.textContent = currentMode === 'TRANSIT'
         ? 'No scheduled trips found. Try a different date, time, or service.'
@@ -339,6 +364,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     detail.hidden = true;
     detail.replaceChildren();
     results.replaceChildren();
+    stopOrder?.refresh();
   }
 
   async function run() {
