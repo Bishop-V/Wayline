@@ -29,7 +29,6 @@ import { formatCoordinates } from './map-measure';
 import { createMeasureTool } from './measure-tool';
 import { createDroppedPin } from './dropped-pin';
 import { hasParking, isParkedPlace, startParking } from './parking-start';
-import { saveJourney } from './route-gpx';
 import { createTripClock } from './trip-clock';
 import type { TimeZones } from './trip-clock';
 import { setupPlaceSheet } from './place-sheet';
@@ -625,15 +624,19 @@ const { copyToClipboard, releaseCopyConfirmation, openShareDialog, shareView, sh
 });
 
 /** A link that opens these directions again: the same stops, mode, trip time and route options. */
-function directionsLink() {
+/** With `fixed`, a stop where the person is now is written as that spot, for a link opened later or elsewhere. */
+/** One end or stop of a shared trip. "Your location" stays so, unless the link is to be `fixed`. */
+function linkStop(side: Endpoint, fixed: boolean): LinkStop {
+  const place = endpoints[side]!;
+  if (!fixed && isDeviceEndpoint(place)) return { here: true };
+  const name = place.kind === 'Coordinates' && place.name === 'Dropped pin' ? undefined : place.name;
+  return { point: place.point, reference: placeReference(place), name };
+}
+
+function directionsLink(fixed = false) {
   const sides = routeStops.sides();
   if (!sides.every((side) => endpoints[side])) return;
-  const stops: LinkStop[] = sides.map((side) => {
-    const place = endpoints[side]!;
-    if (isDeviceEndpoint(place)) return { here: true };
-    const name = place.kind === 'Coordinates' && place.name === 'Dropped pin' ? undefined : place.name;
-    return { point: place.point, reference: placeReference(place), name };
-  });
+  const stops = sides.map((side) => linkStop(side, fixed));
   const form = new FormData(routeForm);
   const timing = routeTiming.value;
   const link: RouteLink = {
@@ -1689,9 +1692,13 @@ const directions = createDirectionsPanel(byId('view-route'), {
   geocode: (query, center, signal) => geocodeEverywhere(query, center, signal).all,
   coverageProblem,
   planRoute,
-  saveJourney: (journey, currentMode) => saveJourney(journey, currentMode, transitCredit),
+  // The GPX writer loads with the first download, so it isn't part of starting up.
+  saveJourney: (journey, currentMode) => void import('./route-gpx').then(
+    ({ saveJourney }) => saveJourney(journey, currentMode, transitCredit),
+    () => showMapStatus('Couldn’t save the route. Check your connection.', { dismissible: true, autoHideMs: 6000 })),
   searchNear: (place, search) => searchNearPlace(place, search, destinationReach),
   share: (button) => void shareDirections(button),
+  tripLink: () => directionsLink(true),
 });
 
 /** With room beside the panel, the search along the route is a bar over the map. */
