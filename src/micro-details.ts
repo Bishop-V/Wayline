@@ -1,4 +1,4 @@
-// Cute, simple, tag-driven micro-details close to street level: manhole covers, planters, fountains and bike parking.
+// Cute, simple, tag-driven micro-details close to street level: manhole covers, planters, fountains, bike parking and speed bumps.
 // The server's `micro-details` stage builds them in 0.05° grid cells.
 import type { Feature, Geometry } from 'geojson';
 import type { ExpressionSpecification, GeoJSONSource, GeoJSONSourceSpecification, LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
@@ -16,6 +16,7 @@ export const microDetailZoom = {
   fountain: 17,
   planter: 17.5,
   bikeParking: 17.5,
+  speedBump: 17.5,
   manhole: 18,
 };
 /** The web map fetches micro-details once the view nears the first zoom that shows them. */
@@ -28,6 +29,7 @@ export type PlanterPlant = 'shrub' | 'flowers' | 'tree';
 export type PlanterShape = 'round' | 'box';
 export type FountainVariant = 'classic-round' | 'classic-square' | 'tiered-round' | 'tiered-square' | 'splash' | 'drinking' | 'wall' | 'dry';
 export type BikeStyle = 'stands' | 'wall_loops' | 'shed' | 'lockers' | 'building' | 'two_tier' | 'cargo';
+export type SpeedBumpStyle = 'bump' | 'hump' | 'table' | 'cushion' | 'rumble_strip' | 'dip';
 
 export const manholeKinds: readonly ManholeKind[] = ['default', 'sewer', 'drain', 'water', 'gas', 'power', 'telecom', 'heating'];
 export const manholeShapes: readonly ManholeShape[] = ['round', 'square'];
@@ -38,10 +40,11 @@ export const fountainVariants: readonly FountainVariant[] = [
   'classic-round', 'classic-square', 'tiered-round', 'tiered-square', 'splash', 'drinking', 'wall', 'dry',
 ];
 export const bikeStyles: readonly BikeStyle[] = ['stands', 'wall_loops', 'shed', 'lockers', 'building', 'two_tier', 'cargo'];
+export const speedBumpStyles: readonly SpeedBumpStyle[] = ['bump', 'hump', 'table', 'cushion', 'rumble_strip', 'dip'];
 const coverableBikeStyles: readonly BikeStyle[] = ['stands', 'wall_loops', 'two_tier', 'cargo'];
 
 export type MicroDetailProps = {
-  micro: 'manhole' | 'planter' | 'fountain' | 'bicycle_parking';
+  micro: 'manhole' | 'planter' | 'fountain' | 'bicycle_parking' | 'speed_bump';
   kind?: ManholeKind;
   shape?: string;
   material?: PlanterMaterial;
@@ -50,12 +53,14 @@ export type MicroDetailProps = {
   lit?: boolean;
   covered?: boolean;
   size?: 'm' | 'l';
+  bearing?: number;
 };
 
 export const manholeSize = 16;
 export const planterSize = 18;
 export const fountainSize = 20;
 export const bikeParkingSize = 20;
+export const speedBumpSize = { width: 22, height: 14 };
 
 export const manholeImageId = (kind: ManholeKind, shape: ManholeShape) => `wayline-micro-manhole-${kind}-${shape}`;
 export const planterImageId = (material: PlanterMaterial, plant: PlanterPlant, shape: PlanterShape) =>
@@ -66,6 +71,7 @@ export const fountainImageId = (variant: FountainVariant, lit = false) =>
 export const fountainSprayImageId = (lit = false) => `wayline-micro-fountain-spray${lit ? '-lit' : ''}`;
 export const bikeParkingImageId = (style: BikeStyle, covered = false) =>
   `wayline-micro-bike-${style}${covered && coverableBikeStyles.includes(style) ? '-covered' : ''}`;
+export const speedBumpImageId = (style: SpeedBumpStyle) => `wayline-micro-bump-${style}`;
 
 /** Small `0.05°` grid cells; each feature is in every cell it touches. */
 export const microDetailsAround = cellLoader<MicroDetailProps>({
@@ -146,6 +152,14 @@ type MicroColors = {
   bikePad: string;
   bikeRoof: string;
   bikeAwning: string;
+  bumpYellow: string;
+  bumpDark: string;
+  bumpAsphalt: string;
+  bumpRamp: string;
+  bumpStripe: string;
+  bumpDip: string;
+  bumpTableFill: string;
+  bumpTableEdge: string;
 };
 
 const lightColors: MicroColors = {
@@ -189,6 +203,14 @@ const lightColors: MicroColors = {
   bikePad: 'rgba(58, 155, 134, 0.16)',
   bikeRoof: '#247364',
   bikeAwning: '#80c7b9',
+  bumpYellow: '#e8b93a',
+  bumpDark: '#434b56',
+  bumpAsphalt: '#cfd5dd',
+  bumpRamp: '#adb6c2',
+  bumpStripe: '#f8f9fb',
+  bumpDip: '#b8c2ce',
+  bumpTableFill: 'rgba(196, 204, 214, 0.65)',
+  bumpTableEdge: '#8b95a3',
 };
 
 const darkColors: MicroColors = {
@@ -232,6 +254,14 @@ const darkColors: MicroColors = {
   bikePad: 'rgba(61, 143, 127, 0.24)',
   bikeRoof: '#66b8a8',
   bikeAwning: '#3d7d73',
+  bumpYellow: '#d6a638',
+  bumpDark: '#2b313a',
+  bumpAsphalt: '#596370',
+  bumpRamp: '#3f4752',
+  bumpStripe: '#d9dfe8',
+  bumpDip: '#2e3540',
+  bumpTableFill: 'rgba(92, 102, 116, 0.55)',
+  bumpTableEdge: '#7d8898',
 };
 
 const colors = (theme: Theme): MicroColors => (theme === 'dark' ? darkColors : lightColors);
@@ -381,6 +411,47 @@ function fountainGroundLayers(palette: MicroColors, theme: Theme): LayerSpecific
   ];
 }
 
+function speedBumpGroundLayers(palette: MicroColors): LayerSpecification[] {
+  return [
+    {
+      id: 'micro_speed_bumps_area',
+      type: 'fill',
+      source: microDetailsSource,
+      minzoom: microDetailZoom.speedBump,
+      filter: ['all', isMicro('speed_bump'), isArea],
+      paint: { 'fill-color': palette.bumpTableFill, 'fill-opacity': fade(microDetailZoom.speedBump) },
+    },
+    {
+      id: 'micro_speed_bumps_area_edge',
+      type: 'line',
+      source: microDetailsSource,
+      minzoom: microDetailZoom.speedBump,
+      filter: ['all', isMicro('speed_bump'), isArea],
+      layout: { 'line-join': 'round' },
+      paint: {
+        'line-color': palette.bumpTableEdge,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 17.5, 1, 19, 1.8, 20, 2.6],
+        'line-dasharray': [2, 1.2],
+        'line-opacity': fade(microDetailZoom.speedBump),
+      },
+    },
+    {
+      id: 'micro_speed_bumps_line',
+      type: 'line',
+      source: microDetailsSource,
+      minzoom: microDetailZoom.speedBump,
+      filter: ['all', isMicro('speed_bump'), isLine],
+      layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: {
+        'line-color': ['case', ['==', ['get', 'style'], 'rumble_strip'], palette.bumpYellow, palette.bumpTableEdge],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 17.5, 2.2, 19, 3.6, 20, 5.2],
+        'line-dasharray': ['case', ['==', ['get', 'style'], 'rumble_strip'], ['literal', [0.7, 0.9]], ['literal', [1.4, 0.8]]],
+        'line-opacity': fade(microDetailZoom.speedBump),
+      },
+    },
+  ];
+}
+
 /** Ground shapes for mapped areas and lines: below buildings and bridges, above streets and sidewalks. */
 export function microDetailGroundLayers(theme: Theme, enabled = true): LayerSpecification[] {
   if (!enabled) return [];
@@ -389,6 +460,7 @@ export function microDetailGroundLayers(theme: Theme, enabled = true): LayerSpec
     ...bikeParkingGroundLayers(palette),
     ...planterGroundLayers(palette),
     ...fountainGroundLayers(palette, theme),
+    ...speedBumpGroundLayers(palette),
   ];
 }
 
@@ -509,6 +581,34 @@ function bikeParkingSymbolLayer(): LayerSpecification {
   };
 }
 
+function speedBumpSymbolLayer(): LayerSpecification {
+  const bumpIcon: ExpressionSpecification = [
+    'concat',
+    'wayline-micro-bump-',
+    ['match', ['get', 'style'],
+      'hump', 'hump',
+      'table', 'table',
+      'cushion', 'cushion',
+      'rumble_strip', 'rumble_strip',
+      'dip', 'dip',
+      'bump'],
+  ];
+  return {
+    id: 'micro_speed_bumps',
+    type: 'symbol',
+    source: microDetailsSource,
+    minzoom: microDetailZoom.speedBump,
+    filter: ['all', isMicro('speed_bump'), isPoint],
+    layout: {
+      ...commonSymbolLayout,
+      'icon-image': bumpIcon,
+      'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
+      'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 0.52, 18.5, 0.85, 20, 1.65],
+    },
+    paint: { 'icon-opacity': fade(microDetailZoom.speedBump) },
+  };
+}
+
 /** Small tag-driven icons placed below all labels and pins, never displacing them. */
 export function microDetailSymbolLayers(theme: Theme, enabled = true): LayerSpecification[] {
   if (!enabled) return [];
@@ -517,6 +617,7 @@ export function microDetailSymbolLayers(theme: Theme, enabled = true): LayerSpec
     planterSymbolLayer(),
     fountainSymbolLayer(theme),
     bikeParkingSymbolLayer(),
+    speedBumpSymbolLayer(),
   ];
 }
 
@@ -1035,6 +1136,139 @@ export function drawBikeParking(ctx: MicroDrawing, style: BikeStyle, covered: bo
   bikeMotifs[style](ctx, m, hasAwning ? 1.1 : 0, c);
 }
 
+const speedBumpMotifs: Record<SpeedBumpStyle, (ctx: MicroDrawing, w: number, h: number, c: MicroColors) => void> = {
+  bump: (ctx, w, h, c) => {
+    const x = 1.5;
+    const y = h / 2 - 2.6;
+    const bw = w - 3;
+    const bh = 5.2;
+    ctx.fillStyle = c.bumpDark;
+    roundRect(ctx, x, y, bw, bh, 2.2);
+    ctx.fill();
+    ctx.fillStyle = c.bumpYellow;
+    for (const sx of [2.5, 8.2, 13.9]) {
+      roundRect(ctx, sx, y + 0.8, 3.6, bh - 1.6, 0.8);
+      ctx.fill();
+    }
+    ctx.strokeStyle = c.bumpDark;
+    ctx.lineWidth = 0.7;
+    roundRect(ctx, x, y, bw, bh, 2.2);
+    ctx.stroke();
+  },
+  hump: (ctx, w, h, c) => {
+    const x = 1.2;
+    const y = h / 2 - 3.6;
+    const bw = w - 2.4;
+    const bh = 7.2;
+    ctx.fillStyle = c.bumpRamp;
+    roundRect(ctx, x, y, bw, bh, 2.6);
+    ctx.fill();
+    ctx.fillStyle = c.bumpAsphalt;
+    roundRect(ctx, x + 0.8, y + 1.1, bw - 1.6, bh - 2.2, 1.8);
+    ctx.fill();
+    ctx.strokeStyle = c.bumpStripe;
+    ctx.lineWidth = 1.15;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const cx of [6, 11, 16]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 1.5, y + 4.4);
+      ctx.lineTo(cx, y + 2.6);
+      ctx.lineTo(cx + 1.5, y + 4.4);
+      ctx.stroke();
+    }
+  },
+  table: (ctx, w, h, c) => {
+    const x = 1.2;
+    const y = 1.8;
+    const bw = w - 2.4;
+    const bh = h - 3.6;
+    ctx.fillStyle = c.bumpRamp;
+    roundRect(ctx, x, y, bw, bh, 2);
+    ctx.fill();
+    ctx.fillStyle = c.bumpAsphalt;
+    roundRect(ctx, x + 0.8, y + 1.8, bw - 1.6, bh - 3.6, 1);
+    ctx.fill();
+    ctx.strokeStyle = c.bumpTableEdge;
+    ctx.lineWidth = 0.85;
+    roundRect(ctx, x, y, bw, bh, 2);
+    ctx.stroke();
+    ctx.strokeStyle = c.bumpStripe;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 2.2, y + 1.1);
+    ctx.lineTo(x + bw - 2.2, y + 1.1);
+    ctx.moveTo(x + 2.2, y + bh - 1.1);
+    ctx.lineTo(x + bw - 2.2, y + bh - 1.1);
+    ctx.stroke();
+  },
+  cushion: (ctx, w, h, c) => {
+    const bh = 7.4;
+    const y = h / 2 - bh / 2;
+    const pw = 8;
+    for (const px of [1.8, w - 1.8 - pw]) {
+      ctx.fillStyle = c.bumpRamp;
+      roundRect(ctx, px, y, pw, bh, 1.8);
+      ctx.fill();
+      ctx.fillStyle = c.bumpAsphalt;
+      roundRect(ctx, px + 0.8, y + 0.9, pw - 1.6, bh - 1.8, 1.1);
+      ctx.fill();
+      ctx.fillStyle = c.bumpStripe;
+      ctx.beginPath();
+      ctx.moveTo(px + pw / 2 - 1.4, y + 4.4);
+      ctx.lineTo(px + pw / 2, y + 2.4);
+      ctx.lineTo(px + pw / 2 + 1.4, y + 4.4);
+      ctx.closePath();
+      ctx.fill();
+    }
+  },
+  rumble_strip: (ctx, w, h, c) => {
+    const x = 1.8;
+    const bw = w - 3.6;
+    ctx.fillStyle = c.bumpDark;
+    for (const sy of [h / 2 - 4.2, h / 2 - 0.9, h / 2 + 2.4]) {
+      roundRect(ctx, x, sy, bw, 1.8, 0.8);
+      ctx.fill();
+    }
+    ctx.fillStyle = c.bumpYellow;
+    for (const sy of [h / 2 - 3.9, h / 2 - 0.6, h / 2 + 2.7]) {
+      roundRect(ctx, x + 0.7, sy, bw - 1.4, 1.2, 0.5);
+      ctx.fill();
+    }
+  },
+  dip: (ctx, w, h, c) => {
+    const x = 1.4;
+    const y = h / 2 - 3.4;
+    const bw = w - 2.8;
+    const bh = 6.8;
+    ctx.fillStyle = c.bumpDip;
+    roundRect(ctx, x, y, bw, bh, 2);
+    ctx.fill();
+    ctx.strokeStyle = c.bumpDark;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y + 1.4);
+    ctx.lineTo(x + bw - 2, y + 1.4);
+    ctx.moveTo(x + 2, y + bh - 1.4);
+    ctx.lineTo(x + bw - 2, y + bh - 1.4);
+    ctx.stroke();
+    ctx.strokeStyle = c.bumpStripe;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - 2.2, y + 2.6);
+    ctx.lineTo(w / 2, y + 4.4);
+    ctx.lineTo(w / 2 + 2.2, y + 2.6);
+    ctx.stroke();
+  },
+};
+
+/** Simple, pavement-aligned speed bump graphic drawn horizontally across the road at 0°. */
+export function drawSpeedBump(ctx: MicroDrawing, style: SpeedBumpStyle, theme: Theme) {
+  const c = colors(theme);
+  speedBumpMotifs[style](ctx, speedBumpSize.width, speedBumpSize.height, c);
+}
+
+type RasterizeRect = (width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void) => ImageData;
 type Rasterize = (size: number, draw: (ctx: CanvasRenderingContext2D) => void) => ImageData;
 
 function manholeImages(rasterize: Rasterize, theme: Theme) {
@@ -1093,18 +1327,26 @@ function bikeParkingImages(rasterize: Rasterize, theme: Theme) {
   return [...base, ...covered];
 }
 
+function speedBumpImages(rasterizeRect: RasterizeRect, theme: Theme) {
+  return speedBumpStyles.map((style) => ({
+    id: speedBumpImageId(style),
+    image: rasterizeRect(speedBumpSize.width, speedBumpSize.height, (ctx) => drawSpeedBump(ctx, style, theme)),
+  }));
+}
+
 /** All micro-detail canvas images for the WebGL map, drawn at the map's pixel density. */
 export function microDetailImages(theme: Theme, pixelRatio = 2) {
-  const rasterize: Rasterize = (size, draw) => {
+  const rasterizeRect: RasterizeRect = (width, height, draw) => {
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(size * pixelRatio);
-    canvas.height = Math.round(size * pixelRatio);
+    canvas.width = Math.round(width * pixelRatio);
+    canvas.height = Math.round(height * pixelRatio);
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Canvas 2D is unavailable.');
     context.scale(pixelRatio, pixelRatio);
     draw(context);
     return context.getImageData(0, 0, canvas.width, canvas.height);
   };
+  const rasterize: Rasterize = (size, draw) => rasterizeRect(size, size, draw);
   return {
     pixelRatio,
     images: [
@@ -1112,6 +1354,7 @@ export function microDetailImages(theme: Theme, pixelRatio = 2) {
       ...planterImages(rasterize, theme),
       ...fountainImages(rasterize, theme),
       ...bikeParkingImages(rasterize, theme),
+      ...speedBumpImages(rasterizeRect, theme),
     ],
   };
 }

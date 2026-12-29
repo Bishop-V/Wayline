@@ -453,3 +453,104 @@ fn bike_parking_and_multi_cell_ways() {
     assert!(east.iter().any(|f| f["geometry"]["type"] == "LineString"));
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn speed_bumps_by_type_bearing_and_geometry() {
+    let mut objects = vec![
+        // Standalone nodes across multiple cities and calming types.
+        node(300, -114.0700, 51.0450, &[("traffic_calming", "bump")]),
+        node(301, -114.0701, 51.0450, &[("traffic_calming", "hump")]),
+        node(302, -114.0702, 51.0450, &[("traffic_calming", "table")]),
+        node(303, -0.1276, 51.5072, &[("traffic_calming", "cushion")]),
+        node(
+            304,
+            139.7671,
+            35.6812,
+            &[("traffic_calming", "rumble_strip")],
+        ),
+        node(305, 4.9041, 52.3676, &[("traffic_calming", "dip")]),
+        // Horizontal-only / no calming: skipped.
+        node(306, -114.0703, 51.0450, &[("traffic_calming", "island")]),
+        node(307, -114.0704, 51.0450, &[("traffic_calming", "choker")]),
+        node(308, -114.0705, 51.0450, &[("traffic_calming", "no")]),
+        // East-West highway with a bump node -> bearing 90.
+        node(310, -114.0710, 51.0460, &[]),
+        node(311, -114.0705, 51.0460, &[("traffic_calming", "yes")]),
+        node(312, -114.0700, 51.0460, &[]),
+        way(320, &[310, 311, 312], &[("highway", "residential")]),
+        // North-South highway with a mini_bumps node -> bearing 0.
+        node(313, -114.0690, 51.0455, &[]),
+        node(
+            314,
+            -114.0690,
+            51.0460,
+            &[("traffic_calming", "mini_bumps")],
+        ),
+        node(315, -114.0690, 51.0465, &[]),
+        way(321, &[313, 314, 315], &[("highway", "residential")]),
+        // Open highway way with rumble_strip -> LineString.
+        node(316, -114.0680, 51.0460, &[]),
+        node(317, -114.0675, 51.0460, &[]),
+        way(
+            322,
+            &[316, 317],
+            &[
+                ("highway", "residential"),
+                ("traffic_calming", "rumble_strips"),
+            ],
+        ),
+    ];
+    // Closed speed table area without highway -> Polygon.
+    objects.extend(square(330, -114.0660, 51.0460, 0.0002));
+    objects.push(way(
+        340,
+        &[330, 331, 332, 333, 330],
+        &[("traffic_calming", "choked_table")],
+    ));
+
+    let (folder, cells) = run_stage("bumps", &objects);
+    let calgary = read_cell(&cells, -114.07, 51.045);
+    assert!(has_props(
+        &calgary,
+        serde_json::json!({"micro": "speed_bump"})
+    ));
+    assert!(has_props(
+        &calgary,
+        serde_json::json!({"micro": "speed_bump", "style": "hump"})
+    ));
+    assert!(has_props(
+        &calgary,
+        serde_json::json!({"micro": "speed_bump", "style": "table"})
+    ));
+    assert!(has_props(
+        &calgary,
+        serde_json::json!({"micro": "speed_bump", "bearing": 90})
+    ));
+    assert!(has_props(
+        &calgary,
+        serde_json::json!({"micro": "speed_bump", "bearing": 0})
+    ));
+    assert!(calgary.iter().any(|f| {
+        f["properties"] == serde_json::json!({"micro": "speed_bump", "style": "rumble_strip"})
+            && f["geometry"]["type"] == "LineString"
+    }));
+    assert!(calgary.iter().any(|f| {
+        f["properties"] == serde_json::json!({"micro": "speed_bump", "style": "table"})
+            && f["geometry"]["type"] == "Polygon"
+    }));
+    assert_eq!(calgary.len(), 7, "island, choker and no are skipped");
+
+    assert!(has_props(
+        &read_cell(&cells, -0.1276, 51.5072),
+        serde_json::json!({"micro": "speed_bump", "style": "cushion"})
+    ));
+    assert!(has_props(
+        &read_cell(&cells, 139.7671, 35.6812),
+        serde_json::json!({"micro": "speed_bump", "style": "rumble_strip"})
+    ));
+    assert!(has_props(
+        &read_cell(&cells, 4.9041, 52.3676),
+        serde_json::json!({"micro": "speed_bump", "style": "dip"})
+    ));
+    let _ = fs::remove_dir_all(&folder);
+}
