@@ -90,7 +90,8 @@ export function pathLayers(
     line(id, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('round')),
     line(`${id}_dots`, layer, { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
       { ...all('round', ['all', of, ['!', is([...cycle, ...steps, ...sidewalk])]]), minzoom: 17.5 }),
-    line(`${id}_treads`, layer, { 'line-color': palette.sidewalkDot, 'line-width': pathWidth((value) => value * 0.85), 'line-dasharray': [0.09, 0.21] },
+    // Each flight on its own, so none turns a corner.
+    line(`${id}_treads`, `${layer}_treads`, { 'line-color': palette.sidewalkDot, 'line-width': pathWidth((value) => value * 0.85), 'line-dasharray': [0.09, 0.21] },
       { minzoom: 17.5, filter: ['all', of, is(steps)] }),
   ];
 }
