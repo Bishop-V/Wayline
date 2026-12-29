@@ -7,7 +7,7 @@ import { asset, photoAsset, serverData } from './region';
 import { openAllDay, openingStatusAt } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import { serverHolds } from './server-area';
-import { serverPlace, serverPlacesIn, thisSite } from './server-api';
+import { serverPlace, serverPlacesIn, serverSearch, thisSite } from './server-api';
 import type { PlaceSummary } from './server-api';
 import { serverPins } from './server-pins';
 import type { OrderedPlace, PinIndex } from './server-pins';
@@ -563,6 +563,34 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
   }
 }
 
+/**
+ * The places whose name has the word, nearest and most important first, from the server's search; none when it can't
+ * answer. A server's lists don't always say what a place cooks, but "Vegan Pizza House" does.
+ */
+async function serverNamed(word: string, [lon, lat]: Point) {
+  try {
+    const answer = await serverSearch(thisSite(), { q: word, lat: lat.toFixed(2), lon: lon.toFixed(2), limit: '20' },
+      { signal: AbortSignal.timeout(8000) });
+    return answer.results.flatMap((result) => summaryPlace(result as PlaceSummary) ?? []);
+  } catch {
+    return [];
+  }
+}
+
+/** A box of the server's places, with those named after the cuisine that is asked for. */
+async function serverCandidates(query: BrowseQuery, kinds: readonly string[] | undefined, box: PlaceBounds, center: Point) {
+  const { cuisine } = query;
+  const [listed, named] = await Promise.all([
+    serverBrowse(kinds ?? (cuisine ? [...foodAndDrinkKinds] : undefined), box, center),
+    cuisine ? serverNamed(cuisine, center) : [],
+  ]);
+  if (listed === unansweredBrowse || !named.length) return listed;
+  const ids = new Set(listed.map((place) => place.id));
+  const both = [...listed, ...named.filter((place) => !ids.has(place.id))];
+  if (partialBrowse.has(listed)) partialBrowse.add(both);
+  return both;
+}
+
 /** The places open now, or all day when that's asked for, marked when some are left out because their hours aren't known. */
 function openPlaces(places: Place[], { allDay }: BrowseQuery) {
   const isOpen = allDay ? openAllDay : openingStatusAt();
@@ -583,7 +611,7 @@ export async function browseCandidates(query: BrowseQuery, center: Point, { kind
   // A site whose server lists places has no place list of its own; ask the server for the area instead.
   const local = (await loadCatalog()).places.length > 0;
   const candidates = local ? await indexedBrowse(kind ? [kind] : kinds, searchBounds)
-    : await serverBrowse(kind ? [kind] : kinds, searchBounds ?? nearbyIndexBounds(center, widestServerBox / 2), center);
+    : await serverCandidates(query, kind ? [kind] : kinds, searchBounds ?? nearbyIndexBounds(center, widestServerBox / 2), center);
   if (candidates === unansweredBrowse) return candidates;
   const matches = candidates.filter((place) => (!bounds || withinPlaceBounds(place.point, bounds))
     && (!area || area.contains(place.point))
