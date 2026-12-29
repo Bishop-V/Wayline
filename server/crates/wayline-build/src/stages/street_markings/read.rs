@@ -1,6 +1,7 @@
 //! Reads the roads and crossings the markings need out of the extract.
 
 use super::areas::{Plaza, Spot, plaza, plaza_markings, spot, spot_markings};
+use super::garages::Garages;
 use super::*;
 
 /// A road that is drawn along, as the Node script's Osmium export gave it.
@@ -54,6 +55,8 @@ pub(super) struct Roads {
     pub(super) kerbs: Vec<Marking>,
     /// Parking spots and paved squares.
     pub(super) areas: Vec<Marking>,
+    /// The entrances to parking garages.
+    pub(super) garages: Vec<Marking>,
 }
 
 const LANE_KEYS: [&str; 4] = [
@@ -105,6 +108,7 @@ struct Mapped {
     kerbs: Vec<(i64, &'static str, bool)>,
     spots: Vec<Spot>,
     plazas: Vec<Plaza>,
+    garages: Garages,
 }
 
 impl Mapped {
@@ -118,13 +122,6 @@ impl Mapped {
         self.spots.extend(spot(&nodes, tag));
         self.plazas.extend(plaza(&nodes, tag));
     }
-
-    /// The nodes of the outlines.
-    fn area_nodes(&self) -> impl Iterator<Item = i64> + '_ {
-        let spots = self.spots.iter().flat_map(|spot| &spot.nodes);
-        let plazas = self.plazas.iter().flat_map(|plaza| &plaza.nodes);
-        spots.chain(plazas).copied()
-    }
 }
 
 fn open_extract(extract: &Path) -> anyhow::Result<ElementReader<std::io::BufReader<fs::File>>> {
@@ -136,6 +133,7 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
     let point = |id: i64, tags: &mut dyn Iterator<Item = (&str, &str)>, mapped: &mut Mapped| {
         let tags: Vec<(&str, &str)> = tags.collect();
         let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
+        mapped.garages.read_node(id, tag);
         if tag("highway") == Some("crossing") && tag("crossing") != Some("no") {
             mapped.points.insert(id, crossing_style(tag));
         }
@@ -204,6 +202,21 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
         })
         .context("reading the extract's roads and crossings")?;
     Ok(mapped)
+}
+
+/// Reads which way the lane through each garage entrance goes. Only a pass when there is one.
+fn read_lanes(extract: &Path, garages: &mut Garages) -> anyhow::Result<()> {
+    if garages.is_empty() {
+        return Ok(());
+    }
+    open_extract(extract)?
+        .for_each(|element| {
+            let Element::Way(way) = element else { return };
+            if let Some((_, highway)) = way.tags().find(|(key, _)| *key == "highway") {
+                garages.read_way(highway, &way.refs().collect::<Vec<i64>>());
+            }
+        })
+        .context("reading the lanes through garage entrances")
 }
 
 /// How many road ends meet at each node of the kept roads, and the roads through each node that
@@ -342,7 +355,7 @@ fn crosswalks(
 
 pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
     // First the roads with lane or sidewalk tags, the crossing ways and the crossing points.
-    let mapped = read_mapped(extract)?;
+    let mut mapped = read_mapped(extract)?;
     let kept: HashSet<i64> = mapped
         .roads
         .iter()
@@ -358,6 +371,8 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
 
     // Then every road end that meets them, and the roads that pass each possible crosswalk.
     let (arms, passing) = read_meetings(extract, &kept, &crossed)?;
+    let mut garages = std::mem::take(&mut mapped.garages);
+    read_lanes(extract, &mut garages)?;
     // In node order, so the output is the same every time.
     let mut junction_nodes: Vec<i64> = mapped
         .one_way
@@ -384,7 +399,19 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
                     .flat_map(|path| path.nodes.iter().copied()),
             )
             .chain(kerb_nodes.iter().map(|(id, _, _)| *id))
-            .chain(mapped.area_nodes())
+            .chain(
+                mapped
+                    .spots
+                    .iter()
+                    .flat_map(|spot| spot.nodes.iter().copied()),
+            )
+            .chain(
+                mapped
+                    .plazas
+                    .iter()
+                    .flat_map(|plaza| plaza.nodes.iter().copied()),
+            )
+            .chain(garages.wanted())
             .chain(passing.iter().flat_map(|(id, roads)| {
                 roads.iter().flat_map(|road| [*id, road.before, road.after])
             }))
@@ -459,6 +486,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         paths,
         kerbs,
         areas,
+        garages: garages.markings(&positions),
     })
 }
 

@@ -23,6 +23,7 @@ use osmpbf::{Element, ElementReader};
 
 mod areas;
 pub mod crossings;
+mod garages;
 mod read;
 
 use crossings::{
@@ -437,6 +438,13 @@ pub enum Marking {
         /// Whether `tactile_paving=yes` is tagged on the kerb node.
         tactile: bool,
     },
+    /// An entrance to a parking garage.
+    Garage {
+        /// Where it is.
+        point: [f64; 2],
+        /// The nodes next to it along the lane through it: none, one or two.
+        lane: Vec<[f64; 2]>,
+    },
     /// The arrow in one turn lane.
     Arrow {
         /// The kind of road.
@@ -500,6 +508,7 @@ impl Marking {
             Self::Junction { .. } => "junction",
             Self::Kerb { .. } => "kerb",
             Self::Arrow { .. } => "arrow",
+            Self::Garage { .. } => "garage",
             Self::Plaza { .. } => "plaza",
             Self::Spot { .. } => "spot",
             Self::SpotLines { .. } => "spot_lines",
@@ -553,6 +562,15 @@ impl Marking {
                 number(*x),
                 number(*y)
             ),
+            Self::Garage {
+                point: [x, y],
+                lane,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"garage","lane":{}}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
+                points_json(lane),
+                number(*x),
+                number(*y)
+            ),
             Self::Arrow { road, rings } => {
                 let polygons: Vec<String> = rings
                     .iter()
@@ -598,6 +616,7 @@ impl Marking {
             | Self::Lanes { line, .. } => Box::new(line.iter()),
             Self::Junction { point }
             | Self::Kerb { point, .. }
+            | Self::Garage { point, .. }
             | Self::AccessibleSpot { point, .. } => Box::new(std::iter::once(point)),
             Self::Arrow { rings: lines, .. } | Self::SpotLines { lines } => {
                 Box::new(lines.iter().flatten())
@@ -957,7 +976,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        7
+        8
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -995,6 +1014,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         paths,
         kerbs,
         areas,
+        garages,
     } = roads;
     let mut pending: HashMap<String, Vec<String>> = HashMap::new();
     let mut buffered = 0_usize;
@@ -1037,6 +1057,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         .chain(paths)
         .chain(kerbs)
         .chain(areas)
+        .chain(garages)
     {
         add(marking)?;
     }
@@ -1083,6 +1104,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         sidewalks = totals.get("sidewalk").copied().unwrap_or(0),
         paths = totals.get("path").copied().unwrap_or(0),
         kerbs = totals.get("kerb").copied().unwrap_or(0),
+        garages = totals.get("garage").copied().unwrap_or(0),
         "prepared street markings"
     );
     Ok(())
