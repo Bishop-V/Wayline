@@ -99,5 +99,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.accessibility.test.framework)
+    // The framework hands back Guava collections but doesn't put Guava on the compile path.
+    androidTestImplementation(libs.guava)
     debugImplementation(libs.compose.ui.test.manifest)
 }
