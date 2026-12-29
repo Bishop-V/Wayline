@@ -224,6 +224,12 @@ test('mapStyle includes micro-details below labels and omits them when lazyDetai
       assert.ok(!layer.layout?.['icon-ignore-placement'], `${id} does not ignore placement`);
       assert.equal(layer.type === 'symbol' && layer.layout?.['icon-allow-overlap'], false, `${id} avoids overlapping itself`);
     }
+    for (const id of micro.bikeParkingLayerIds) {
+      assert.equal(style.layers[index(id)].layout?.visibility, 'none', `${id} hidden until biking mode`);
+    }
+    for (const id of ['micro_manholes', 'micro_planters', 'micro_fountains', 'micro_speed_bumps']) {
+      assert.notEqual(style.layers[index(id)].layout?.visibility, 'none', `${id} visible by default`);
+    }
 
     const native = mapStyle(theme, { lazyDetails: false });
     assert.ok(!(micro.microDetailsSource in native.sources));
