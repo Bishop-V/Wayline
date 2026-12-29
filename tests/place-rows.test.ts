@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
 import { createServer } from 'vite';
@@ -155,3 +156,11 @@ test('outside the region, opening hours redraw once the time zone table loads', 
     await fresh.close();
   }
 });
+
+test('copy rows stay highlighted and keep icons visible only for hover or keyboard focus', () => {
+  const css = readFileSync(new URL('../src/styles/place.css', import.meta.url), 'utf8');
+  assert.match(css, /\.detail-website:is\(:hover, :has\(:focus-visible\)\)\s*\{\s*background:\s*var\(--soft\);/);
+  assert.match(css, /\.detail-copy-row:not\(:hover\):not\(:has\(:focus-visible\)\)/);
+  assert.doesNotMatch(css, /\.detail-(?:website|copy-row)[^\{]*:focus-within/);
+});
+
