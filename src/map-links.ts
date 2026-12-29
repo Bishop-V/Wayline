@@ -59,24 +59,34 @@ function geo(link: string): MapLink {
   return coordinates(asked, zoom) ?? here ?? named(asked, zoom) ?? { problem: emptyLink };
 }
 
+const isRoute = (path: string, params: URLSearchParams) =>
+  path.startsWith('/dir') || params.has('daddr') || params.has('destination');
+
+/** What a Google Maps path names: a search, or a place when it isn't one. */
+function segmentOf(path: string, zoom?: number) {
+  const [, kind, part] = path.match(/^\/(place|search)\/([^/]+)/) ?? [];
+  return { searches: kind === 'search', words: kind ? named(decoded(part), zoom) : undefined };
+}
+
+/** The place's own position, where the link carries one. */
+function pinned(path: string, zoom?: number) {
+  const pin = [...path.matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g)].at(-1);
+  return pin && coordinates(pin[1] + ',' + pin[2], zoom);
+}
+
 function google(url: URL): MapLink {
   const params = url.searchParams;
   const path = url.pathname.replace(/^\/maps/, '');
-  if (path.startsWith('/dir') || params.has('daddr') || params.has('destination')) return { problem: routeLink };
+  if (isRoute(path, params)) return { problem: routeLink };
+  // "@" is only the middle of the view.
   const view = path.match(/@(-?[\d.]+),(-?[\d.]+)(?:,(\d+(?:\.\d+)?)z)?/);
   const zoom = zoomLevel(view?.[3] ?? params.get('z') ?? params.get('zoom'));
-  // The place's own position, where the link carries one; "@" is only the middle of the view.
-  const pins = [...url.pathname.matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g)];
-  const pinned = pins.length ? coordinates(pins.at(-1)![1] + ',' + pins.at(-1)![2], zoom) : undefined;
-  if (pinned) return pinned;
-  const asked = named(params.get('q') ?? params.get('query'), zoom);
-  if (asked) return asked;
-  const segment = path.match(/^\/(place|search)\/([^/]+)/);
-  const words = segment ? named(decoded(segment[2]), zoom) : undefined;
-  if (words && 'point' in words) return words;
-  const seen = view ? coordinates(view[1] + ',' + view[2], zoom) : undefined;
+  const own = pinned(url.pathname, zoom) ?? named(params.get('q') ?? params.get('query'), zoom);
+  if (own) return own;
+  const { searches, words } = segmentOf(path, zoom);
   // A search is for its words; a place or a bare view is where the link was looking.
-  if (segment?.[1] === 'search' && words) return words;
+  if (words && (searches || 'point' in words)) return words;
+  const seen = view ? coordinates(view[1] + ',' + view[2], zoom) : undefined;
   return seen ?? words ?? coordinates(params.get('ll') ?? params.get('center'), zoom) ?? { problem: emptyLink };
 }
 
