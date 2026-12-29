@@ -46,6 +46,9 @@ mod source_tests;
 #[cfg(test)]
 mod tests;
 pub mod tile;
+mod under;
+#[cfg(test)]
+mod under_tests;
 mod walkway;
 
 pub use deck::{Bridge, Edge, Span};
@@ -209,6 +212,8 @@ pub struct Shapes {
     pub garage_side: Vec<Line>,
     /// Where the sign of a garage entrance goes.
     pub garage_sign: Vec<Point>,
+    /// Where one-way arrows are held off: over what their road runs under.
+    pub arrow_clear: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// Squares, by what they are paved with.
@@ -409,11 +414,12 @@ fn with_passages(road: Vec<Shape>, passages: &Vec<Shape>, paved: &Vec<Shape>) ->
 }
 
 /// All that shows faintly over buildings.
-fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>) -> Vec<Shape> {
-    if garages.is_empty() {
+fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>, streets: Vec<Shape>) -> Vec<Shape> {
+    if garages.is_empty() && streets.is_empty() {
         return passages;
     }
     passages.extend(garages);
+    passages.extend(streets);
     union(&passages)
 }
 
@@ -449,6 +455,8 @@ pub fn shapes(ways: &Ways) -> Shapes {
         mut walkway,
         bridge,
     } = deck::bridges(ways, &road);
+    under::stop_at_decks(&mut walkway, &ways.decks);
+    let under = under::under(ways, &bridge);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);
@@ -479,9 +487,10 @@ pub fn shapes(ways: &Ways) -> Shapes {
         slope: lowered.slope,
         tactile: lowered.tactile,
         road: with_passages(road, &passages.ground, &paved),
-        passage: covered(passages.covered, garages.tint),
+        passage: covered(passages.covered, garages.tint, under.covered),
         garage_side: garages.sides,
         garage_sign: garages.signs,
+        arrow_clear: under.arrows,
         mouth: difference(&passages.spare, &paved),
         sidewalk,
         joint,

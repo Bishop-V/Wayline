@@ -33,8 +33,8 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
     // Every map label takes part in collisions, so two names never draw on top of each other.
     for (const layer of style.layers) {
-      // The wheelchair sign is painted on its spot, so names go over it.
-      if (layer.type !== 'symbol' || layer.id === 'parking_spot_signs') continue;
+      // The wheelchair sign is painted on its spot, so names go over it. What holds arrows off draws nothing.
+      if (layer.type !== 'symbol' || ['parking_spot_signs', 'arrows_clear_under'].includes(layer.id)) continue;
       for (const key of ['text-allow-overlap', 'text-ignore-placement', 'icon-ignore-placement', 'text-overlap'] as const) {
         assert.ok(!layer.layout?.[key], `${layer.id} sets ${key}`);
       }

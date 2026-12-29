@@ -8,7 +8,7 @@ use crate::{
 /// A shadow is about this wide, in metres.
 const WIDE: f64 = 2.4;
 /// Turning more than this over that way, in radians, folds it over itself.
-const FOLDS: f64 = 0.6;
+const FOLDS: f64 = 0.9;
 /// How finely an edge is gone along.
 const STEP: f64 = 0.4;
 
@@ -58,4 +58,22 @@ pub(crate) fn shaded(edge: &Edge) -> Vec<Edge> {
         })
         .filter(|part| part.line.len() >= 2)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Edge, shaded};
+
+    fn parts(end: [f64; 2]) -> usize {
+        let line = vec![[-10.0, 0.0], [0.0, 0.0], end];
+        let fades = [0.0, 0.0];
+        shaded(&Edge { line, fades }).len()
+    }
+
+    #[test]
+    fn a_shadow_runs_on_round_a_gentle_bend_and_stops_at_a_fold() {
+        // Turning right by 45 degrees, then by 135.
+        assert_eq!(parts([7.0, -7.0]), 1);
+        assert_eq!(parts([-7.0, -7.0]), 2);
+    }
 }

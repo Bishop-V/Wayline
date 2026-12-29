@@ -198,6 +198,7 @@ const symbolPriority: Record<string, number> = {
   address_label: labelPriority.address,
   arrows_clear_junctions: labelPriority.arrowClear,
   arrows_clear_crossings: labelPriority.arrowClear,
+  arrows_clear_under: labelPriority.arrowClear,
   roads_oneway: labelPriority.arrow,
   roads_oneway_local: labelPriority.arrow,
   roads_oneway_access: labelPriority.arrow,
@@ -858,7 +859,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const uncovered = styled.filter((layer) => !isBuilding(layer));
   uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0, ...buildings, ...streetPassageLayers(palette, lazyDetails));
   styled.splice(0, styled.length, ...uncovered);
-  styled.push(...arrowClearLayers());
+  styled.push(...arrowClearLayers(lazyDetails));
   // Routes run over the water and under every bridge, pier, road and name.
   styled.splice(styled.findIndex(({ id }) => id === 'water_river') + 1, 0, ferries);
   function styleLayer(layer: LayerSpecification): LayerSpecification[] {

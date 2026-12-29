@@ -336,6 +336,11 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
         }
     });
+    tile.layer("arrow_clear", |tile, layer| {
+        for [x, y] in &shapes.arrow_clear {
+            tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
+        }
+    });
     tile.layer("sidewalk", |tile, layer| {
         for part in &shapes.sidewalk {
             tile.areas(layer, &part.of, &style(part.style.as_deref()));

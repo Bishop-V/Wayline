@@ -456,7 +456,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     // The signs painted on parking spots and ground micro-details are part of the ground, not among the names and pins.
     const symbols = map.getStyle().layers.filter((layer) => layer.type === 'symbol').filter(({ id }) => id !== spotSignLayer && !id.startsWith('micro_'));
     const firstSymbol = symbols[0]?.id;
-    basemapLabels = new Set(symbols.filter((layer) => layer.layout?.['text-field']).map((layer) => layer.id));
+    basemapLabels = new Set(symbols.filter((layer) => layer.layout?.['text-field'] && layer.id !== 'arrows_clear_under').map((layer) => layer.id));
     const neighbourhood = symbols.find((layer) => layer.id === neighbourhoodLayer);
     if (neighbourhood) {
       basemapLabels.add(centredNeighbourhoodLayer);

@@ -179,7 +179,7 @@ export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecificat
   return ['low', '0', '1', '2', '3', '4'].flatMap((level) => {
     const only = { filter: ['==', ['get', 'level'], level], layout: { 'line-join': 'round', 'line-cap': 'butt' } };
     return [
-      line(`street_bridge_shadow_${level}`, 'deck_shade', { ...shadow, 'line-width': wide, 'line-opacity': faded }, { ...only, layout: { ...only.layout, 'line-join': 'bevel' } }),
+      line(`street_bridge_shadow_${level}`, 'deck_shade', { ...shadow, 'line-width': wide, 'line-opacity': faded }, { ...only, layout: { ...only.layout, 'line-join': 'miter' } }),
       // A whole bridge, where its outline is mapped, lies under all the streets on it. A low one has only paths, and goes under those.
       ...(level === 'low' || level === '0' ? [{ ...area(`street_span_${level}`, 'span', palette.pedestrian), filter: only.filter } as LayerSpecification] : []),
       ...(level === 'low' ? lowPathLayers(palette) : [{ ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification]),

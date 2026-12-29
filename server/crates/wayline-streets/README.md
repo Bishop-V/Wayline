@@ -27,6 +27,8 @@ The basemap says that a street is on a bridge, but not how high. What it keeps i
 
 ### Entrances to parking garages
 
+A street or lane on the ground that runs into a building is in the `passage` layer where it is inside, so it shows faintly over the building; one that only ends there, as a driveway into a garage does, is not. The `arrow_clear` layer marks where the map holds one-way arrows off: over a building or a bridge that their road runs under.
+
 The street markings give each entrance to an underground or multi-storey car park (`amenity=parking_entrance`) and the nodes next to it on the lane through it. The lane is followed up to 25 m past the wall, or 8 m is drawn where there is none, and only what is inside a building shows, in the `passage` layer with its sides in `garage_side`. The `garage` layer has a short line at each entrance, and the map puts its sign at the line's start. A car park with a name within 40 m has a sign of its own on the map, so no second one is drawn.
 
 ### Passages
@@ -45,6 +47,7 @@ The map marks a way through a building as a tunnel. A tunnel of at most 60 metre
 - `joint.rs`: where one piece of a bridge meets the next: a lane that ends beside another, a change of width, two halves that part
 - `passage.rs`: lanes and streets through buildings
 - `rooftop.rs`: stairs and short walks that stay inside one building, which aren't drawn
+- `under.rs`: streets that run into a building, where no one-way arrow goes, and where a bridge's path stops at its road
 - `walkway.rs`: the paths on bridges
 - `plane.rs`: polygons and lines in metres, on `i_overlay`
 - `tile.rs`: reading the basemap's tiles at zoom 15 and writing tiles at zoom 16
