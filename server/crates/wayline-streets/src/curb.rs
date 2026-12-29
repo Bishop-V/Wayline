@@ -27,6 +27,10 @@ const CORNER_GAP: f64 = 26.0;
 const JOG: f64 = 12.0;
 /// Two lines this close are one sidewalk.
 const SAME: f64 = 0.7;
+/// A sidewalk goes on round the curb to a crosswalk that it was mapped to, up to this far.
+const TO_CROSSWALK: f64 = 14.0;
+/// And past the crosswalk's middle, so that the whole of its kerb is on it.
+const PAST: usize = 2;
 /// A change of surface shorter than this is a slip of the map's lines.
 const SHORT_SURFACE: usize = 5;
 
@@ -95,6 +99,8 @@ pub(crate) struct Curbs {
     walked: Near,
     /// The parts of the mapped sidewalks that no curb has taken.
     pub(crate) elsewhere: Vec<Line>,
+    /// The landings that a sidewalk was carried on to.
+    pub(crate) carried: Vec<Point>,
 }
 
 /// A ring's points no more than a step apart.
@@ -123,12 +129,14 @@ fn near_at(near: &Near, p: Point, reach: f64) -> Option<usize> {
 }
 
 impl Curbs {
-    /// `openings` are the bridges and tunnels where they leave the ground.
+    /// `openings` are the bridges and tunnels where they leave the ground. `landings` are the
+    /// places on the curb where a mapped sidewalk ends at a crosswalk.
     pub(crate) fn new(
         ways: &Ways,
         road: &[Shape],
         walks: &Walks,
         openings: &[(Line, f64)],
+        landings: &[Point],
     ) -> Self {
         let mut near = Near::default();
         for (at, ring) in road.iter().flatten().enumerate() {
@@ -142,19 +150,34 @@ impl Curbs {
             .map(|ring| ring.walk(&walks.near, &near))
             .collect();
         let mut curbs = Self::of(ways, &rings, &marks, near);
+        let cut = curbs.cut_corners(&rings, &mut marks);
+        let carried = curbs.carry(&rings, &mut marks, landings);
+        if cut || !carried.is_empty() {
+            curbs = Self::of(ways, &rings, &marks, curbs.near);
+        }
+        curbs.carried = carried;
+        curbs
+    }
+    /// Takes the corners that a mapped sidewalk cuts across. Whether there were any.
+    fn cut_corners(&self, rings: &[Ring<'_>], marks: &mut [Marks]) -> bool {
         let mut more = false;
-        for part in &curbs.elsewhere {
+        for part in &self.elsewhere {
             // Both its ends have to be at the same curb.
-            let at = |p: Point| near_at(&curbs.near, p, COVERED);
+            let at = |p: Point| near_at(&self.near, p, COVERED);
             let (first, last) = (at(part[0]), at(part[part.len() - 1]));
             if let (Some(ring), true) = (first, first == last) {
                 more |= rings[ring].cut_corner(part, &mut marks[ring]);
             }
         }
-        if more {
-            curbs = Self::of(ways, &rings, &marks, curbs.near);
-        }
-        curbs
+        more
+    }
+    /// Carries sidewalks on to the landings. Those that got one.
+    fn carry(&self, rings: &[Ring<'_>], marks: &mut [Marks], landings: &[Point]) -> Vec<Point> {
+        let carried = landings.iter().copied().filter(|&landing| {
+            near_at(&self.near, landing, STEP)
+                .is_some_and(|ring| rings[ring].carry_to(landing, &mut marks[ring]))
+        });
+        carried.collect()
     }
     fn of(ways: &Ways, rings: &[Ring<'_>], marks: &[Marks], near: Near) -> Self {
         let each = rings.iter().zip(marks);
@@ -168,6 +191,7 @@ impl Curbs {
             near,
             walked,
             elsewhere: Vec::new(),
+            carried: Vec::new(),
         };
         let lines = ways.sidewalks.iter().map(|walk| &walk.line);
         curbs.elsewhere = lines.flat_map(|line| curbs.away(line)).collect();
@@ -444,6 +468,39 @@ impl<'a> Ring<'a> {
             }
         }
         false
+    }
+
+    /// Where a sidewalk stops short of a crosswalk at `landing`, carries it on round the curb to
+    /// there, from whichever side it is nearer on. Says whether that was so.
+    fn carry_to(&self, landing: Point, has: &mut Marks) -> bool {
+        let n = self.len();
+        let Some(at) = self.step_at(landing, STEP) else {
+            return false;
+        };
+        if has[at] || self.shut[at] {
+            return false;
+        }
+        // Back against the ring, or on along it: the steps to the first one with a sidewalk.
+        let gap = |forward: bool| {
+            let step = |k: usize| (at + if forward { k } else { n - k }) % n;
+            let found = (1..n).find(|k| has[step(*k)])?;
+            let open = (1..found).all(|k| !self.shut[step(k)]);
+            let first = step(if forward { 0 } else { found - 1 });
+            let long = self.measure((first, found));
+            (open && long <= TO_CROSSWALK).then_some((long, forward, found))
+        };
+        let nearer = [gap(true), gap(false)].into_iter().flatten();
+        let Some((_, forward, found)) = nearer.min_by(|a, b| a.0.total_cmp(&b.0)) else {
+            return false;
+        };
+        for k in 0..found + PAST {
+            // Negative steps are beyond the crosswalk, on its other side.
+            let from_landing = k as isize - PAST as isize;
+            let way = if forward { from_landing } else { -from_landing };
+            let i = (at as isize + way).rem_euclid(n as isize) as usize;
+            has[i] |= !self.shut[i];
+        }
+        true
     }
 
     /// Which steps have a sidewalk.

@@ -180,6 +180,7 @@ fn lower_for_people(out: &mut Lowered, kerb: Kerb, lanes: &Cutter, at: (&Curbs, 
 
 pub(crate) fn lowered(
     ways: &Ways,
+    ramps: &[Kerb],
     paved: &Vec<Shape>,
     curbs: &Curbs,
     crosswalks: &[Crossing],
@@ -209,7 +210,7 @@ pub(crate) fn lowered(
     }
     let lanes = Cutter::new(&union(&out.kerb));
     let landings = landings(crosswalks, curbs);
-    for kerb in &ways.kerbs {
+    for kerb in ways.kerbs.iter().chain(ramps) {
         lower_for_people(&mut out, *kerb, &lanes, (curbs, &landings));
     }
     out.cut = out.kerb.iter().chain(&out.slope).cloned().collect();
