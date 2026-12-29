@@ -42,7 +42,8 @@ pub(crate) fn open_state(
         RuleKind::Unknown => OpenStatus::Unknown,
     };
     // `next_change` walks on for years when the hours never change, so only look this far.
-    let until = now.clone() + LOOK_AHEAD;
+    // A second over, so a change exactly at the limit can be told from the end of the search.
+    let until = now.clone() + LOOK_AHEAD + TimeDelta::seconds(1);
     let changes_at = hours
         .iter_range(now, until.clone())
         .next()
