@@ -67,6 +67,8 @@ export interface MapView {
   setSearchArea(area?: Polygon): void;
   setIndoor(plan?: IndoorPlan): void;
   setLocation(point?: Point): void;
+  /** The "Where I parked" pin, a button that calls `open`; without a point it goes away. */
+  setParking?(point: Point | undefined, open: () => void): void;
   centerOn(point: Point): void;
   /**
    * Leaves the map where it is when a point is already in the part the side panels leave uncovered, and otherwise

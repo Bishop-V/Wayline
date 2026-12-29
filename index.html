@@ -292,6 +292,15 @@
           </div>
           <button id="measure-close" class="dropped-pin-close" type="button" aria-label="Stop measuring" data-tooltip="Stop measuring"><i data-lucide="x"></i></button>
         </section>
+        <section id="parking-card" class="dropped-pin" aria-labelledby="parking-title" hidden>
+          <span class="dropped-pin-symbol"><i data-lucide="circle-parking" aria-hidden="true"></i></span>
+          <div class="dropped-pin-details">
+            <h2 id="parking-title" tabindex="-1">Where I parked</h2>
+            <p id="parking-since"></p>
+          </div>
+          <div class="dropped-pin-actions"></div>
+          <button id="parking-close" class="dropped-pin-close" type="button" aria-label="Close parking card" data-tooltip="Close"><i data-lucide="x"></i></button>
+        </section>
         <button id="search-result-area" class="area-search search-result-area" type="button" hidden><i data-lucide="search"></i> Search this area</button>
         <div id="map-status" class="map-status" role="status" hidden></div>
         <div id="map-layers-control" class="map-layers-control">
@@ -385,6 +394,7 @@
           <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
           <button type="button" data-view-link="saved"><i data-lucide="bookmark"></i> Saved places</button>
           <button type="button" data-view-link="route"><i data-lucide="corner-up-right"></i> Directions</button>
+          <button type="button" id="open-parking" hidden><i data-lucide="circle-parking"></i> Where I parked</button>
           <button type="button" id="add-place" hidden><i data-lucide="map-pin-plus"></i> Add a missing place</button>
           <button type="button" id="edit-map" hidden><i data-lucide="pencil"></i> Edit the map</button>
           <button type="button" id="share-map" aria-haspopup="dialog" aria-controls="share-dialog"><i data-lucide="share-2"></i> Share or embed map</button>
@@ -485,7 +495,7 @@
       <p id="transit-provenance">MOTIS uses OpenStreetMap for street routing and <a href="https://data.calgary.ca/Transportation-Transit/Calgary-Transit-Scheduling-Data/npk7-z3bj">the City of Calgary’s schedule data</a> for transit. Transit results use published schedules. Contains information licensed under the <a href="https://data.calgary.ca/d/Open-Data-Terms/u45n-7awa">Open Government Licence – City of Calgary</a>.</p>
       <p>If you make a Wayline account, this site’s server keeps your username, a scrambled copy of your password, the name and number of any OpenStreetMap account you link, and your account’s picture if you choose one: a small copy the server makes of a picture you upload or of your OpenStreetMap profile’s picture, without any details from the original file. Only you can see it until you write a review in Wayline: then it shows with your reviews on place pages, for as long as you keep that reviewer. It goes when you remove it or delete your account. Reviews themselves are public on Mangrove, with the name you write them under. The server doesn’t keep your OpenStreetMap password or sign-in.</p>
       <p>OpenStreetMap and its magnifying-glass logo are trademarks of the OpenStreetMap Foundation. Wayline isn’t endorsed by or affiliated with the OpenStreetMap Foundation.</p>
-      <p>Saved places, recently viewed places, recent searches and your map layer choices stay in your browser. While you type, search suggestions are asked of this site’s server, with what you have typed and the map position to about 1 km; if it can’t answer, they are worked out in your browser. This site’s server searches its own data first. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Searches for places beyond this area, and names that nothing here is called exactly, including ones you are still typing, go to this site’s server, which asks <a href="https://photon.komoot.io/">Photon</a> with only the search words and a rounded map position, never your IP address. Weather requests use the approximate map center.</p>
+      <p>Saved places, recently viewed places, recent searches and your map layer choices stay in your browser. So does the spot where you parked, if you save one: it is never synced or sent anywhere by itself. Asking for directions to it sends it to the routing server, like any other trip. While you type, search suggestions are asked of this site’s server, with what you have typed and the map position to about 1 km; if it can’t answer, they are worked out in your browser. This site’s server searches its own data first. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Searches for places beyond this area, and names that nothing here is called exactly, including ones you are still typing, go to this site’s server, which asks <a href="https://photon.komoot.io/">Photon</a> with only the search words and a rounded map position, never your IP address. Weather requests use the approximate map center.</p>
       <p>Place pages ask Wikimedia Commons for newer photos of places linked to Wikidata, and Panoramax for street-level pictures near the place. Photo uploads go from your browser to Wikimedia Commons with your own Wikimedia account.</p>
       <p>Map layers you turn on load their pictures straight from their providers, which see the area you're looking at: satellite from EOX, terrain shading from Mapzen's tiles on Amazon, fire hotspots from NASA, air quality from Open-Meteo, and street-level coverage from Panoramax. Travel time sends the chosen place to this site's routing server.</p>
     </dialog>

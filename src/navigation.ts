@@ -18,6 +18,7 @@ import {
 import type { LonLat, NavInstruction, NavTrip, OsrmRoute } from './navigation-core';
 import { simulationSpeed } from './navigation-start';
 import { notesEnabled } from './osm-api';
+import { saveParking } from './parking';
 import type { Place } from './places';
 import { followRoadAlerts } from './road-alerts';
 import { createRouteSearchPanel } from './route-search';
@@ -122,6 +123,8 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   let legOffset = 0;
   let strikes = 0;
   let currentPoint: LonLat = trip.points[0];
+  /** Where the location last was, before it was snapped to the route: where a car would be left. */
+  let fixPoint: LonLat | undefined;
   let currentHeading: number | undefined;
   let follow = true;
   let heard = readSound();
@@ -197,7 +200,19 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   walkFromHere.type = 'button';
   walkFromHere.append(icon('footprints'), element('span', '', 'Walk from here'));
   walkFromHere.hidden = true;
-  arrivalCard.append(arrivalInfo, walkFromHere);
+  const saveSpot = element('button', 'nav-walk-button nav-park-button');
+  saveSpot.type = 'button';
+  saveSpot.hidden = true;
+  const saveSpotText = element('span', '', 'Save parking spot');
+  saveSpot.append(icon('circle-parking'), saveSpotText);
+  saveSpot.addEventListener('click', () => {
+    const saved = saveParking(fixPoint ?? currentPoint);
+    if (saved) saveSpotText.textContent = 'Parking saved';
+    showNotice(saved ? 'Parking spot saved in this browser.' : 'This browser couldn’t keep your parking spot.', 4);
+  });
+  const arrivalActions = element('span', 'nav-arrival-actions');
+  arrivalActions.append(walkFromHere, saveSpot);
+  arrivalCard.append(arrivalInfo, arrivalActions);
   const footer = element('div', 'nav-footer');
   const summary = element('div', 'nav-summary');
   const arrival = element('strong', 'nav-arrival');
@@ -335,22 +350,21 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   }
 
   function syncArrivalCard(remainingMetres: number) {
-    if (!hasArrivalData(arrivalData)) {
-      arrivalCard.hidden = true;
-      walkFromHere.hidden = true;
-      return;
-    }
+    const known = hasArrivalData(arrivalData) ? arrivalData : undefined;
     const parts: string[] = [];
-    if (arrivalData.entrances.length) {
-      parts.push(arrivalData.entrances.some((entry) => entry.kind === 'main') ? 'Main entrance highlighted' : 'Entrance highlighted');
+    if (known?.entrances.length) {
+      parts.push(known.entrances.some((entry) => entry.kind === 'main') ? 'Main entrance highlighted' : 'Entrance highlighted');
     }
-    if (mode === 'CAR' && arrivalData.parking.length) {
-      const lot = arrivalData.parking[0];
+    if (mode === 'CAR' && known?.parking.length) {
+      const lot = known.parking[0];
       parts.push(lot.name ? `Parking: ${lot.name} (${formatRoundedDistance(lot.distanceMetres)})` : `Public parking ${formatRoundedDistance(lot.distanceMetres)} away`);
     }
     arrivalInfo.textContent = parts.join(' · ');
-    walkFromHere.hidden = !(mode === 'CAR' && (finished || remainingMetres <= 120));
-    arrivalCard.hidden = !parts.length && walkFromHere.hidden;
+    arrivalInfo.hidden = !parts.length;
+    walkFromHere.hidden = !(known && mode === 'CAR' && (finished || remainingMetres <= 120));
+    // Offered beside "Walk from here", and when a drive ends with nothing known about the door.
+    saveSpot.hidden = !(mode === 'CAR' && (finished || !walkFromHere.hidden));
+    arrivalCard.hidden = !parts.length && walkFromHere.hidden && saveSpot.hidden;
   }
 
   function clearArrival() {
@@ -360,6 +374,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     arrivalData = undefined;
     arrivalCard.hidden = true;
     walkFromHere.hidden = true;
+    saveSpot.hidden = true;
     host.map()?.setArrival?.(undefined);
   }
 
@@ -590,6 +605,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   function update(fix: Fix) {
     if (finished) return;
     lastFix = Date.now();
+    fixPoint = fix.point;
     const position = locate(trip, fix.point, along);
     const check = offRouteCheck(strikes, position.offRoute, fix.accuracy, offRouteMetres[mode]);
     strikes = check.strikes;

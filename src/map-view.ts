@@ -1,4 +1,5 @@
 import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom, vehicleSizes } from './vehicle-icons';
+import { parkingMarker } from './parking';
 import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
@@ -121,6 +122,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   locationDot.setAttribute('role', 'img');
   locationDot.setAttribute('aria-label', 'Your location');
   const locationMarker = new Marker({ element: locationDot });
+  let parkingPin: Marker | undefined;
   const start = new Marker({ color: '#285744', scale: 0.7 });
   const finish = new Marker({ color: '#bd593b', scale: 0.7 });
   let stopMarkers: Marker[] = [];
@@ -972,6 +974,10 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       (map.getSource(indoorNamesId) as GeoJSONSource | undefined)?.setData(plan?.labels ?? emptyArea);
       (map.getSource(indoorFacilitiesId) as GeoJSONSource | undefined)?.setData(plan?.facilities ?? emptyArea);
       poi.setIndoorRooms(plan?.placeIds);
+    },
+    setParking(point, open) {
+      parkingPin?.remove();
+      parkingPin = point && new Marker({ element: parkingMarker(open) }).setLngLat(point).addTo(map);
     },
     setLocation(point) {
       if (!point) { locationMarker.remove(); return; }

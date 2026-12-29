@@ -85,6 +85,10 @@
 .dropped-pin-actions .dropped-pin-directions { background: color-mix(in srgb, var(--detail-icon) 18%, var(--panel)); color: var(--detail-icon); }
 .dropped-pin-actions .lucide, .dropped-pin-close .lucide { width: 16px; height: 16px; }
 .dropped-pin-close { margin-inline-start: -0.35rem; }
+#parking-since { font-variant-numeric: tabular-nums; }
+/* The "Where I parked" pin: a button, so the keyboard reaches it. */
+#map .parking-marker { display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 2px solid var(--panel); border-radius: 9px; background: var(--detail-icon); color: var(--panel); box-shadow: 0 1px 4px #0006; cursor: pointer; }
+#map .parking-marker .lucide { width: 20px; height: 20px; }
 @media (max-width: 600px) {
   .dropped-pin { bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 5.75rem + var(--travel-time-room, 0px)); }
 }

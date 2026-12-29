@@ -28,7 +28,7 @@ Most files start with a comment that says what they do. Tests are in [tests/](..
 | Streets close in | `street-tiles`, `street-markings`, `path-style`, `device-streets`, `device-streets.worker` | [the map](google-maps/map.md) |
 | Pins and what is under the pointer | `pin-placement` (which pins and names fit), `pin-labels` (their words), `map-pin-layer` (draws them), `poi-symbols`, `pin-animation`, `server-pins`, `map-place-preview`, `map-details` (traffic lights, parking), `ground-areas` (lots, spots and squares on the web map), `micro-details` (manholes, planters, fountains, bike parking, speed bumps), `indoor`, `facility-icons` | [the map](google-maps/map.md) |
 | Layers menu | `map-layers`, `map-layers-ui`, `map-overlays`, `map-overlay-style`, `credit-button` | [layers](google-maps/layers-and-street-view.md) |
-| Map menu, dropped pin and measuring | `map-menu`, `map-context-menu`, `dropped-pin`, `measure-tool`, `map-measure` | [map menu](google-maps/map-menu-and-measure.md) |
+| Map menu, dropped pin and measuring | `map-menu`, `map-context-menu`, `dropped-pin`, `parking` ("Where I parked"), `measure-tool`, `map-measure` | [map menu](google-maps/map-menu-and-measure.md) |
 | Sharing and embedding | `share`, `embed`, `embed-code` | [saved, Recents and sharing](google-maps/saved-recents-sharing.md) |
 | Offline maps | `offline`, `offline-menu`, `offline-store`, `offline-db`, `offline-map`, `offline-places`, `offline-places.worker`, `offline-answers` | [offline](google-maps/settings-timeline-offline.md) |
 
