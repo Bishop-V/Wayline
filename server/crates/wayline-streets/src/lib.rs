@@ -584,7 +584,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         mut walkway,
         mut bridge,
     } = deck::bridges(ways, &road);
-    under::close_slits(&mut bridge, &road);
+    under::close_slits(&mut bridge, &road, &paved);
     let under = under::under(ways, &bridge);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {

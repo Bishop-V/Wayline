@@ -4,7 +4,7 @@
 use crate::{
     Deck, Line, Point, Ways,
     deck::{Bridge, Edge},
-    plane::{Measured, along, cross, dot, length, nearest, sub, unit},
+    plane::{Measured, along, cross, dot, length, line_length, nearest, sub, unit},
 };
 
 /// Ends this near to each other are one place.
@@ -179,6 +179,9 @@ const STITCH: f64 = 0.5;
 /// Two that stop this near short of the corner where they would meet are carried on to it.
 const CORNER: f64 = 1.5;
 
+/// Edges shorter than this are left out.
+const SCRAP: f64 = 1.0;
+
 /// Puts two edges' ends together when they stop beside each other or just short of a corner,
 /// unfaded, so that neither they nor their shadows have a nick between them.
 pub(crate) fn stitch(bridges: &mut [Bridge]) {
@@ -200,7 +203,10 @@ pub(crate) fn stitch(bridges: &mut [Bridge]) {
         }
     }
     for bridge in bridges {
-        bridge.edge.retain(|edge| edge.line.len() >= 2);
+        // A scrap of edge would draw as a dot on the road.
+        bridge
+            .edge
+            .retain(|edge| edge.line.len() >= 2 && line_length(&edge.line) >= SCRAP);
     }
 }
 

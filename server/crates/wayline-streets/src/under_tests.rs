@@ -1,9 +1,9 @@
 //! Streets under buildings and bridges, and paths that end on a bridge's road.
 
 use crate::{
-    Deck, Line, Point, Shapes, Street, Styled, Ways,
+    Bridge, Deck, Line, Point, Shapes, Street, Styled, Ways,
     plane::{Cutter, nearest},
-    shapes,
+    shapes, under,
 };
 
 fn lane(line: &[Point]) -> Street {
@@ -152,4 +152,69 @@ fn a_deck_covers_a_slit_of_bare_ground_beside_a_road() {
     });
     let decks = drawn.bridge.iter().flat_map(|deck| deck.shape.clone());
     assert!(Cutter::new(&decks.collect::<Vec<_>>()).holds([0.0, 2.15]));
+}
+
+/// A building whose walls lean, at x = y - 10 and x = y + 10.
+fn leaning() -> Vec<Line> {
+    vec![vec![
+        [-30.0, -20.0],
+        [-10.0, -20.0],
+        [30.0, 20.0],
+        [10.0, 20.0],
+    ]]
+}
+
+#[test]
+fn a_covered_lane_runs_to_a_leaning_wall_across_its_whole_width() {
+    let drawn = shapes(&Ways {
+        lanes: vec![lane(&[[-40.0, 0.0], [40.0, 0.0]])],
+        buildings: leaning(),
+        ..Ways::default()
+    });
+    let passage = Cutter::new(&drawn.passage);
+    // Just inside each wall, near both sides of the lane.
+    assert!(passage.holds([-11.4, -1.7]) && passage.holds([-8.0, 1.7]));
+    assert!(passage.holds([8.0, -1.7]) && passage.holds([11.4, 1.7]));
+}
+
+#[test]
+fn a_covered_piece_that_leads_nowhere_in_sight_is_not_drawn() {
+    // It goes on only into a stub that ends under the roof, which doesn't show.
+    let drawn = drawn(vec![
+        lane(&[[-30.0, 0.0], [0.0, 0.0]]),
+        lane(&[[0.0, 0.0], [0.0, 8.0]]),
+    ]);
+    assert!(drawn.passage.is_empty());
+}
+
+#[test]
+fn a_slit_is_covered_without_the_sidewalk_beside_it() {
+    let square = |south: f64, north: f64| {
+        vec![vec![vec![
+            [-10.0, south],
+            [10.0, south],
+            [10.0, north],
+            [-10.0, north],
+        ]]]
+    };
+    let mut bridges = [Bridge {
+        shape: square(2.6, 6.0),
+        ..Bridge::default()
+    }];
+    // A road to y = 2, and a sidewalk over half of the gap, from x = 0 on.
+    let road = square(-2.0, 2.0);
+    let paved = vec![vec![vec![[0.0, 2.0], [10.0, 2.0], [10.0, 2.6], [0.0, 2.6]]]];
+    under::close_slits(&mut bridges, &road, &paved);
+    let deck = Cutter::new(&bridges[0].shape);
+    assert!(deck.holds([-5.0, 2.3]));
+    assert!(!deck.holds([5.0, 2.3]));
+}
+
+#[test]
+fn lanes_side_by_side_under_one_roof_show_as_one() {
+    let two = drawn(vec![
+        lane(&[[-30.0, -3.0], [30.0, -3.0]]),
+        lane(&[[-30.0, 3.0], [30.0, 3.0]]),
+    ]);
+    assert!(Cutter::new(&two.passage).holds([0.0, 0.0]));
 }

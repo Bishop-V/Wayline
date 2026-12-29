@@ -17,12 +17,15 @@ use crate::{
 const INTO: f64 = 3.0;
 /// Lines meet when they are this close.
 const MEETS: f64 = 0.8;
-/// Gaps narrower than twice this between the lanes under a roof are filled.
-const SLIT: f64 = 0.3;
+/// Gaps narrower than twice this between the lanes under a roof are filled, as between the pumps of
+/// a station, where thin stripes would look torn.
+const SLIT: f64 = 1.5;
 /// No arrow is this near to the next place that holds them off.
 const EVERY: f64 = 3.0;
 /// A deck covers a gap to a road that is narrower than twice this.
 const NARROW: f64 = 0.4;
+/// A slit narrower than twice this is left alone.
+const THIN: f64 = 0.1;
 /// A path stops this far outside a road: half the width it is drawn at, so its round end does too.
 const CLEAR: f64 = 1.3;
 /// No more of a path's end is cut off than this.
@@ -80,6 +83,74 @@ fn roofed<'a>(
     inside.clip(&street.line, true).into_iter().filter(shows)
 }
 
+/// The part of a way inside buildings, and whether each of its ends is where a wall cut it.
+struct Roof {
+    part: Line,
+    width: f64,
+    cut: [bool; 2],
+}
+
+impl Roof {
+    fn new(part: Line, street: &Street) -> Self {
+        let whole = [street.line[0], street.line[street.line.len() - 1]];
+        let cut = [part[0], part[part.len() - 1]]
+            .map(|end| whole.iter().all(|tip| length(sub(end, *tip)) > 0.01));
+        Self {
+            part,
+            width: street.width,
+            cut,
+        }
+    }
+
+    /// The part, run on past the walls that cut it, so it meets them square to no wall but its own.
+    fn past_the_walls(&self) -> Line {
+        let mut line = self.part.clone();
+        let beyond = |end: Point, from: Point| {
+            unit(sub(end, from)).map(|way| along(end, way, 2.0 * self.width))
+        };
+        let last = line.len() - 1;
+        let after = beyond(line[last], line[last - 1]).filter(|_| self.cut[1]);
+        let before = beyond(line[0], line[1]).filter(|_| self.cut[0]);
+        line.extend(after);
+        if let Some(before) = before {
+            line.insert(0, before);
+        }
+        line
+    }
+}
+
+/// Whether `p` is on a wall, where a way can be seen to come out.
+fn on_wall(walls: &[Shape], p: Point) -> bool {
+    walls.iter().flatten().any(|ring| {
+        let mut closed = ring.clone();
+        closed.extend(ring.first().copied());
+        apart(p, &closed) < MEETS
+    })
+}
+
+/// Drops the parts that lead nowhere that shows: each end is at a wall, or meets another part that
+/// is kept.
+fn leading_out(mut roofs: Vec<Roof>, walls: &[Shape]) -> Vec<Roof> {
+    loop {
+        let kept: Vec<bool> = (0..roofs.len())
+            .map(|at| {
+                let part = &roofs[at].part;
+                [part[0], part[part.len() - 1]].iter().all(|end| {
+                    let meets = |(other, roof): (usize, &Roof)| {
+                        other != at && apart(*end, &roof.part) < MEETS
+                    };
+                    on_wall(walls, *end) || roofs.iter().enumerate().any(meets)
+                })
+            })
+            .collect();
+        if kept.iter().all(|kept| *kept) {
+            return roofs;
+        }
+        let mut kept = kept.into_iter();
+        roofs.retain(|_| kept.next().unwrap_or(false));
+    }
+}
+
 pub(crate) fn under(ways: &Ways, bridges: &[Bridge]) -> Under {
     let rings = ways.buildings.iter().map(|ring| vec![ring.clone()]);
     let walls = union(&rings.collect());
@@ -88,24 +159,24 @@ pub(crate) fn under(ways: &Ways, bridges: &[Bridge]) -> Under {
     let below = Cutter::new(&union(&decks));
     let ground = ways.streets.iter().chain(&ways.lanes);
     let ground: Vec<&Street> = ground.filter(|street| street.line.len() >= 2).collect();
-    let roofs: Vec<(Line, f64)> = ground
+    let roofs: Vec<Roof> = ground
         .iter()
-        .flat_map(|street| roofed(street, &inside, ways).map(|part| (part, street.width)))
-        .collect();
-    let drawn: Vec<Shape> = roofs
-        .iter()
-        .flat_map(|(part, width)| stroke(part, *width))
+        .flat_map(|street| roofed(street, &inside, ways).map(move |part| Roof::new(part, street)))
         .collect();
     let decked = ground
         .iter()
         .flat_map(|street| below.clip(&street.line, true));
     let arrows = roofs
-        .into_iter()
-        .map(|(part, _)| part)
+        .iter()
+        .map(|roof| roof.part.clone())
         .chain(decked)
         .flat_map(|part| places(&part).collect::<Vec<_>>())
         .collect();
-    // Lanes that meet at an angle leave slits between them: grown and shrunk again, there are none.
+    let drawn: Vec<Shape> = leading_out(roofs, &walls)
+        .iter()
+        .flat_map(|roof| stroke(&roof.past_the_walls(), roof.width))
+        .collect();
+    // Lanes side by side or meeting at an angle leave slits: grown and shrunk again, there are none.
     let closed = grow(&grow(&union(&drawn), SLIT), -SLIT);
     Under {
         covered: intersection(&closed, &walls),
@@ -114,18 +185,20 @@ pub(crate) fn under(ways: &Ways, bridges: &[Bridge]) -> Under {
 }
 
 /// Takes the decks over the slits of bare ground that they leave beside a road, which would show
-/// as white slivers.
-pub(crate) fn close_slits(bridges: &mut [Bridge], road: &Vec<Shape>) {
+/// as white slivers. A narrow sidewalk there is not bare, and stays in sight.
+pub(crate) fn close_slits(bridges: &mut [Bridge], road: &Vec<Shape>, paved: &Vec<Shape>) {
     for bridge in bridges {
         let beside = grow(&bridge.shape, 2.0 * NARROW);
         let mut both = intersection(road, &grow(&beside, 2.0 * NARROW));
         both.extend(bridge.shape.clone());
         let both = union(&both);
         let closed = grow(&grow(&both, NARROW), -NARROW);
-        let slits = intersection(&difference(&closed, &both), &beside);
+        let bare = difference(&difference(&closed, &both), paved);
+        // Slivers too thin to see as white would only show as ticks on the road.
+        let slits = grow(&grow(&intersection(&bare, &beside), -THIN), THIN);
         if !slits.is_empty() {
             // A hair over the sides of the deck and the road, so that nothing shows between.
-            bridge.shape.extend(grow(&slits, 0.05));
+            bridge.shape.extend(difference(&grow(&slits, 0.05), paved));
             bridge.shape = union(&bridge.shape);
         }
     }
