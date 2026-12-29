@@ -131,4 +131,8 @@ test('a landmark leads a nearer bike rental or stop of the same name, typed or s
   assert.equal(search.orderSuggestions('opera quay', places, 5)[0].id, 'sight');
   const found = await search.searchPlaces('opera quay', centre, places);
   assert.equal(found[0].id, 'sight');
+  // A sight far off lends its name to nothing here: the nearer place stays first.
+  const far: import('../src/places.ts').Place[] = [places[0], { ...places[2], point: [151.2150, -33.6] }];
+  assert.equal(search.orderSuggestions('opera quay', far, 5)[0].id, 'rental');
+  assert.equal((await search.searchPlaces('opera quay', centre, far))[0].id, 'rental');
 });

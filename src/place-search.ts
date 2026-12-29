@@ -205,11 +205,30 @@ export function courierNote(input: string, place: Place) {
 function importance(place: Place) {
   if (['college', 'university', 'locality', 'city', 'town'].includes(place.kind)) return 0;
   if (railKinds.has(place.kind) || ['hospital', 'mall', 'airport', 'aerodrome'].includes(place.kind)) return 1;
-  // A landmark is what its name means, before the bike rental or shop that borrowed it.
-  if (place.campus || ['school', 'library', 'park', 'museum', 'attraction'].includes(place.kind)) return 2;
+  if (place.campus || ['school', 'library', 'park', 'museum'].includes(place.kind)) return 2;
   // A car park is seldom what its campus or shopping centre's name means, unless the search says parking.
   if (busKinds.has(place.kind) || ['building', 'parking'].includes(place.kind)) return 4;
   return 3;
+}
+
+/** How near a landmark a place of its name has borrowed it, as a bike rental or a shop outside does. */
+const borrowedReachMetres = 500;
+
+/** Whether `other` is a namesake beside `place`, which is a landmark: it is what their name means. */
+function lendsItsName(place: Place, other: Place) {
+  return place.kind === 'attraction' && other.kind !== 'attraction' && normalize(other.name) === normalize(place.name)
+    && metres(proximityTo(place.point)(other.point)) <= borrowedReachMetres;
+}
+
+/** Moves each landmark just ahead of the namesakes beside it that would otherwise come first for being nearer. */
+function landmarksFirst(ranked: Ranked[]) {
+  for (const landmark of ranked) {
+    const nearer = ranked.filter((other) => lendsItsName(landmark.place, other.place)
+      && other.prominence === landmark.prominence).map((other) => other.distance);
+    // A hair ahead, in squared degrees: well under a millimetre.
+    landmark.distance = Math.min(landmark.distance, ...nearer.map((distance) => distance - 1e-18));
+  }
+  return ranked;
 }
 
 type Ranked = { place: Place; tier: number; reach: number; intent: number; prominence: number; distance: number };
@@ -284,7 +303,7 @@ function rankMatches(input: string, center: Point, places: Place[]) {
       ranked.set(key, { ...best, place: mergeDuplicates(best.place, best === result ? existing.place : result.place) });
     } else ranked.set(key, result);
   }
-  return [...ranked.values()].sort(compare);
+  return landmarksFirst([...ranked.values()]).sort(compare);
 }
 
 /**
@@ -309,7 +328,7 @@ export function orderSuggestions(input: string, places: Place[], limit: number) 
     return railKinds.has(place.kind) && [name, name + ' station'].includes(query) && beside(place, here);
   };
   const order = (place: Place) => leads(place) ? -10 : !here.includes(place) ? Infinity
-    : importance(place) - (exactly.includes(place) ? 5 : 0);
+    : importance(place) - (exactly.includes(place) ? 5 : 0) - (places.some((other) => lendsItsName(place, other)) ? 0.5 : 0);
   for (const { place } of places.map((item) => ({ place: item, order: order(item) }))
     .sort((a, b) => a.order === b.order ? 0 : a.order - b.order)) {
     if (kept.some((other) => normalize(other.name) === normalize(place.name)
