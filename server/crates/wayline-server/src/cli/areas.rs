@@ -246,6 +246,17 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     fs::rename(&part, path)
 }
 
+fn write_failure(path: &Path, error: &std::io::Error) -> String {
+    let mut message = format!("can't write {}: {error}", path.display());
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        message.push_str(
+            "\nRun this as the user who owns that file. With Docker Compose: \
+             `docker compose run --rm --no-deps --user \"$(id -u):$(id -g)\" wayline data areas …`",
+        );
+    }
+    message
+}
+
 /// Runs `wayline data areas`. It reads the file as text, so it can mend a list that stops the
 /// rest of the program from starting.
 pub(crate) fn run(path: Option<&Path>, command: &AreasCommand) -> ExitCode {
@@ -296,7 +307,7 @@ pub(crate) fn run(path: Option<&Path>, command: &AreasCommand) -> ExitCode {
         Err(error) => return fail(format!("the settings wouldn't be valid: {error}")),
     };
     if let Err(error) = replace(&real, &new) {
-        return fail(format!("can't write {}: {error}", real.display()));
+        return fail(write_failure(&real, &error));
     }
     let mut done = format!(
         "Set data.areas to {} in {}.\n",
@@ -324,6 +335,16 @@ mod tests {
         Names {
             names: words.iter().map(|word| (*word).to_owned()).collect(),
         }
+    }
+
+    #[test]
+    fn a_settings_file_it_may_not_write_says_who_can() {
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let said = super::write_failure(std::path::Path::new("wayline.toml"), &denied);
+        assert!(said.contains("--user"), "{said}");
+        let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        let said = super::write_failure(std::path::Path::new("wayline.toml"), &full);
+        assert!(!said.contains("--user"), "{said}");
     }
 
     #[test]

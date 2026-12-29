@@ -74,6 +74,9 @@ before(async () => {
   });
   api = await server.ssrLoadModule('/src/account-api.ts') as typeof api;
   panel = await server.ssrLoadModule('/src/account.ts') as typeof panel;
+  // The panel loads its settings page when first asked for it, which can take longer than any `settle`. Loaded here,
+  // every test finds it ready, whichever runs first and however busy the machine is.
+  await server.ssrLoadModule('/src/account-settings.ts');
 });
 
 after(async () => {
@@ -246,8 +249,7 @@ test('settings: each section has its own address, and opens from it', async () =
   open();
   await settle();
   named(body, 'Account settings').click();
-  // The page's code loads the first time.
-  for (let tries = 0; tries < 100 && !shown(body); tries++) await settle();
+  await settle();
   assert.equal(win.location.hash, '#account');
   assert.equal(dialog.dataset.view, 'settings');
   named(body, 'Connected accounts').click();

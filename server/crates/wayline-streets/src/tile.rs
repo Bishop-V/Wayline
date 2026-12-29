@@ -294,6 +294,13 @@ impl Writer {
             }
         }
     }
+    /// The straight flights of stairs, for the treads drawn across them.
+    fn treads(&self, layer: &mut LayerOut, stairs: &Line, said: &Said<'_>) {
+        for flight in flights(stairs) {
+            self.line(layer, &flight, said);
+        }
+    }
+
     /// Adds a layer that `fill` puts features in.
     fn layer(&mut self, name: &'static str, fill: impl FnOnce(&Self, &mut LayerOut)) {
         let mut layer = LayerOut::new(name);
@@ -321,19 +328,9 @@ const LANDING: f64 = 1.1;
 fn flights(line: &Line) -> Vec<Line> {
     let along = Measured::new(line);
     let mut cuts = vec![0.0];
-    let mut first = None;
-    for (at, side) in line.windows(2).enumerate() {
-        let Some(way) = unit(sub(side[1], side[0])) else {
-            continue;
-        };
-        let from = *first.get_or_insert(way);
-        if dot(from, way) < TURN.cos() {
-            cuts.push(along.at[at]);
-            first = Some(way);
-        }
-    }
+    cuts.extend(turns(line).map(|at| along.at[at]));
     cuts.push(along.total());
-    let turns = |at: usize| {
+    let landing = |at: usize| {
         if at > 0 && at + 1 < cuts.len() {
             LANDING
         } else {
@@ -341,9 +338,25 @@ fn flights(line: &Line) -> Vec<Line> {
         }
     };
     (1..cuts.len())
-        .map(|end| along.between(cuts[end - 1] + turns(end - 1), cuts[end] - turns(end)))
+        .map(|end| along.between(cuts[end - 1] + landing(end - 1), cuts[end] - landing(end)))
         .filter(|flight| flight.len() >= 2)
         .collect()
+}
+
+/// The points where the stairs turn: at once from the side before, or bit by bit since the last
+/// turn. A sharp corner counts whichever end the line is drawn from.
+fn turns(line: &Line) -> impl Iterator<Item = usize> {
+    let sides = line.windows(2).enumerate();
+    let ways = sides.filter_map(|(at, side)| Some((at, unit(sub(side[1], side[0]))?)));
+    let mut seen: Option<[[f64; 2]; 2]> = None;
+    ways.filter_map(move |(at, way)| {
+        let [start, before] = seen.unwrap_or([way, way]);
+        let turned = [start, before]
+            .iter()
+            .any(|from| dot(*from, way) < TURN.cos());
+        seen = Some([if turned { way } else { start }, way]);
+        turned.then_some(at)
+    })
 }
 
 /// The shapes that fall on the tile, as a vector tile, or nothing when none do.
@@ -406,9 +419,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     tile.layer("path_treads", |tile, layer| {
         let stairs = shapes.path.iter().map(|path| (path, path.footing.style()));
         for (path, on) in stairs.filter(|(_, on)| *on == Some("steps")) {
-            for flight in flights(&path.line) {
-                tile.line(layer, &flight, &style(on));
-            }
+            tile.treads(layer, &path.line, &style(on));
         }
     });
     tile.layer("cycle", |tile, layer| {
@@ -454,9 +465,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         for path in stairs.filter(|path| path.kind.as_deref() == Some("steps")) {
             let mut said = style(path.kind.as_deref()).to_vec();
             said.extend(path.low.then_some(("level", "low")));
-            for flight in flights(&path.line) {
-                tile.line(layer, &flight, &said);
-            }
+            tile.treads(layer, &path.line, &said);
         }
     });
     let spans = shapes.span.iter();
@@ -508,5 +517,10 @@ mod flight_tests {
         // A gentle bend is one flight, to its ends.
         let gentle = vec![[0.0, 0.0], [0.0, 5.0], [1.0, 9.0]];
         assert_eq!(super::flights(&gentle), vec![gentle.clone()]);
+        // The same turns get their landings from either end.
+        let mut bent = vec![[0.0, 0.0], [10.0, 0.0], [20.0, 5.0], [30.0, 0.0]];
+        assert_eq!(super::flights(&bent).len(), 2);
+        bent.reverse();
+        assert_eq!(super::flights(&bent).len(), 2);
     }
 }
