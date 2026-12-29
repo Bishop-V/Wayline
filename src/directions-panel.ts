@@ -88,6 +88,8 @@ export type DirectionsPanelHost = {
   searchNear?: (place: Place, search: BrowseQuery) => void;
   /** Opens the share dialog for the current directions. */
   share: (button: HTMLButtonElement) => void;
+  /** A link to the trip being looked at, with every stop as a spot, so that it reads the same later. */
+  tripLink?: () => string | undefined;
 };
 
 export type DirectionsPanel = {
@@ -240,6 +242,33 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     return near;
   }
 
+  /** Saves the calendar file. Says what went wrong, when the time to leave has passed or it can't be saved. */
+  async function remindToLeave(journey: Journey) {
+    const late = () => Date.parse(journey.startTime) <= Date.now();
+    const tooLate = 'It is already time to leave.';
+    if (late()) return tooLate;
+    const side = host.destination();
+    const end = host.endpoints[side];
+    // Read at once, before the trip on screen can change.
+    const reminder = {
+      start: journey.startTime,
+      end: journey.endTime,
+      // "Your location" says nothing in a calendar, read later and somewhere else.
+      destination: end && host.inputs[side].value === 'Your location'
+        ? end.point[1].toFixed(5) + ', ' + end.point[0].toFixed(5) : host.inputs[side].value,
+      arrival: host.routeTime(journey.endTime, undefined, '', [journey.legs.at(-1)?.to.timeZone]).textContent ?? '',
+      link: host.tripLink?.(),
+    };
+    try {
+      // The file writer loads on the first use, so it isn't part of starting up.
+      const { saveReminder } = await import('./leave-reminder');
+      if (late()) return tooLate;
+      saveReminder(reminder);
+    } catch {
+      return 'The reminder couldn’t be saved. Check your connection and try again.';
+    }
+  }
+
   function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean, best = false) {
     results.replaceChildren();
     if (!journeys.length) {
@@ -264,6 +293,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     if (host.searchNear && end) results.append(nearDestination(host.searchNear, end));
     const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
     const modeOf = (journey: Journey) => best ? journeyMode(journey) : currentMode;
+    const arriveBy = scheduled && timingSelect.value === 'arrive';
     const names = best ? journeys.flatMap((journey) => routeNames([journey], modeOf(journey))) : routeNames(journeys, currentMode);
     let resultsScroll = 0;
 
@@ -289,6 +319,8 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
         download: () => host.saveJourney(journey, modeOf(journey)),
         share: (button) => void host.share(button),
         start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
+        // Once it is time to leave, there is nothing left to be reminded of.
+        remind: arriveBy && Date.parse(journey.startTime) > Date.now() ? () => remindToLeave(journey) : undefined,
       });
       host.scrollContainer.scrollTop = 0;
       detail.querySelector('button')?.focus({ preventScroll: true });
