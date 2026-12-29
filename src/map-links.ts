@@ -118,6 +118,21 @@ function linkIn(text: string) {
   return found?.replace(/[.,;\]]+$/, '');
 }
 
+type Reader = (url: URL) => MapLink;
+const short: Reader = () => ({ problem: shortLink });
+const shortHosts = new Set(['maps.app.goo.gl', 'g.co', 'maps.apple']);
+
+/** How to read a link of this site, or nothing when it isn't a link to a map. */
+function readerFor({ hostname, pathname }: URL): Reader | undefined {
+  const host = hostname.toLowerCase().replace(/^www\./, '');
+  if (shortHosts.has(host)) return short;
+  if (host === 'goo.gl') return pathname.startsWith('/maps') ? short : undefined;
+  if (host === 'maps.apple.com') return apple;
+  if (host === 'openstreetmap.org' || host === 'osm.org') return openStreetMap;
+  if (!/^(maps\.)?google(\.com?)?\.[a-z]{2,3}$/.test(host)) return;
+  return host.startsWith('maps.') || /^\/maps(\/|$)/.test(pathname) ? google : undefined;
+}
+
 /** The link in a search box, or undefined when what's there holds no link to a map. */
 export function readMapLink(text: string): MapLink | undefined {
   const link = linkIn(text);
@@ -129,13 +144,18 @@ export function readMapLink(text: string): MapLink | undefined {
   } catch {
     return;
   }
-  const host = url.hostname.toLowerCase().replace(/^www\./, '');
-  const googleHost = /^(maps\.)?google(\.com?)?\.[a-z]{2,3}$/.test(host);
-  const reader = host === 'maps.app.goo.gl' || host === 'g.co' || host === 'maps.apple'
-    || (host === 'goo.gl' && url.pathname.startsWith('/maps')) ? (): MapLink => ({ problem: shortLink })
-    : googleHost && (host.startsWith('maps.') || /^\/maps(\/|$)/.test(url.pathname)) ? google
-      : host === 'maps.apple.com' ? apple
-        : host === 'openstreetmap.org' || host === 'osm.org' ? openStreetMap : undefined;
+  const reader = readerFor(url);
   if (!reader) return;
   return link.length > longestLink ? { problem: emptyLink } : reader(url);
+}
+
+/** What a link puts in the search box in its place: coordinates or words. Nothing for one that leads nowhere. */
+export function linkQuery(link: MapLink) {
+  if ('search' in link) return link.search;
+  if ('point' in link) return link.point[1].toFixed(6) + ', ' + link.point[0].toFixed(6);
+}
+
+/** The spot and zoom to go to, for a link that names both. */
+export function linkView(link: MapLink) {
+  if ('point' in link && link.zoom) return { point: link.point, zoom: link.zoom };
 }

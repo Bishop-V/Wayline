@@ -15,7 +15,7 @@ import { setupVehicleTrips } from './vehicle-trips';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
 import { syncZoomButtons } from './map-detail';
-import { readMapLink } from './map-links';
+import { linkQuery, linkView, readMapLink } from './map-links';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
 import { setupMapMenu } from './map-menu';
 import { setupMapLayers } from './map-layers-ui';
@@ -236,6 +236,10 @@ const recentSearches = createRecentSearches({
     openView('recents');
   },
 });
+/** Goes to a pasted link's spot at its zoom. A spot off the map has already been said to be. */
+function showLinkedView(point: Point, zoom: number) {
+  if (onMap(point)) mapView?.showAt?.(point, zoom);
+}
 /** Searches for words as though someone had typed them and pressed Enter. */
 function submitSearch(query: string) {
   searchInput.value = query;
@@ -2120,8 +2124,8 @@ byId('search-form').addEventListener('submit', (event) => {
   searchBeforePlace = undefined;
   droppedPin.dismiss();
   clearAreaTrail();
-  if (link && 'search' in link) searchInput.value = link.search;
-  if (link && 'point' in link) searchInput.value = link.point[1].toFixed(6) + ', ' + link.point[0].toFixed(6);
+  const inPlace = link && linkQuery(link);
+  if (inPlace) searchInput.value = inPlace;
   // A new search lets go of the place selected before it: its pin, its name and any outline.
   selected = undefined;
   selectedArea = undefined;
@@ -2138,10 +2142,8 @@ byId('search-form').addEventListener('submit', (event) => {
   const query = searchInput.value.trim();
   if (query) recentSearches.remember({ query });
   const searched = searchPanel.run(true, hasFullResults(), false, true);
-  if (link && 'point' in link && link.zoom && onMap(link.point)) {
-    const { point, zoom } = link;
-    void searched.then(() => mapView?.showAt?.(point, zoom));
-  }
+  const view = link && linkView(link);
+  if (view) void searched.then(() => showLinkedView(view.point, view.zoom));
 });
 routeForm.addEventListener('submit', (event) => { event.preventDefault(); void directions.run(); });
 routeForm.addEventListener('change', (event) => {
