@@ -222,7 +222,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
           });
         }
         const phone = record.phone ? host.firstPhoneNumber(record.phone) : undefined;
-        if (phone) availability.append(availability.hasChildNodes() ? ' · ' + phone : phone);
+        if (phone) availability.append(availability.hasChildNodes() ? ' · ' : '', element('span', 'browse-phone', phone));
         availability.hidden = !availability.hasChildNodes();
         const url = websiteUrl(record.website);
         if (url) {
