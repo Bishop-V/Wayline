@@ -546,7 +546,9 @@ export const noHoursBrowse = new WeakSet<readonly Place[]>();
  * The places this site's server has in the bounds, of the given kinds, when the site has no place list of its own.
  * The box is cut to the server's widest around the centre; nothing when the server can't answer.
  */
-async function serverBrowse(kinds: readonly string[] | undefined, [[west, south], [east, north]]: PlaceBounds, [lon, lat]: Point) {
+async function serverBrowse(kinds: readonly string[] | undefined, [[west, south], [east, north]]: PlaceBounds, [lon, lat]: Point,
+  // Set when what comes back is narrowed further, so that a full list may be hiding the matches.
+  narrowed = false) {
   const half = widestServerBox / 2;
   const box = [Math.max(west, lon - half, -180), Math.max(south, lat - half, -90), Math.min(east, lon + half, 180), Math.min(north, lat + half, 90)];
   try {
@@ -556,7 +558,7 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
       limit: '500',
     }, { signal: AbortSignal.timeout(8000) });
     const places = answer.places.flatMap((summary) => summaryPlace(summary) ?? []);
-    if (answer.partial) partialBrowse.add(places);
+    if (answer.partial || (narrowed && answer.more)) partialBrowse.add(places);
     return places;
   } catch {
     return unansweredBrowse as Place[];
@@ -570,7 +572,8 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
 async function serverNamed(word: string, [lon, lat]: Point) {
   try {
     const answer = await serverSearch(thisSite(), { q: word, lat: lat.toFixed(2), lon: lon.toFixed(2), limit: '20' },
-      { signal: AbortSignal.timeout(8000) });
+      // The list waits for this, and the server may ask a slow geocoder.
+      { signal: AbortSignal.timeout(3000) });
     return answer.results.flatMap((result) => summaryPlace(result as PlaceSummary) ?? []);
   } catch {
     return [];
@@ -581,7 +584,7 @@ async function serverNamed(word: string, [lon, lat]: Point) {
 async function serverCandidates(query: BrowseQuery, kinds: readonly string[] | undefined, box: PlaceBounds, center: Point) {
   const { cuisine } = query;
   const [listed, named] = await Promise.all([
-    serverBrowse(kinds ?? (cuisine ? [...foodAndDrinkKinds] : undefined), box, center),
+    serverBrowse(kinds ?? (cuisine ? [...foodAndDrinkKinds] : undefined), box, center, Boolean(cuisine)),
     cuisine ? serverNamed(cuisine, center) : [],
   ]);
   if (listed === unansweredBrowse || !named.length) return listed;

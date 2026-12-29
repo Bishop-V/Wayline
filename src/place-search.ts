@@ -39,11 +39,13 @@ browseTerms.set('pizza', { category: 'food', cuisine: 'pizza' });
 const cuisinePhrases = (cuisine: string) => [cuisine, cuisine + ' food', cuisine + ' restaurant', cuisine + ' restaurants'];
 
 // Kinds of food people ask for anywhere. A site whose server lists places has no list of its own to learn them
-// from. They count only as written: "vegas" is not a way to spell vegan.
+// from. They count only as written: "vegas" is not a way to spell vegan. A word that is also a town, such as
+// "sandwich", is left out.
 const commonCuisines = new Map<string, BrowseTerm>(['vegan', 'vegetarian', 'sushi', 'ramen', 'noodle', 'burger',
-  'sandwich', 'seafood', 'donut', 'breakfast', 'chinese', 'french', 'greek', 'indian', 'italian', 'japanese',
+  'seafood', 'donut', 'breakfast', 'chinese', 'french', 'greek', 'indian', 'italian', 'japanese',
   'korean', 'lebanese', 'mediterranean', 'mexican', 'portuguese', 'thai', 'vietnamese']
   .flatMap((cuisine) => cuisinePhrases(cuisine).map((term) => [term, { cuisine }])));
+for (const cuisine of ['burger', 'noodle', 'donut']) commonCuisines.set(cuisine + 's', { cuisine });
 
 function plural(value: string) {
   if (/[^aeiou]y$/.test(value)) return value.slice(0, -1) + 'ies';

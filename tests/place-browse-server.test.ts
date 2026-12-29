@@ -8,6 +8,7 @@ let server: ViteDevServer;
 let win: Window;
 let places: typeof import('../src/places.ts');
 const asked: string[] = [];
+let more = false;
 const realFetch = globalThis.fetch;
 
 const answer = {
@@ -42,7 +43,7 @@ before(async () => {
     const url = String(input);
     asked.push(url);
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-    if (url.includes('/api/wayline/v1/places?')) return json(200, answer);
+    if (url.includes('/api/wayline/v1/places?')) return json(200, { ...answer, more });
     if (url.includes('/api/wayline/v1/search?')) return json(200, { source: answer.source, results: named });
     if (url.includes('/api/wayline/v1/places/osm%3Anode%3A10') || url.includes('/api/wayline/v1/places/osm:node:10')) return json(200, details);
     return json(404, {});
@@ -178,6 +179,9 @@ test('a kind of food is a search where the server lists places, among the places
   assert.equal(parseBrowseQuery('vegan food near me', terms)?.cuisine, 'vegan');
   // A word a letter away from a kind of food is still a name.
   assert.equal(parseBrowseQuery('vegas', terms), undefined);
+  // So is a town that is also something to eat.
+  assert.equal(parseBrowseQuery('sandwich', terms), undefined);
+  assert.equal(parseBrowseQuery('burgers', terms)?.cuisine, 'burger');
   asked.length = 0;
   const found = await places.browseCandidates({ cuisine: 'portuguese' }, [-9.16, 38.71]);
   assert.deepEqual(found.map((place) => place.name), ['Café Estrela']);
@@ -191,4 +195,14 @@ test('a place named after the cuisine is found, though the server\'s list says n
   const request = new URL(asked.find((url) => url.includes('/api/wayline/v1/search?'))!);
   // The most the server takes.
   assert.ok(Number(request.searchParams.get('limit')) <= 20, request.href);
+});
+
+test('a full list from the server is not taken to hold every place of a cuisine', async () => {
+  more = true;
+  try {
+    assert.ok(places.partialBrowse.has(await places.browseCandidates({ cuisine: 'thai' }, [-9.16, 38.71])));
+    assert.ok(!places.partialBrowse.has(await places.browseCandidates({ category: 'coffee' }, [-9.16, 38.71])));
+  } finally {
+    more = false;
+  }
 });
