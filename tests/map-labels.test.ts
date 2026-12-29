@@ -265,3 +265,35 @@ test('pins stand closer with each zoom in, with no jump round zoom 13', () => {
   }
   assert.ok(Math.abs(pinPlacement.pinRadius(12.99) - pinPlacement.pinRadius(13)) < 0.5);
 });
+
+test('pins and names keep off the parked car’s pin, apart from the selected place’s', async () => {
+  const at = { x: 400, y: 300 };
+  const spot: Rect = { left: at.x - 18, top: at.y - 18, right: at.x + 18, bottom: at.y + 18 };
+  let selected = false;
+  const frames: PinFrame[] = [];
+  const next = async (change: () => void) => {
+    const before = frames.length;
+    change();
+    while (frames.length === before) await new Promise((resolve) => setTimeout(resolve, 20));
+    return frames.at(-1)!;
+  };
+  const placement = pinPlacement.poiPlacement(() => ({
+    zoom: 15, moving: false, canReusePanBuffer: true, labelsReady: true,
+    bounds: [-114.2, 51.0, -114.0, 51.1], width: 800, height: 600,
+    // The café stands on the parked car; the other place is just beside it.
+    project: ([lon]) => (lon === cafe.point[0] || lon === 0 ? at : { x: 440, y: 300 }),
+    labelCollides: () => false, areaLabelIds: () => [],
+  }), (frame) => { frames.push(frame); selected = frame.pins.some(({ id }) => id === frame.selectedKey); });
+  const beside = { id: 'nodes:3', name: 'A Much Longer Bakery Name', point: [-114.08, 51.05] as [number, number], kind: 'cafe' };
+  await next(() => placement.setResults([beside, cafe]));
+  const frame = await next(() => placement.setReserved([0, 0]));
+  for (const { id, x, y, label } of frame.pins) {
+    if (frame.dotKeys.has(id)) continue;
+    assert.ok(Math.abs(x - at.x) > 1 || Math.abs(y - at.y) > 1, id + ' is not drawn on the parked car');
+    if (!label.bounds) continue;
+    const { left, top, right, bottom } = label.bounds;
+    assert.ok(!overlaps(spot, { left: x + left, top: y + top, right: x + right, bottom: y + bottom }), id + '’s name keeps off it');
+  }
+  await next(() => placement.select(cafe));
+  assert.ok(selected, 'the selected place still shows');
+});

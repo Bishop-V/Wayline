@@ -285,8 +285,12 @@ const parking = createParking(byId('parking-card'), byId('open-parking'), {
   walkThere(place) {
     setMode('WALK');
     void openDirections(place);
+    // The card's button is gone. Unless directions took the focus to ask for a start, it goes to the Walk choice.
+    if (!routeForm.contains(document.activeElement)) routeForm.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.focus();
   },
-  cleared: () => showMapStatus('Parking spot cleared.', { dismissible: true, autoHideMs: 4000 }),
+  navigating: () => document.documentElement.classList.contains('navigating'),
+  pointing: () => measure.active || document.documentElement.classList.contains('picking') || contextMenu.swallowsClick(),
+  status: (text) => showMapStatus(text, { dismissible: true, autoHideMs: 4000 }),
 });
 byId('open-parking').addEventListener('click', () => closeMapMenu(parking.show));
 const whereabouts = createDeviceLocation({ map: () => mapView });

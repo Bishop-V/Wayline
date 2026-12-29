@@ -17,6 +17,8 @@ import { areaDisplayGroups, isLocality } from './areas';
 
 export const poiMarkerSize = 26;
 export const poiMarkerHeight = 31;
+/** How far from its point the parked car's pin keeps others, in pixels. */
+export const reservedReach = 18;
 export const poiOverlayZoom = 10.5;
 const pinPadding = 4;
 export const pinHeadCenter = 13;
@@ -148,10 +150,24 @@ function screenSpace() {
   };
 }
 
+const squareAround = ({ x, y }: { x: number; y: number }, reach: number): Rect =>
+  ({ left: x - reach, top: y - reach, right: x + reach, bottom: y + reach });
+
+/** `run`, the first time only. */
+function once(run: () => void) {
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    run();
+  };
+}
+
 export const poiPlaceKey = (place: Place) => osmFeature(place) ?? baseOsmReference(place.id) ?? place.id;
 
 /** Chooses which place pins and labels fit the view, then hands each finished layout to `draw`. */
 export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame) => void, onReady?: (fromServer?: boolean) => void) {
+  let reserved: Point | undefined;
   let loading = false;
   let placeIndex: Awaited<ReturnType<typeof poiPlaceIndex>> | undefined;
   let results: Place[] = [];
@@ -509,7 +525,10 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     const fitsMoving = (pin: PlacedPoi) => pin.label.side === 'center' || (space.fits(pinBounds(pin.x, pin.y, pin.place.kind)) &&
       (isTransitKind(pin.place.kind) || iconSpace.fits(pinSpacing(pin.x, pin.y, iconSpacing))));
 
-    return { addDot, addVisible, finishDots, canPlace, fitsMoving, needsName, keep, labels, placeNewLabels,
+    /** Keeps pins and names off a spot something else draws on. */
+    const block = (rect: Rect) => space.add(rect);
+
+    return { addDot, addVisible, block, finishDots, canPlace, fitsMoving, needsName, keep, labels, placeNewLabels,
       placeSettledPins, reserve, space, visible };
   }
 
@@ -648,12 +667,18 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         newRequired.push(pin);
       }
     }
+    // The "Where I parked" pin keeps its spot from everything but the selected place, which is laid out first.
+    const blockReserved = once(() => {
+      if (reserved) foreground.block(squareAround(project(reserved), reservedReach));
+    });
     for (const pin of newRequired) {
       const id = placeKey(pin.place);
+      if (id !== selectedKey) blockReserved();
       if (!foreground.addVisible(pin, true) && severalResults && id !== selectedKey && foreground.canPlace(id, true)) {
         foreground.addDot(dotPin(pin));
       }
     }
+    blockReserved();
     // Dots before names, so every result shows: a name finds room round the dots, but a dot has nowhere else to go.
     const dotKeys = foreground.finishDots();
     // Places on lists shown on the map come next, ahead of other places, from the zoom other place pins show at, but
@@ -796,6 +821,14 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       scheduleLayout();
     },
     /** Places on lists shown on the map, with the look their pins take. */
+    setReserved(point?: Point) {
+      reserved = point;
+      settledView = undefined;
+      // Lay out afresh: a pin or name held from before may be on the spot.
+      carriedPins.clear();
+      markers = new Map();
+      scheduleLayout();
+    },
     setSaved(next: { place: Place; mark: SavedMark }[]) {
       saved = next.filter(({ place }) => !isLocality(place));
       savedMarks = new Map(saved.map(({ place, mark }) => [placeKey(place), mark]));

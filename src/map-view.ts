@@ -1,5 +1,5 @@
 import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom, vehicleSizes } from './vehicle-icons';
-import { parkingMarker } from './parking';
+import { addParkingPin, parkingSourceId, parkingLayerId, parkingData } from './parking-pin';
 import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
@@ -122,7 +122,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   locationDot.setAttribute('role', 'img');
   locationDot.setAttribute('aria-label', 'Your location');
   const locationMarker = new Marker({ element: locationDot });
-  let parkingPin: Marker | undefined;
+  /** The "Where I parked" pin, and what a tap on it does. */
+  let parked: { point: Point; tap: () => boolean } | undefined;
   const start = new Marker({ color: '#285744', scale: 0.7 });
   const finish = new Marker({ color: '#bd593b', scale: 0.7 });
   let stopMarkers: Marker[] = [];
@@ -603,6 +604,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     poi.addLayers(theme);
     // A vehicle passes over a pin or stop beneath it. Line numbers stay below, giving way to place names.
     for (const id of ['selected-vehicle', 'transit-vehicle-dots', 'transit-vehicles', 'selected-vehicle-icon']) map.moveLayer(id);
+    addParkingPin(map, theme, parked?.point);
     map.addLayer({
       id: 'arrival-entrance-markers', source: arrivalPointsId, type: 'symbol',
       filter: ['in', ['get', 'kind'], ['literal', ['entrance-main', 'entrance-secondary']]],
@@ -674,6 +676,15 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     // The drawn feature is rounded to its tile; the one it was drawn from says exactly where it is.
     return found && vehicles.features.find(({ properties }) => properties?.id === found.properties.id);
   }
+  function parkingAt([x, y]: [number, number]) {
+    if (!parked || !map.getLayer(parkingLayerId)) return false;
+    return map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], { layers: [parkingLayerId] }).length > 0;
+  }
+  function tapParking({ point, tap }: NonNullable<typeof parked>) {
+    hover.hide();
+    // Picking a stop or measuring, the pin is just the point it marks.
+    if (!tap()) click(point);
+  }
   const vehicleCard = document.createElement('div');
   vehicleCard.className = 'map-place-preview vehicle-preview';
   vehicleCard.hidden = true;
@@ -694,11 +705,12 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     pointerFrame = undefined;
     const vehicle = pointer && !map.isMoving() ? vehicleAt(pointer) : undefined;
     showVehicleCard(vehicle);
-    const pin = pointer && !map.isMoving() && !vehicle ? poi.hoverAt(pointer) : poi.hoverAt();
-    const layers = pin || vehicle || !pointer ? [] : shownAreaLabelLayers();
+    const onParking = !!pointer && !map.isMoving() && parkingAt(pointer);
+    const pin = pointer && !map.isMoving() && !vehicle && !onParking ? poi.hoverAt(pointer) : poi.hoverAt();
+    const layers = pin || vehicle || onParking || !pointer ? [] : shownAreaLabelLayers();
     const feature = layers.length ? map.queryRenderedFeatures(pointer!, { layers })[0] : undefined;
     highlightAreaLabel(feature);
-    map.getCanvas().classList.toggle('neighbourhood-hover', !!(pin || feature || vehicle));
+    map.getCanvas().classList.toggle('neighbourhood-hover', !!(pin || feature || vehicle || onParking));
     if (pin) { hover.locality(pin); return; }
     const place = featurePlace(feature);
     if (place?.kind === 'locality') {
@@ -741,8 +753,13 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     const coordinate: Point = lngLat.wrap().toArray();
     const pinned = poi.placeAt(point);
     const vehicle = vehicleAt([point.x, point.y]);
+    const onParking = parkingAt([point.x, point.y]) ? parked : undefined;
     const run = () => {
       pendingClick = undefined;
+      if (onParking) {
+        tapParking(onParking);
+        return;
+      }
       if (vehicle && vehicleHandlers?.click(vehicle)) {
         hover.hide();
         showVehicleCard();
@@ -918,8 +935,14 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     snapshot() {
       // WebGL clears its drawing after each frame, so read the picture while a fresh frame is still in place.
       return new Promise((resolve) => {
+        // Where you parked stays out of a picture that leaves the screen.
+        const show = (visible: boolean) => {
+          if (map.getLayer(parkingLayerId)) map.setLayoutProperty(parkingLayerId, 'visibility', visible ? 'visible' : 'none');
+        };
+        show(false);
         map.once('render', () => {
           try { resolve(map.getCanvas().toDataURL('image/png')); } catch { resolve(undefined); }
+          show(true);
         });
         map.triggerRepaint();
       });
@@ -975,9 +998,10 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       (map.getSource(indoorFacilitiesId) as GeoJSONSource | undefined)?.setData(plan?.facilities ?? emptyArea);
       poi.setIndoorRooms(plan?.placeIds);
     },
-    setParking(point, open) {
-      parkingPin?.remove();
-      parkingPin = point && new Marker({ element: parkingMarker(open) }).setLngLat(point).addTo(map);
+    setParking(point, tap) {
+      parked = point && { point, tap };
+      poi.setReserved(point);
+      (map.getSource(parkingSourceId) as GeoJSONSource | undefined)?.setData(parkingData(point));
     },
     setLocation(point) {
       if (!point) { locationMarker.remove(); return; }
