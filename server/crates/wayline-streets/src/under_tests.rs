@@ -1,9 +1,9 @@
 //! Streets under buildings and bridges, and paths that end on a bridge's road.
 
 use crate::{
-    Bridge, Deck, Line, Point, Shapes, Street, Styled, Ways,
+    Deck, Line, Point, Shapes, Street, Styled, Ways,
     plane::{Cutter, nearest},
-    shapes, under,
+    shapes,
 };
 
 fn lane(line: &[Point]) -> Street {
@@ -139,21 +139,6 @@ fn paths_that_meet_beside_a_road_stay_joined() {
     assert!(nearest_to(&drawn, [3.0, 3.0]) < 0.5);
 }
 
-#[test]
-fn a_deck_covers_a_slit_of_bare_ground_beside_a_road() {
-    // A street's edge at y = 2, and a deck's at 2.3.
-    let drawn = shapes(&Ways {
-        streets: vec![lane(&[[-30.0, 0.0], [30.0, 0.0]])],
-        decks: vec![Deck {
-            street: lane(&[[-30.0, 4.3], [30.0, 4.3]]),
-            ..Deck::default()
-        }],
-        ..Ways::default()
-    });
-    let decks = drawn.bridge.iter().flat_map(|deck| deck.shape.clone());
-    assert!(Cutter::new(&decks.collect::<Vec<_>>()).holds([0.0, 2.15]));
-}
-
 /// A building whose walls lean, at x = y - 10 and x = y + 10.
 fn leaning() -> Vec<Line> {
     vec![vec![
@@ -185,29 +170,6 @@ fn a_covered_piece_that_leads_nowhere_in_sight_is_not_drawn() {
         lane(&[[0.0, 0.0], [0.0, 8.0]]),
     ]);
     assert!(drawn.passage.is_empty());
-}
-
-#[test]
-fn a_slit_is_covered_without_the_sidewalk_beside_it() {
-    let square = |south: f64, north: f64| {
-        vec![vec![vec![
-            [-10.0, south],
-            [10.0, south],
-            [10.0, north],
-            [-10.0, north],
-        ]]]
-    };
-    let mut bridges = [Bridge {
-        shape: square(2.6, 6.0),
-        ..Bridge::default()
-    }];
-    // A road to y = 2, and a sidewalk over half of the gap, from x = 0 on.
-    let road = square(-2.0, 2.0);
-    let paved = vec![vec![vec![[0.0, 2.0], [10.0, 2.0], [10.0, 2.6], [0.0, 2.6]]]];
-    under::close_slits(&mut bridges, &road, &paved);
-    let deck = Cutter::new(&bridges[0].shape);
-    assert!(deck.holds([-5.0, 2.3]));
-    assert!(!deck.holds([5.0, 2.3]));
 }
 
 #[test]

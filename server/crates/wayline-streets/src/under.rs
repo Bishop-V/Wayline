@@ -8,8 +8,7 @@ use crate::{
     Line, Point, Shape, Street, Styled, Ways,
     deck::{Bridge, apart},
     plane::{
-        Cutter, along, difference, dot, grow, intersection, length, line_length, stroke, sub,
-        union, unit,
+        Cutter, along, dot, grow, intersection, length, line_length, stroke, sub, union, unit,
     },
 };
 
@@ -22,10 +21,6 @@ const MEETS: f64 = 0.8;
 const SLIT: f64 = 1.5;
 /// No arrow is this near to the next place that holds them off.
 const EVERY: f64 = 3.0;
-/// A deck covers a gap to a road that is narrower than twice this.
-const NARROW: f64 = 0.4;
-/// A slit narrower than twice this is left alone.
-const THIN: f64 = 0.1;
 /// A path stops this far outside a road: half the width it is drawn at, so its round end does too.
 const CLEAR: f64 = 1.3;
 /// No more of a path's end is cut off than this.
@@ -181,26 +176,6 @@ pub(crate) fn under(ways: &Ways, bridges: &[Bridge]) -> Under {
     Under {
         covered: intersection(&closed, &walls),
         arrows,
-    }
-}
-
-/// Takes the decks over the slits of bare ground that they leave beside a road, which would show
-/// as white slivers. A narrow sidewalk there is not bare, and stays in sight.
-pub(crate) fn close_slits(bridges: &mut [Bridge], road: &Vec<Shape>, paved: &Vec<Shape>) {
-    for bridge in bridges {
-        let beside = grow(&bridge.shape, 2.0 * NARROW);
-        let mut both = intersection(road, &grow(&beside, 2.0 * NARROW));
-        both.extend(bridge.shape.clone());
-        let both = union(&both);
-        let closed = grow(&grow(&both, NARROW), -NARROW);
-        let bare = difference(&difference(&closed, &both), paved);
-        // Slivers too thin to see as white would only show as ticks on the road.
-        let slits = grow(&grow(&intersection(&bare, &beside), -THIN), THIN);
-        if !slits.is_empty() {
-            // A hair over the sides of the deck and the road, so that nothing shows between.
-            bridge.shape.extend(difference(&grow(&slits, 0.05), paved));
-            bridge.shape = union(&bridge.shape);
-        }
     }
 }
 
