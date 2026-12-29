@@ -197,6 +197,12 @@ test('a place named after the cuisine is found, though the server\'s list says n
   assert.ok(Number(request.searchParams.get('limit')) <= 20, request.href);
 });
 
+test('a name may say the cuisine in the plural', () => {
+  assert.ok(places.namedAfter({ name: 'Golden Noodles', kind: 'restaurant' }, 'noodle'));
+  assert.ok(!places.namedAfter({ name: 'Golden Noodles', kind: 'supermarket' }, 'noodle'));
+  assert.ok(!places.namedAfter({ name: 'Noodlehaus', kind: 'restaurant' }, 'noodle'));
+});
+
 test('a full list from the server is not taken to hold every place of a cuisine', async () => {
   more = true;
   try {

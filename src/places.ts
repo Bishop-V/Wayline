@@ -573,8 +573,8 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
 async function serverNamed(word: string, [lon, lat]: Point) {
   try {
     const answer = await serverSearch(thisSite(), { q: word, lat: lat.toFixed(2), lon: lon.toFixed(2), limit: '20' },
-      // The list waits for this, and the server may ask a slow geocoder.
-      { signal: AbortSignal.timeout(3000) });
+      // The list waits for this. It is longer than the server gives its geocoder, so the server's answer arrives.
+      { signal: AbortSignal.timeout(5000) });
     return answer.results.flatMap((result) => summaryPlace(result as PlaceSummary) ?? []);
   } catch {
     return [];
@@ -623,13 +623,19 @@ export async function browseCandidates(query: BrowseQuery, center: Point, { kind
     && (!kinds || kinds.includes(place.kind))
     && (!limitToNearby || proximity(place.point) <= nearbyRadius ** 2)
     && (!query.cuisine || cuisineTerms(place.cuisine).includes(query.cuisine)
-      || (foodAndDrinkKinds.has(place.kind) && ` ${normalize(place.name)} `.includes(` ${query.cuisine} `))));
+      || namedAfter(place, query.cuisine)));
   const open = wantsHours ? openPlaces(matches, query) : matches;
   if (partialBrowse.has(candidates)) partialBrowse.add(open);
   return open;
 }
 
 const foodAndDrinkKinds = new Set<string>([...categories.food.kinds, ...categories.coffee.kinds, ...categories.bars.kinds, 'ice_cream', 'bakery']);
+
+/** Whether a place to eat or drink says what it serves in its name, as "Golden Noodles" does. */
+export function namedAfter(place: Pick<Place, 'name' | 'kind'>, cuisine: string) {
+  const name = ` ${normalize(place.name)} `;
+  return foodAndDrinkKinds.has(place.kind) && [cuisine, `${cuisine}s`].some((word) => name.includes(` ${word} `));
+}
 
 export function rankBrowsePlaces(query: BrowseQuery, center: Point, candidates: Place[],
   { spread, bounds, rating }: BrowseOptions = {}, limit = 12) {
