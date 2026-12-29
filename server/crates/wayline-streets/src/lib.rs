@@ -20,6 +20,9 @@ mod corner_tests;
 mod crossing;
 mod curb;
 mod deck;
+mod garage;
+#[cfg(test)]
+mod garage_tests;
 mod kerb;
 pub mod markings;
 mod mvt;
@@ -140,6 +143,14 @@ pub struct Kerb {
     /// Whether it has paving to feel underfoot.
     pub tactile: bool,
 }
+/// An entrance to a parking garage.
+#[derive(Debug, Clone, Default)]
+pub struct Garage {
+    /// Where it is, on the building's wall or near it.
+    pub at: Point,
+    /// The next places along the lane through it: none, one or two.
+    pub towards: Vec<Point>,
+}
 /// What the map has around one place, in metres. Lines may be cut anywhere and may come twice.
 #[derive(Debug, Clone, Default)]
 pub struct Ways {
@@ -169,6 +180,10 @@ pub struct Ways {
     pub kerbs: Vec<Kerb>,
     /// The outlines of buildings on the ground, holes too.
     pub buildings: Vec<Line>,
+    /// Entrances to parking garages.
+    pub garages: Vec<Garage>,
+    /// Car parks that have a name, and so a sign of their own on the map.
+    pub car_parks: Vec<Point>,
 }
 
 /// Something with a look of its own: what it is made of, or nothing for the usual.
@@ -189,6 +204,10 @@ pub struct Shapes {
     pub passage: Vec<Shape>,
     /// Where a lane's square end would stick out of a passage's mouth, to paint as land.
     pub mouth: Vec<Shape>,
+    /// The dashed sides of the driveways under garage entrances.
+    pub garage_side: Vec<Line>,
+    /// Where the sign of a garage entrance goes.
+    pub garage_sign: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// Squares, by what they are paved with.
@@ -388,6 +407,15 @@ fn with_passages(road: Vec<Shape>, passages: &Vec<Shape>, paved: &Vec<Shape>) ->
     union(&all)
 }
 
+/// All that shows faintly over buildings.
+fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>) -> Vec<Shape> {
+    if garages.is_empty() {
+        return passages;
+    }
+    passages.extend(garages);
+    union(&passages)
+}
+
 /// Works out the shapes.
 pub fn shapes(ways: &Ways) -> Shapes {
     let ways = &Ways {
@@ -406,6 +434,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
 
     let crossing = crossing::crossings(ways, &Cutter::new(&road));
     let passages = passage::passages(ways);
+    let garages = garage::entrances(ways);
     let lowered = kerb::lowered(ways, &paved, &curbs, &crossing, &passages.ground);
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
@@ -449,7 +478,9 @@ pub fn shapes(ways: &Ways) -> Shapes {
         slope: lowered.slope,
         tactile: lowered.tactile,
         road: with_passages(road, &passages.ground, &paved),
-        passage: passages.covered,
+        passage: covered(passages.covered, garages.tint),
+        garage_side: garages.sides,
+        garage_sign: garages.signs,
         mouth: difference(&passages.spare, &paved),
         sidewalk,
         joint,

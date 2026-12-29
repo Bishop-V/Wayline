@@ -138,6 +138,24 @@ impl<'a> LayerIn<'a> {
         }
         Ok(feature)
     }
+    /// Where a point feature is, in fractions of the world.
+    #[allow(clippy::cast_precision_loss, reason = "units of a tile")]
+    pub(crate) fn point(
+        &self,
+        geometry: &[u8],
+        x: u32,
+        y: u32,
+        across: f64,
+    ) -> anyhow::Result<Option<Point>> {
+        let mut commands = Reader::new(geometry);
+        if geometry.is_empty() || commands.varint()? & 7 != 1 {
+            return Ok(None);
+        }
+        let place =
+            |tile: u32, at: i64| (f64::from(tile) + at as f64 / self.extent as f64) / across;
+        let (px, py) = (commands.offset()?, commands.offset()?);
+        Ok(Some([place(x, px), place(y, py)]))
+    }
     /// A feature's lines or rings, in fractions of the world, for the tile at `x`, `y` of a zoom
     /// with `across` tiles.
     #[allow(clippy::cast_precision_loss, reason = "units of a tile")]
