@@ -214,6 +214,9 @@ impl<'a> Measured<'a> {
         self.at[self.at.len() - 1]
     }
     pub(crate) fn point(&self, far: f64) -> Point {
+        if let [only] = self.points[..] {
+            return only;
+        }
         let far = far.clamp(0.0, self.total());
         let i = self.at.partition_point(|d| *d <= far);
         let i = i.clamp(1, self.points.len() - 1);

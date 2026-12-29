@@ -1007,3 +1007,16 @@ fn a_change_of_width_eases_in() {
     assert!(road.holds([6.0, 4.8]) && !road.holds([6.0, 5.3]));
     assert!(!road.holds([14.0, 4.3]));
 }
+
+#[test]
+fn an_edge_whose_first_fade_takes_all_of_it_still_draws() {
+    for long in [0.3, 0.6, 1.0, 2.0, 3.5, 8.0] {
+        let edge = crate::deck::Edge {
+            line: vec![[0.0, 0.0], [long, 0.0]],
+            fades: [8.0, 8.0],
+        };
+        for (line, _) in edge.pieces(0.15) {
+            assert!(line.len() >= 2, "{long}");
+        }
+    }
+}
