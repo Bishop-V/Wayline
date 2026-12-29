@@ -215,6 +215,7 @@ const symbolPriority: Record<string, number> = {
   micro_planters: labelPriority.micro,
   micro_fountains: labelPriority.micro,
   micro_bike_parking: labelPriority.micro,
+  micro_speed_bumps: labelPriority.micro,
 };
 
 

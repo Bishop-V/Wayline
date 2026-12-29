@@ -23,7 +23,7 @@
 | `search-index` | Places, areas, addresses, streets | The server's tantivy index: all names, alternate and multilingual names, prefixes, categories, importance |
 | `place-store` | Places, areas | The read-only SQLite place store with details |
 | `map-details` | OpenStreetMap | Traffic lights, parking lots and aisles, and restrooms in grid cells, as `data:prepare` makes them; the `indoor` stage makes the indoor maps |
-| `micro-details` | OpenStreetMap | Manhole covers, planters, fountains and bike parking in small `0.05°` grid cells, with tag-derived styling properties |
+| `micro-details` | OpenStreetMap | Manhole covers, planters, fountains, bike parking and speed bumps in small `0.05°` grid cells, with tag-derived styling properties |
 | `road-alerts` | OpenStreetMap | Railway crossings, speed bumps and school zones in grid cells, for alerts while driving |
 | `routing`, `transit` | OpenStreetMap, timetables | Valhalla tiles and MOTIS data for areas that offer them, as today ([moving a server](../migration.md)) |
 | `packs` | The basemap, the place store and areas | The packs' files, named by their contents, and the list of packs |

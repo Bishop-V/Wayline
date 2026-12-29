@@ -267,6 +267,26 @@ enum Kind {
         covered: bool,
         size: Option<&'static str>,
     },
+    SpeedBump {
+        style: Option<&'static str>,
+        bearing: Option<u16>,
+    },
+}
+
+fn speed_bump_style(tags: &BTreeMap<&str, &str>) -> Option<Option<&'static str>> {
+    let raw = norm(tags, "traffic_calming");
+    for token in raw.split(';').map(str::trim) {
+        match token {
+            "hump" | "dynamic_bump" => return Some(Some("hump")),
+            "table" | "choked_table" | "raised_crossing" => return Some(Some("table")),
+            "cushion" | "double_cushion" => return Some(Some("cushion")),
+            "rumble_strip" | "rumble_strips" => return Some(Some("rumble_strip")),
+            "dip" | "double_dip" => return Some(Some("dip")),
+            "bump" | "mini_bumps" | "yes" => return Some(None),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn manhole_from_tags(tags: &BTreeMap<&str, &str>) -> Option<Kind> {
@@ -319,6 +339,13 @@ fn bike_from_tags(tags: &BTreeMap<&str, &str>) -> Option<Kind> {
     })
 }
 
+fn speed_bump_from_tags(tags: &BTreeMap<&str, &str>) -> Option<Kind> {
+    speed_bump_style(tags).map(|style| Kind::SpeedBump {
+        style,
+        bearing: None,
+    })
+}
+
 fn append_opt(out: &mut String, key: &str, value: Option<&str>) {
     if let Some(val) = value {
         out.push_str(&format!(r#","{key}":"{val}""#));
@@ -331,12 +358,19 @@ fn append_flag(out: &mut String, key: &str, value: bool) {
     }
 }
 
+fn append_u16(out: &mut String, key: &str, value: Option<u16>) {
+    if let Some(val) = value {
+        out.push_str(&format!(r#","{key}":{val}"#));
+    }
+}
+
 impl Kind {
     fn from_tags(tags: &BTreeMap<&str, &str>, is_point: bool) -> Option<Self> {
         manhole_from_tags(tags)
             .or_else(|| planter_from_tags(tags, is_point))
             .or_else(|| fountain_from_tags(tags, is_point))
             .or_else(|| bike_from_tags(tags))
+            .or_else(|| speed_bump_from_tags(tags))
     }
 
     fn properties_json(&self) -> String {
@@ -373,6 +407,11 @@ impl Kind {
                 append_flag(&mut out, "covered", *covered);
                 append_opt(&mut out, "size", *size);
             }
+            Self::SpeedBump { style, bearing } => {
+                out.push_str(r#""micro":"speed_bump""#);
+                append_opt(&mut out, "style", *style);
+                append_u16(&mut out, "bearing", *bearing);
+            }
         }
         out
     }
@@ -383,6 +422,7 @@ impl Kind {
             Self::Planter { .. } => 1,
             Self::Fountain { .. } => 2,
             Self::BikeParking { .. } => 3,
+            Self::SpeedBump { .. } => 4,
         }
     }
 }
@@ -420,7 +460,7 @@ impl Stage for MicroDetails {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -441,11 +481,15 @@ impl Stage for MicroDetails {
     }
 }
 
+type Neighbors = (Option<i64>, Option<i64>);
+
 #[derive(Default)]
 struct Wanted {
     ways: Vec<(Kind, bool, Vec<i64>)>,
     relations: Vec<(Kind, Vec<Member>)>,
     member_ways: HashMap<i64, Vec<i64>>,
+    bump_neighbors: HashMap<i64, Neighbors>,
+    extra_nodes: HashSet<i64>,
 }
 
 fn open_reader(extract: &Path) -> anyhow::Result<ElementReader<std::io::BufReader<fs::File>>> {
@@ -490,10 +534,14 @@ fn way_is_area(tags: &BTreeMap<&str, &str>, refs: &[i64]) -> bool {
     if !closed || norm(tags, "area") == "no" {
         return false;
     }
+    if norm(tags, "area") == "yes" {
+        return true;
+    }
+    let has_tc = !norm(tags, "traffic_calming").is_empty() && !tags.contains_key("highway");
     norm(tags, "man_made") == "planter"
         || norm(tags, "amenity") == "fountain"
         || norm(tags, "amenity") == "bicycle_parking"
-        || norm(tags, "area") == "yes"
+        || has_tc
 }
 
 fn should_keep_way(kind: &Kind, closed: bool, is_area: bool) -> bool {
@@ -504,28 +552,85 @@ fn should_keep_way(kind: &Kind, closed: bool, is_area: bool) -> bool {
     }
 }
 
+fn record_bump_neighbors(refs: &[i64], bump_nodes: &HashSet<i64>, wanted: &mut Wanted) {
+    for (i, &node_id) in refs.iter().enumerate() {
+        if !bump_nodes.contains(&node_id) || wanted.bump_neighbors.contains_key(&node_id) {
+            continue;
+        }
+        let prev = i.checked_sub(1).map(|idx| refs[idx]);
+        let next = refs.get(i + 1).copied();
+        if let Some(id) = prev {
+            wanted.extra_nodes.insert(id);
+        }
+        if let Some(id) = next {
+            wanted.extra_nodes.insert(id);
+        }
+        wanted.bump_neighbors.insert(node_id, (prev, next));
+    }
+}
+
+fn road_bearing(center: [f64; 2], prev: Option<[f64; 2]>, next: Option<[f64; 2]>) -> Option<u16> {
+    let [lon1, lat1] = prev.unwrap_or(center);
+    let [lon2, lat2] = next.unwrap_or(center);
+    if lon1 == lon2 && lat1 == lat2 {
+        return None;
+    }
+    let dx = (lon2 - lon1) * center[1].to_radians().cos();
+    let dy = lat2 - lat1;
+    let deg = dx.atan2(dy).to_degrees().rem_euclid(180.0).round() as u16;
+    Some(deg % 180)
+}
+
+fn collect_node(
+    id: i64,
+    at: Fixed,
+    tags: &mut dyn Iterator<Item = (&str, &str)>,
+    point_nodes: &mut Vec<(i64, Kind, Fixed)>,
+    bump_nodes: &mut HashSet<i64>,
+) {
+    let tags: BTreeMap<&str, &str> = tags.collect();
+    if let Some(kind) = Kind::from_tags(&tags, true) {
+        if matches!(kind, Kind::SpeedBump { .. }) {
+            bump_nodes.insert(id);
+        }
+        point_nodes.push((id, kind, at));
+    }
+}
+
 fn read_nodes_and_ways(
     extract: &Path,
     relation_ways: &HashSet<i64>,
     wanted: &mut Wanted,
-) -> anyhow::Result<Vec<(Kind, Fixed)>> {
-    let mut point_nodes: Vec<(Kind, Fixed)> = Vec::new();
-    let mut collect_node = |at: Fixed, tags: &mut dyn Iterator<Item = (&str, &str)>| {
-        let tags: BTreeMap<&str, &str> = tags.collect();
-        if let Some(kind) = Kind::from_tags(&tags, true) {
-            point_nodes.push((kind, at));
-        }
-    };
+) -> anyhow::Result<Vec<(i64, Kind, Fixed)>> {
+    let mut point_nodes: Vec<(i64, Kind, Fixed)> = Vec::new();
+    let mut bump_nodes: HashSet<i64> = HashSet::new();
     open_reader(extract)?
         .for_each(|element| match element {
-            Element::Node(n) => collect_node([n.decimicro_lon(), n.decimicro_lat()], &mut n.tags()),
+            Element::Node(n) => {
+                collect_node(
+                    n.id(),
+                    [n.decimicro_lon(), n.decimicro_lat()],
+                    &mut n.tags(),
+                    &mut point_nodes,
+                    &mut bump_nodes,
+                );
+            }
             Element::DenseNode(n) => {
-                collect_node([n.decimicro_lon(), n.decimicro_lat()], &mut n.tags());
+                collect_node(
+                    n.id(),
+                    [n.decimicro_lon(), n.decimicro_lat()],
+                    &mut n.tags(),
+                    &mut point_nodes,
+                    &mut bump_nodes,
+                );
             }
             Element::Way(way) => {
                 let id = way.id();
                 let tags: BTreeMap<&str, &str> = way.tags().collect();
                 let refs: Vec<i64> = way.refs().collect();
+                if tags.contains_key("highway") && !bump_nodes.is_empty() {
+                    record_bump_neighbors(&refs, &bump_nodes, wanted);
+                }
                 let closed = refs.len() >= 4 && refs.first() == refs.last();
                 let is_area = way_is_area(&tags, &refs);
                 let kind = Kind::from_tags(&tags, false);
@@ -543,7 +648,8 @@ fn read_nodes_and_ways(
 }
 
 fn read_positions(extract: &Path, wanted: &Wanted) -> anyhow::Result<HashMap<i64, Fixed>> {
-    let needed: HashSet<i64> = wanted.member_ways.values().flatten().copied().collect();
+    let mut needed: HashSet<i64> = wanted.member_ways.values().flatten().copied().collect();
+    needed.extend(&wanted.extra_nodes);
     let mut positions: HashMap<i64, Fixed> = HashMap::with_capacity(needed.len());
     open_reader(extract)?
         .for_each(|element| match element {
@@ -559,13 +665,25 @@ fn read_positions(extract: &Path, wanted: &Wanted) -> anyhow::Result<HashMap<i64
     Ok(positions)
 }
 
+fn bump_bearing(
+    id: i64,
+    point: [f64; 2],
+    wanted: &Wanted,
+    positions: &HashMap<i64, Fixed>,
+) -> Option<u16> {
+    let &(prev_id, next_id) = wanted.bump_neighbors.get(&id)?;
+    let prev = prev_id.and_then(|nid| positions.get(&nid).copied().map(degrees));
+    let next = next_id.and_then(|nid| positions.get(&nid).copied().map(degrees));
+    road_bearing(point, prev, next)
+}
+
 fn push_way(
     kind: &Kind,
     is_area: bool,
     refs: &[i64],
     positions: &HashMap<i64, Fixed>,
     cells: &mut BTreeMap<String, Cell>,
-    counts: &mut [usize; 4],
+    counts: &mut [usize; 5],
 ) {
     let Some(line) = line_of(refs, positions) else {
         return;
@@ -597,7 +715,7 @@ fn push_relation(
     wanted: &Wanted,
     positions: &HashMap<i64, Fixed>,
     cells: &mut BTreeMap<String, Cell>,
-    counts: &mut [usize; 4],
+    counts: &mut [usize; 5],
 ) {
     let Some(polygons) = assemble(members, &wanted.member_ways, positions) else {
         return;
@@ -621,16 +739,19 @@ fn push_relation(
     counts[kind.count_kind()] += 1;
 }
 
-fn read_micro_details(extract: &Path) -> anyhow::Result<(BTreeMap<String, Cell>, [usize; 4])> {
+fn read_micro_details(extract: &Path) -> anyhow::Result<(BTreeMap<String, Cell>, [usize; 5])> {
     let mut wanted = Wanted::default();
     let relation_ways = read_relations(extract, &mut wanted)?;
     let point_nodes = read_nodes_and_ways(extract, &relation_ways, &mut wanted)?;
     let positions = read_positions(extract, &wanted)?;
 
     let mut cells: BTreeMap<String, Cell> = BTreeMap::new();
-    let mut counts = [0usize; 4];
-    for (kind, at) in point_nodes {
+    let mut counts = [0usize; 5];
+    for (id, mut kind, at) in point_nodes {
         let point = degrees(at);
+        if let Kind::SpeedBump { bearing, .. } = &mut kind {
+            *bearing = bump_bearing(id, point, &wanted, &positions);
+        }
         let json = feature_json(&kind, "Point", &point_json(round_point(point)));
         cells.entry(cell_of(point)).or_default().features.push(json);
         counts[kind.count_kind()] += 1;
@@ -646,7 +767,7 @@ fn read_micro_details(extract: &Path) -> anyhow::Result<(BTreeMap<String, Cell>,
 
 fn write_cells(
     cells: &BTreeMap<String, Cell>,
-    counts: [usize; 4],
+    counts: [usize; 5],
     output: &Path,
 ) -> anyhow::Result<()> {
     replace_folder(output, |folder| {
@@ -673,6 +794,7 @@ fn write_cells(
             planters = counts[1],
             fountains = counts[2],
             bike_parking = counts[3],
+            speed_bumps = counts[4],
             "wrote micro detail cells"
         );
         Ok(())

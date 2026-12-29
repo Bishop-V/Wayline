@@ -7,7 +7,7 @@ import { asset, photoAsset, serverData } from './region';
 import { openAllDay, openingStatusAt } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import { serverHolds } from './server-area';
-import { serverPlace, serverPlacesIn, thisSite } from './server-api';
+import { serverPlace, serverPlacesIn, serverSearch, thisSite } from './server-api';
 import type { PlaceSummary } from './server-api';
 import { serverPins } from './server-pins';
 import type { OrderedPlace, PinIndex } from './server-pins';
@@ -546,7 +546,9 @@ export const noHoursBrowse = new WeakSet<readonly Place[]>();
  * The places this site's server has in the bounds, of the given kinds, when the site has no place list of its own.
  * The box is cut to the server's widest around the centre; nothing when the server can't answer.
  */
-async function serverBrowse(kinds: readonly string[] | undefined, [[west, south], [east, north]]: PlaceBounds, [lon, lat]: Point) {
+async function serverBrowse(kinds: readonly string[] | undefined, [[west, south], [east, north]]: PlaceBounds, [lon, lat]: Point,
+  // Set when what comes back is narrowed further, so that a full list may be hiding the matches.
+  narrowed = false) {
   const half = widestServerBox / 2;
   const box = [Math.max(west, lon - half, -180), Math.max(south, lat - half, -90), Math.min(east, lon + half, 180), Math.min(north, lat + half, 90)];
   try {
@@ -557,10 +559,40 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
     }, { signal: AbortSignal.timeout(8000) });
     const places = answer.places.flatMap((summary) => summaryPlace(summary) ?? []);
     if (answer.partial) partialBrowse.add(places);
+    if (narrowed && answer.more) partialBrowse.add(places);
     return places;
   } catch {
     return unansweredBrowse as Place[];
   }
+}
+
+/**
+ * The places whose name has the word, nearest and most important first, from the server's search; none when it can't
+ * answer. A server's lists don't always say what a place cooks, but "Vegan Pizza House" does.
+ */
+async function serverNamed(word: string, [lon, lat]: Point) {
+  try {
+    const answer = await serverSearch(thisSite(), { q: word, lat: lat.toFixed(2), lon: lon.toFixed(2), limit: '20' },
+      // The list waits for this. It is longer than the server gives its geocoder, so the server's answer arrives.
+      { signal: AbortSignal.timeout(5000) });
+    return answer.results.flatMap((result) => summaryPlace(result as PlaceSummary) ?? []);
+  } catch {
+    return [];
+  }
+}
+
+/** A box of the server's places, with those named after the cuisine that is asked for. */
+async function serverCandidates(query: BrowseQuery, kinds: readonly string[] | undefined, box: PlaceBounds, center: Point) {
+  const { cuisine } = query;
+  const [listed, named] = await Promise.all([
+    serverBrowse(kinds ?? (cuisine ? [...foodAndDrinkKinds] : undefined), box, center, Boolean(cuisine)),
+    cuisine ? serverNamed(cuisine, center) : [],
+  ]);
+  if (listed === unansweredBrowse || !named.length) return listed;
+  const ids = new Set(listed.map((place) => place.id));
+  const both = [...listed, ...named.filter((place) => !ids.has(place.id))];
+  if (partialBrowse.has(listed)) partialBrowse.add(both);
+  return both;
 }
 
 /** The places open now, or all day when that's asked for, marked when some are left out because their hours aren't known. */
@@ -583,7 +615,7 @@ export async function browseCandidates(query: BrowseQuery, center: Point, { kind
   // A site whose server lists places has no place list of its own; ask the server for the area instead.
   const local = (await loadCatalog()).places.length > 0;
   const candidates = local ? await indexedBrowse(kind ? [kind] : kinds, searchBounds)
-    : await serverBrowse(kind ? [kind] : kinds, searchBounds ?? nearbyIndexBounds(center, widestServerBox / 2), center);
+    : await serverCandidates(query, kind ? [kind] : kinds, searchBounds ?? nearbyIndexBounds(center, widestServerBox / 2), center);
   if (candidates === unansweredBrowse) return candidates;
   const matches = candidates.filter((place) => (!bounds || withinPlaceBounds(place.point, bounds))
     && (!area || area.contains(place.point))
@@ -591,13 +623,19 @@ export async function browseCandidates(query: BrowseQuery, center: Point, { kind
     && (!kinds || kinds.includes(place.kind))
     && (!limitToNearby || proximity(place.point) <= nearbyRadius ** 2)
     && (!query.cuisine || cuisineTerms(place.cuisine).includes(query.cuisine)
-      || (foodAndDrinkKinds.has(place.kind) && ` ${normalize(place.name)} `.includes(` ${query.cuisine} `))));
+      || namedAfter(place, query.cuisine)));
   const open = wantsHours ? openPlaces(matches, query) : matches;
   if (partialBrowse.has(candidates)) partialBrowse.add(open);
   return open;
 }
 
 const foodAndDrinkKinds = new Set<string>([...categories.food.kinds, ...categories.coffee.kinds, ...categories.bars.kinds, 'ice_cream', 'bakery']);
+
+/** Whether a place to eat or drink says what it serves in its name, as "Golden Noodles" does. */
+export function namedAfter(place: Pick<Place, 'name' | 'kind'>, cuisine: string) {
+  const name = ` ${normalize(place.name)} `;
+  return foodAndDrinkKinds.has(place.kind) && [cuisine, `${cuisine}s`].some((word) => name.includes(` ${word} `));
+}
 
 export function rankBrowsePlaces(query: BrowseQuery, center: Point, candidates: Place[],
   { spread, bounds, rating }: BrowseOptions = {}, limit = 12) {

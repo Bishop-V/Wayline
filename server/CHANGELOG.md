@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-29:** Run `wayline data sync` once after upgrading, so that speed bumps (`traffic_calming=*`) show on the web map; the `micro-details` stage version bumped to `2` and reruns automatically ([Moving a server](../docs/migration.md#speed-bumps-on-the-map)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that the entrances to parking garages show; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#entrances-to-parking-garages)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that manhole covers, planters, fountains and bike parking show close to street level; the new `micro-details` stage runs for it. If your settings list `data.stages`, add `micro-details` to them ([Moving a server](../docs/migration.md#micro-details-on-the-map)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that parking spots and paved squares show; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#parking-spots-and-paved-squares)).
@@ -34,6 +35,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `micro-details` now includes speed bumps (`traffic_calming=*`) with style and road-bearing properties so the web map draws matching pavement-aligned graphics and ground shapes for mapped speed tables and calming strips.
 - The street markings carry the entrances to underground and multi-storey car parks that OpenStreetMap maps, and close in the web map draws each with a small parking sign and its driveway going on under the building.
 - `wayline data sync` gathers manhole covers, planters, fountains and public bike parking (the `micro-details` stage) in `0.05°` grid cells beside the map, keeping tag-derived properties so the web map draws matching simple graphics close to street level.
 - The street markings carry the parking spots mapped one by one, with their painted lines and the wheelchair sign of accessible ones, and the outlines of squares that say what they are paved with.

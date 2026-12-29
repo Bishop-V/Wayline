@@ -20,7 +20,7 @@
 
 The `road-alerts` stage builds cells of the same size with what a driver should know ahead: railway crossings (`railway=level_crossing`), speed bumps (`traffic_calming`) and school zones (`hazard=school_zone`). They aren't drawn on the map. How many there are depends on what people have mapped, and the sync's log says so.
 
-The `micro-details` stage builds smaller `0.05°` cells with manhole covers (`man_made=manhole` / `manhole=*`), planters (`man_made=planter`, `barrier=planter`), fountains (`amenity=fountain`) and public bike parking (`amenity=bicycle_parking`, leaving out `access=private` or `no`). Each feature carries tag-derived properties (utility kind and shape, planter material and foliage, fountain style and lighting, bike parking style, cover and capacity bucket) so the web map draws matching simple graphics close in, below every label.
+The `micro-details` stage builds smaller `0.05°` cells with manhole covers (`man_made=manhole` / `manhole=*`), planters (`man_made=planter`, `barrier=planter`), fountains (`amenity=fountain`), public bike parking (`amenity=bicycle_parking`, leaving out `access=private` or `no`) and speed bumps (`traffic_calming=*`). Each feature carries tag-derived properties (utility kind and shape, planter material and foliage, fountain style and lighting, bike parking style, cover and capacity bucket, and speed bump style and road bearing) so the web map draws matching simple graphics close in, below every label.
 
 ## Indoor floors and toilets
 

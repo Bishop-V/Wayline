@@ -65,8 +65,12 @@ function bikeIds(): string[] {
   return [...base, ...covered];
 }
 
+function speedBumpIds(): string[] {
+  return micro.speedBumpStyles.map((style) => micro.speedBumpImageId(style));
+}
+
 function expectedImageIds(theme: 'light' | 'dark'): Set<string> {
-  return new Set([...manholeIds(), ...planterIds(), ...fountainIds(theme), ...bikeIds()]);
+  return new Set([...manholeIds(), ...planterIds(), ...fountainIds(theme), ...bikeIds(), ...speedBumpIds()]);
 }
 
 function evalIcon(
@@ -167,6 +171,27 @@ test('fountain and bike parking icon-image expressions resolve and scale by capa
   }
 });
 
+test('speed bump drawing routines, expressions and rotation work in both themes', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const valid = expectedImageIds(theme);
+    for (const style of micro.speedBumpStyles) {
+      assertDrawn(`speed bump ${style} (${theme})`, (ctx) => micro.drawSpeedBump(ctx, style, theme));
+    }
+    for (const style of [undefined, ...micro.speedBumpStyles]) {
+      assert.ok(valid.has(evalIcon(theme, 'micro_speed_bumps', 'Point', { micro: 'speed_bump', style })));
+    }
+    const bumpLayer = micro.microDetailSymbolLayers(theme).find((item) => item.id === 'micro_speed_bumps');
+    assert.ok(bumpLayer && bumpLayer.type === 'symbol');
+    const rotParsed = createPropertyExpression(bumpLayer.layout?.['icon-rotate'], 'micro_speed_bumps.icon-rotate', latest.layout_symbol['icon-rotate'] as never);
+    assert.equal(rotParsed.result, 'success');
+    const evalRot = (bearing?: number) => Number((rotParsed.value as { evaluate: (...args: unknown[]) => unknown })
+      .evaluate({ zoom: 19 }, { type: 1, properties: { micro: 'speed_bump', ...(bearing !== undefined ? { bearing } : {}) } }));
+    assert.equal(evalRot(), 0);
+    assert.equal(evalRot(90), 90);
+    assert.equal(evalRot(42), 42);
+  }
+});
+
 test('mapStyle includes micro-details below labels and omits them when lazyDetails is false', () => {
   for (const theme of ['light', 'dark'] as const) {
     const style = mapStyle(theme);
@@ -184,13 +209,14 @@ test('mapStyle includes micro-details below labels and omits them when lazyDetai
       'micro_bike_parking_area', 'micro_bike_parking_area_edge', 'micro_bike_parking_line',
       'micro_planters_area', 'micro_planters_area_edge', 'micro_planters_line_edge', 'micro_planters_line',
       'micro_fountains_area', 'micro_fountains_area_edge',
+      'micro_speed_bumps_area', 'micro_speed_bumps_area_edge', 'micro_speed_bumps_line',
     ]) {
       assert.ok(index(id) > index('street_sidewalk'), `${id} above street_sidewalk`);
       assert.ok(index(id) < index('buildings'), `${id} below buildings`);
     }
 
     const firstSymbol = style.layers.findIndex(({ type }) => type === 'symbol');
-    for (const id of ['micro_manholes', 'micro_planters', 'micro_fountains', 'micro_bike_parking']) {
+    for (const id of ['micro_manholes', 'micro_planters', 'micro_fountains', 'micro_bike_parking', 'micro_speed_bumps']) {
       const at = index(id);
       const layer = style.layers[at];
       assert.ok(at >= firstSymbol && at < index('roads_labels_minor'), `${id} below minor street labels`);
