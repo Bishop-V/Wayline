@@ -230,3 +230,152 @@ test('mapStyle includes micro-details below labels and omits them when lazyDetai
     assert.ok(!native.layers.some((layer) => layer.id.startsWith('micro_')));
   }
 });
+
+function maxTurnDegrees(ring: number[][], closed: boolean): number {
+  const pts = closed ? ring.slice(0, -1) : ring;
+  const k = pts.length;
+  const cosLat = Math.cos((pts[0][1] * Math.PI) / 180);
+  const sx = 111_320 * cosLat;
+  const sy = 111_320;
+  let max = 0;
+  const start = closed ? 0 : 1;
+  const end = closed ? k : k - 1;
+  for (let i = start; i < end; i++) {
+    const a = pts[(i - 1 + k) % k];
+    const b = pts[i];
+    const c = pts[(i + 1) % k];
+    const ux = (b[0] - a[0]) * sx;
+    const uy = (b[1] - a[1]) * sy;
+    const vx = (c[0] - b[0]) * sx;
+    const vy = (c[1] - b[1]) * sy;
+    const lu = Math.hypot(ux, uy);
+    const lv = Math.hypot(vx, vy);
+    if (lu < 1e-6 || lv < 1e-6) continue;
+    const deg = (Math.acos(Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (lu * lv)))) * 180) / Math.PI;
+    if (deg > max) max = deg;
+  }
+  return max;
+}
+
+test('smoothCurvedRing leaves rectangles and sharp 90-degree polygons unchanged', () => {
+  const rect = [
+    [-114.085, 51.054],
+    [-114.0849, 51.054],
+    [-114.0849, 51.0541],
+    [-114.085, 51.0541],
+    [-114.085, 51.054],
+  ];
+  assert.equal(micro.smoothCurvedRing(rect), rect);
+
+  const lShape = [
+    [-114.085, 51.054],
+    [-114.0849, 51.054],
+    [-114.0849, 51.05405],
+    [-114.08495, 51.05405],
+    [-114.08495, 51.0541],
+    [-114.085, 51.0541],
+    [-114.085, 51.054],
+  ];
+  assert.equal(micro.smoothCurvedRing(lShape), lShape);
+});
+
+test('smoothCurvedRing smooths circular and straight-sided curved-corner planters', () => {
+  const cx = -114.085;
+  const cy = 51.054;
+  const cosLat = Math.cos((cy * Math.PI) / 180);
+  const r = 3;
+  const circle: number[][] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    circle.push([cx + (Math.cos(a) * r) / (111_320 * cosLat), cy + (Math.sin(a) * r) / 111_320]);
+  }
+  circle.push(circle[0]);
+  const smoothCircle = micro.smoothCurvedRing(circle);
+  assert.notEqual(smoothCircle, circle);
+  assert.ok(smoothCircle.length > circle.length * 2);
+  assert.ok(maxTurnDegrees(smoothCircle, true) < maxTurnDegrees(circle, true) * 0.5);
+  for (const [lon, lat] of smoothCircle) {
+    const dist = Math.hypot((lon - cx) * 111_320 * cosLat, (lat - cy) * 111_320);
+    assert.ok(dist > r * 0.9 && dist < r * 1.02, `radius drifted to ${dist}`);
+  }
+
+  // Real 24-vertex planter with straight edges and jagged curved corners.
+  const planter = [
+    [-114.085716, 51.05459], [-114.085734, 51.05459], [-114.085739, 51.054591], [-114.085744, 51.054591],
+    [-114.085747, 51.054589], [-114.085746, 51.054586], [-114.085745, 51.054582], [-114.085745, 51.054569],
+    [-114.085748, 51.054564], [-114.085748, 51.054562], [-114.085745, 51.05456], [-114.085739, 51.054561],
+    [-114.085735, 51.054562], [-114.085716, 51.054562], [-114.085711, 51.054561], [-114.085706, 51.05456],
+    [-114.085703, 51.054562], [-114.085702, 51.054565], [-114.085705, 51.054569], [-114.085705, 51.054582],
+    [-114.085702, 51.054585], [-114.085701, 51.054589], [-114.085704, 51.054591], [-114.08571, 51.054591],
+    [-114.085716, 51.05459],
+  ];
+  const smoothPlanter = micro.smoothCurvedRing(planter);
+  assert.notEqual(smoothPlanter, planter);
+  assert.ok(maxTurnDegrees(smoothPlanter, true) < maxTurnDegrees(planter, true) * 0.5);
+  assert.deepEqual(smoothPlanter[0], smoothPlanter[smoothPlanter.length - 1]);
+  // Straight north edge middle stays at y = 51.05459 (clamped cut avoids bowing long edges).
+  const northMid = smoothPlanter.filter(([lon, lat]) => lon > -114.085733 && lon < -114.085717 && lat > 51.05458);
+  assert.ok(northMid.length >= 2);
+  for (const [, lat] of northMid) {
+    assert.ok(Math.abs(lat - 51.05459) < 1e-6, `straight north edge bowed to ${lat}`);
+  }
+});
+
+test('smoothMicroFeature handles Polygon holes, MultiPolygon, LineString and Point', () => {
+  const mkCircle = (cx: number, cy: number, r: number) => {
+    const cosLat = Math.cos((cy * Math.PI) / 180);
+    const pts: number[][] = [];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      pts.push([cx + (Math.cos(a) * r) / (111_320 * cosLat), cy + (Math.sin(a) * r) / 111_320]);
+    }
+    pts.push(pts[0]);
+    return pts;
+  };
+  const polyWithHole = micro.smoothMicroFeature({
+    type: 'Feature',
+    properties: { micro: 'planter' },
+    geometry: { type: 'Polygon', coordinates: [mkCircle(-114.085, 51.054, 4), mkCircle(-114.085, 51.054, 2)] },
+  });
+  assert.equal(polyWithHole.geometry.type, 'Polygon');
+  assert.ok(polyWithHole.geometry.coordinates[0].length > 20);
+  assert.ok(polyWithHole.geometry.coordinates[1].length > 20);
+
+  const multiPoly = micro.smoothMicroFeature({
+    type: 'Feature',
+    properties: { micro: 'planter' },
+    geometry: { type: 'MultiPolygon', coordinates: [[mkCircle(-114.085, 51.054, 4)]] },
+  });
+  assert.equal(multiPoly.geometry.type, 'MultiPolygon');
+  assert.ok(multiPoly.geometry.coordinates[0][0].length > 20);
+
+  const curvedLine = [
+    [-114.085, 51.054],
+    [-114.08498, 51.05401],
+    [-114.08496, 51.05403],
+    [-114.08495, 51.05406],
+  ];
+  const smoothedLine = micro.smoothMicroFeature({
+    type: 'Feature',
+    properties: { micro: 'planter' },
+    geometry: { type: 'LineString', coordinates: curvedLine },
+  });
+  assert.equal(smoothedLine.geometry.type, 'LineString');
+  assert.ok(smoothedLine.geometry.coordinates.length > curvedLine.length);
+  assert.deepEqual(smoothedLine.geometry.coordinates[0], curvedLine[0]);
+  assert.deepEqual(smoothedLine.geometry.coordinates[smoothedLine.geometry.coordinates.length - 1], curvedLine[curvedLine.length - 1]);
+
+  const shortLine = {
+    type: 'Feature' as const,
+    properties: { micro: 'planter' as const },
+    geometry: { type: 'LineString' as const, coordinates: [[-114.085, 51.054], [-114.0849, 51.054]] },
+  };
+  assert.equal(micro.smoothMicroFeature(shortLine), shortLine);
+
+  const pt = {
+    type: 'Feature' as const,
+    properties: { micro: 'planter' as const },
+    geometry: { type: 'Point' as const, coordinates: [-114.085, 51.054] },
+  };
+  assert.equal(micro.smoothMicroFeature(pt), pt);
+});
