@@ -1,5 +1,5 @@
 import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom, vehicleSizes } from './vehicle-icons';
-import { addParkingPin, parkingSourceId, parkingLayerId, parkingData } from './parking-pin';
+import { parkingLayerId } from './parking-start';
 import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
@@ -604,7 +604,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     poi.addLayers(theme);
     // A vehicle passes over a pin or stop beneath it. Line numbers stay below, giving way to place names.
     for (const id of ['selected-vehicle', 'transit-vehicle-dots', 'transit-vehicles', 'selected-vehicle-icon']) map.moveLayer(id);
-    addParkingPin(map, theme, parked?.point);
+    void drawParked();
     map.addLayer({
       id: 'arrival-entrance-markers', source: arrivalPointsId, type: 'symbol',
       filter: ['in', ['get', 'kind'], ['literal', ['entrance-main', 'entrance-secondary']]],
@@ -675,6 +675,12 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     const [found] = map.queryRenderedFeatures([[x - reach, y - reach], [x + reach, y + reach]], { layers });
     // The drawn feature is rounded to its tile; the one it was drawn from says exactly where it is.
     return found && vehicles.features.find(({ properties }) => properties?.id === found.properties.id);
+  }
+  async function drawParked() {
+    if (!parked && !map.getSource(parkingLayerId)) return;
+    const { showParkingPin } = await import('./parking-pin');
+    // Before the style is in, its load handler draws the pin.
+    if (map.getLayer('selected-vehicle')) showParkingPin(map, theme, parked?.point);
   }
   function parkingAt([x, y]: [number, number]) {
     if (!parked || !map.getLayer(parkingLayerId)) return false;
@@ -1001,7 +1007,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     setParking(point, tap) {
       parked = point && { point, tap };
       poi.setReserved(point);
-      (map.getSource(parkingSourceId) as GeoJSONSource | undefined)?.setData(parkingData(point));
+      void drawParked();
     },
     setLocation(point) {
       if (!point) { locationMarker.remove(); return; }

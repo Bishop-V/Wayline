@@ -28,7 +28,7 @@ import { createSharing, formatPoint, placeLink } from './share';
 import { formatCoordinates } from './map-measure';
 import { createMeasureTool } from './measure-tool';
 import { createDroppedPin } from './dropped-pin';
-import { createParking, isParkedPlace, readParking, saveParking } from './parking';
+import { hasParking, isParkedPlace, startParking } from './parking-start';
 import { saveJourney } from './route-gpx';
 import { createTripClock } from './trip-clock';
 import type { TimeZones } from './trip-clock';
@@ -279,7 +279,7 @@ let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: st
 let routeAlongPins: Place[] = [];
 let mapView: MapView | undefined;
 // "Where I parked" (parking.ts): set only by hand, and kept in this browser.
-const parking = createParking(byId('parking-card'), byId('open-parking'), {
+const parking = startParking(byId('parking-card'), byId('open-parking'), {
   map: () => mapView,
   focusMap: () => focusMap(),
   use24h: () => clock24h,
@@ -948,11 +948,8 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
     addPlace: addMissingPlaceAt,
     ...(fullEditorEnabled ? { editMap: (at: Point) => openMapEditor(at) } : {}),
     reportProblem,
-    parkingSet: Boolean(readParking()),
-    saveParking: (at) => {
-      if (saveParking(at)) parking.show();
-      else showMapStatus('This browser couldn’t keep your parking spot.', { dismissible: true, autoHideMs: 6000 });
-    },
+    parkingSet: hasParking(),
+    saveParking: parking.save,
     measure: measure.active
       ? { extend: (at: Point) => measure.extend(at), clear: () => measure.stop(true) }
       : { start: (at: Point) => measure.start(at) },

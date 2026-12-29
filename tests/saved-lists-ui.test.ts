@@ -136,14 +136,15 @@ test('Import shows what a file holds, and saves it as a new list only when asked
   view.render();
   const panel = document.getElementById('lists')!;
   const picker = panel.querySelector<HTMLInputElement>('input[type="file"]')!;
-  const choose = async (text: string) => {
+  const choose = async (text: string, shown: () => unknown) => {
     Object.defineProperty(picker, 'files', { value: [{ name: 'weekend.csv', size: text.length, text: () => Promise.resolve(text) }], configurable: true });
     picker.dispatchEvent(new Event('change'));
-    await new Promise((resolve) => setTimeout(resolve));
+    // The importer loads with the first file.
+    for (let wait = 0; wait < 200 && !shown(); wait++) await new Promise((resolve) => setTimeout(resolve, 10));
   };
-  await choose('name,lat,lon\n"unclosed');
+  await choose('name,lat,lon\n"unclosed', () => document.getElementById('status')!.textContent);
   assert.match(document.getElementById('status')!.textContent!, /couldn’t be read/);
-  await choose('name,lat,lon\nPier,51.5,-0.1\nNowhere,,');
+  await choose('name,lat,lon\nPier,51.5,-0.1\nNowhere,,', () => panel.querySelector('.saved-import-summary'));
   assert.match(panel.querySelector('.saved-import-summary')!.textContent!, /1 place found\. 1 place with no position/);
   assert.equal(kept(), null);
   assert.equal(panel.querySelector<HTMLInputElement>('input[type="text"]')!.value, 'weekend');

@@ -2,18 +2,12 @@
 // browser only. Nothing here records it by itself, syncs it, asks a server about it or logs it.
 import type { MapView } from './map-renderer';
 import type { Place, Point } from './places';
+import { parkedId, parkedName, storageKey } from './parking-start';
 import { iconAction } from './ui';
 
-/** The name of the directions field that leads to the pin. */
-export const parkedName = 'Parked car';
-const storageKey = 'wayline:parking';
-/** The directions field's place for your own pin. A shared link that only names a "Parked car" doesn't have it. */
-const parkedId = 'parking';
+export { isParkedPlace, parkedName } from './parking-start';
 
 export type Parking = { point: Point; at: number };
-
-/** A way to your parked car. It is left out of the address, so clearing the pin forgets it. */
-export const isParkedPlace = (place?: Place) => place?.id === parkedId;
 
 export function readParking(): Parking | undefined {
   try {
@@ -161,6 +155,12 @@ export function createParking(card: HTMLElement, menuItem: HTMLElement, host: Pa
     host.map()?.setParking?.(parking?.point, tap);
   }
 
+  /** "Save parking here" on the map's menu. */
+  function save(point: Point) {
+    if (saveParking(point)) show();
+    else host.status('This browser couldn’t keep your parking spot.');
+  }
+
   card.querySelector('.dropped-pin-actions')!.replaceChildren(...cardButtons(host, dismiss));
   card.querySelector('#parking-close')!.addEventListener('click', () => dismiss(true));
   onParkingChange(draw);
@@ -169,6 +169,7 @@ export function createParking(card: HTMLElement, menuItem: HTMLElement, host: Pa
   return {
     get active() { return !card.hidden; },
     show,
+    save,
     tap,
     draw,
     dismiss,

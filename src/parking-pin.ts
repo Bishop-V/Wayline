@@ -1,12 +1,11 @@
 // The "Where I parked" pin on the map. The map draws it as a symbol layer above the place pins, so it takes part in
 // label placement: the basemap's names give way to it, and pin-placement.ts keeps Wayline's pins and names off it.
 import type { FeatureCollection, Point as GeoJSONPoint } from 'geojson';
-import type { Map as MapLibreMap, SymbolLayerSpecification } from 'maplibre-gl';
+import type { GeoJSONSource, Map as MapLibreMap, SymbolLayerSpecification } from 'maplibre-gl';
 import type { Theme } from './map-palette';
+import { parkingLayerId } from './parking-start';
 import type { Point } from './places';
 
-export const parkingSourceId = 'parking-spot';
-export const parkingLayerId = 'parking-spot';
 const size = 32;
 
 export function parkingData(point?: Point): FeatureCollection<GeoJSONPoint> {
@@ -18,7 +17,7 @@ export function parkingData(point?: Point): FeatureCollection<GeoJSONPoint> {
 
 export function parkingLayer(theme: Theme): SymbolLayerSpecification {
   return {
-    id: parkingLayerId, type: 'symbol', source: parkingSourceId,
+    id: parkingLayerId, type: 'symbol', source: parkingLayerId,
     // Always shown, and never ignored by what is placed after it.
     layout: { 'icon-image': 'wayline-parking-spot-' + theme, 'icon-allow-overlap': true, 'icon-ignore-placement': false },
   };
@@ -46,11 +45,16 @@ function drawParking(theme: Theme, pixelRatio: number) {
   return context.getImageData(0, 0, canvas.width, canvas.height);
 }
 
-/** Adds the pin's image, source and layer on top of the current style; call after every style load. */
-export function addParkingPin(map: MapLibreMap, theme: Theme, point?: Point) {
+/** Moves the pin, first adding its image, source and layer on top of the current style. */
+export function showParkingPin(map: MapLibreMap, theme: Theme, point?: Point) {
+  const source = map.getSource<GeoJSONSource>(parkingLayerId);
+  if (source) {
+    source.setData(parkingData(point));
+    return;
+  }
   const image = parkingLayer(theme).layout!['icon-image'] as string;
   const pixelRatio = map.getPixelRatio();
   if (!map.hasImage(image)) map.addImage(image, drawParking(theme, pixelRatio), { pixelRatio });
-  map.addSource(parkingSourceId, { type: 'geojson', data: parkingData(point) });
+  map.addSource(parkingLayerId, { type: 'geojson', data: parkingData(point) });
   map.addLayer(parkingLayer(theme));
 }

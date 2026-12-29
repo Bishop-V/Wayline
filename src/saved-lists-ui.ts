@@ -2,7 +2,6 @@ import { kindLabel } from './places';
 import type { Place } from './places';
 import { glyphIcon, poiIcon } from './poi-symbols';
 import { resultRow } from './place-results';
-import { fileErrors, maxImportBytes, maxImportPlaces, readPlacesFile } from './saved-import';
 import type { Imported } from './saved-import';
 import {
   allSavedPlaces, createList, deleteList, editList, emojiIcon, importList, inList, listById, listFileName, listGeoJSON, listGlyph, listIcons,
@@ -50,6 +49,8 @@ export function savedListsView(options: Options) {
   let editing = false;
   /** What a chosen file held, shown until it is saved as a list or turned down. */
   let importing: Imported | undefined;
+  /** The most places one import takes, once the importer is here. */
+  let importLimit = 0;
   const saveButtons = new Set<{ place: Place; connected(): boolean; update(): void }>();
   let picker: { close(focus?: boolean): void; update(): void } | undefined;
 
@@ -248,9 +249,16 @@ export function savedListsView(options: Options) {
     return [button, picker];
   }
 
+  /** Reading a file loads its code then (saved-import.ts), so a first visit doesn't. */
+  async function readFile(file: File) {
+    const { fileErrors, maxImportBytes, maxImportPlaces, readPlacesFile } = await import('./saved-import');
+    importLimit = maxImportPlaces;
+    if (file.size > maxImportBytes) return { error: fileErrors.large };
+    return file.text().then((text) => readPlacesFile(text), () => ({ error: fileErrors.broken }));
+  }
+
   async function chooseFile(file: File) {
-    const read = file.size > maxImportBytes ? { error: fileErrors.large }
-      : await file.text().then((text) => readPlacesFile(text), () => ({ error: fileErrors.broken }));
+    const read = await readFile(file).catch(() => ({ error: 'Couldn’t load the importer. Check your connection.' }));
     if ('error' in read) {
       options.status.textContent = read.error;
       return;
@@ -269,7 +277,7 @@ export function savedListsView(options: Options) {
       placeCount(count) + ' found.',
       found.unplaced && placeCount(found.unplaced) + ' with no position in the file will be skipped; they aren’t looked up.',
       found.repeats && placeCount(found.repeats) + ' listed twice will be saved once.',
-      found.dropped && 'Only the first ' + maxImportPlaces + ' are taken; ' + found.dropped + ' more are left out.',
+      found.dropped && 'Only the first ' + importLimit + ' are taken; ' + found.dropped + ' more are left out.',
     ].filter(Boolean).join(' ');
     const name = element('input');
     name.type = 'text';
