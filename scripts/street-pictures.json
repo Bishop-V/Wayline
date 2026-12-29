@@ -38,5 +38,7 @@
   { "name": "vancouver-georgia-viaduct", "map": "17.6/49.27850/-123.10800" },
   { "name": "vancouver-cambie-bridge-ramps", "map": "18.6/49.27385/-123.11475" },
   { "name": "vancouver-burrard-bridge", "map": "18.4/49.27628/-123.13495" },
-  { "name": "dallas-high-five-dark", "map": "17/32.92430/-96.76370", "dark": true }
+  { "name": "dallas-high-five-dark", "map": "17/32.92430/-96.76370", "dark": true },
+  { "name": "vancouver-science-world-z16.9", "map": "16.9/49.27335/-123.10385" },
+  { "name": "vancouver-union-street-z16", "map": "16/49.27755/-123.09850" }
 ]
