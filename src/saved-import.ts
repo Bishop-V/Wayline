@@ -120,31 +120,29 @@ function geoJSON(text: string, now: number): ImportResult {
   return gather(file.name, rows, now);
 }
 
+/** One piece of comma-separated text: a quoted field, a bare one, a comma or the end of a row. */
+const csvPiece = /"((?:[^"]|"")*)"|(,)|(\r\n|\r|\n)|[^,"\r\n][^,\r\n]*|"/g;
+
 /** Splits comma-separated text into rows of fields, with quoted fields and doubled quotes. */
 function csvRows(text: string) {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
-  let quoted = false;
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index];
-    if (quoted) {
-      if (char !== '"') field += char;
-      else if (text[index + 1] === '"') field += text[++index];
-      else quoted = false;
-    } else if (char === '"' && !field) quoted = true;
-    else if (char === ',') {
+  const endRow = () => {
+    rows.push([...row, field]);
+    row = [];
+    field = '';
+  };
+  for (const [piece, quoted, comma, newline] of text.matchAll(csvPiece)) {
+    // A quote that matched alone opens a field that is never closed.
+    if (piece === '"') throw new Error('Unclosed quote');
+    if (newline) endRow();
+    else if (comma) {
       row.push(field);
       field = '';
-    } else if (char === '\n' || char === '\r') {
-      if (char === '\r' && text[index + 1] === '\n') index++;
-      rows.push([...row, field]);
-      row = [];
-      field = '';
-    } else field += char;
+    } else field += quoted?.replaceAll('""', '"') ?? piece;
   }
-  if (quoted) throw new Error('Unclosed quote');
-  if (field || row.length) rows.push([...row, field]);
+  if (field || row.length) endRow();
   return rows.filter((fields) => fields.some((value) => value.trim()));
 }
 
@@ -178,21 +176,30 @@ const textOf = (node: Element, name: string) => children(node, name)[0]?.textCon
 /** A KML description is often a piece of web page. Only its words are kept. */
 const words = (html: string) => html.replace(/<[^>]*>/g, ' ');
 
-function xml(text: string, now: number): ImportResult {
-  // Map files have no use for a document type, and one can be made to swell without end.
-  // Only what comes before the first element counts: a place's description may hold a whole web page.
-  if (/^(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*<!DOCTYPE/i.test(text)) return { error: fileErrors.broken };
-  const file = new DOMParser().parseFromString(text, 'application/xml');
-  if (file.getElementsByTagName('parsererror').length) return { error: fileErrors.broken };
-  const root = file.documentElement;
-  if (root?.localName === 'gpx') {
-    const metadata = children(root, 'metadata')[0];
-    return gather(metadata ? textOf(metadata, 'name') : '', children(root, 'wpt').map((point): Row => ({
-      name: textOf(point, 'name'), note: textOf(point, 'cmt') || textOf(point, 'desc'),
-      lat: point.getAttribute('lat'), lon: point.getAttribute('lon'),
-    })), now);
+/**
+ * Whether a document type comes before the first element. Walked by hand, as a pattern for the comments before it can
+ * be made to run without end.
+ */
+function declaresType(text: string) {
+  let at = 0;
+  for (;;) {
+    while (/\s/.test(text.charAt(at))) at++;
+    const end = text.startsWith('<?', at) ? '?>' : text.startsWith('<!--', at) ? '-->' : undefined;
+    const close = end ? text.indexOf(end, at + 2) : -1;
+    if (!end || close < 0) return text.slice(at, at + 9).toUpperCase() === '<!DOCTYPE';
+    at = close + end.length;
   }
-  if (root?.localName !== 'kml') return { error: fileErrors.kind };
+}
+
+function gpx(root: Element, now: number) {
+  const metadata = children(root, 'metadata')[0];
+  return gather(metadata ? textOf(metadata, 'name') : '', children(root, 'wpt').map((point): Row => ({
+    name: textOf(point, 'name'), note: textOf(point, 'cmt') || textOf(point, 'desc'),
+    lat: point.getAttribute('lat'), lon: point.getAttribute('lon'),
+  })), now);
+}
+
+function kml(root: Element, now: number) {
   const folder = children(root, 'Document')[0] ?? root;
   const listName = [...folder.children].find((child) => child.localName === 'name')?.textContent ?? '';
   return gather(listName, children(root, 'Placemark').map((mark): Row => {
@@ -200,6 +207,17 @@ function xml(text: string, now: number): ImportResult {
     const [lon, lat] = point ? textOf(point, 'coordinates').trim().split(',') : [];
     return { name: textOf(mark, 'name'), note: words(textOf(mark, 'description')), address: textOf(mark, 'address'), lat, lon };
   }), now);
+}
+
+function xml(text: string, now: number): ImportResult {
+  // Map files have no use for a document type, and one can be made to swell without end.
+  // Only what comes before the first element counts: a place's description may hold a whole web page.
+  if (declaresType(text)) return { error: fileErrors.broken };
+  const file = new DOMParser().parseFromString(text, 'application/xml');
+  if (file.getElementsByTagName('parsererror').length) return { error: fileErrors.broken };
+  const root = file.documentElement;
+  if (root?.localName === 'gpx') return gpx(root, now);
+  return root?.localName === 'kml' ? kml(root, now) : { error: fileErrors.kind };
 }
 
 export function readPlacesFile(text: string, now = Date.now()): ImportResult {

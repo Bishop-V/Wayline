@@ -90,6 +90,10 @@ test('a file that is broken or of another kind says so', () => {
   assert.equal(error('{"type":"FeatureCollection","features":['), files.fileErrors.broken);
   assert.equal(error('name,lat,lon\n"unclosed,1,2'), files.fileErrors.broken);
   assert.equal(error('<!DOCTYPE kml [<!ENTITY a "aaaa">]><kml/>'), files.fileErrors.broken);
+  assert.equal(error('<?xml version="1.0"?>\n<!-- note --> <!doctype kml><kml/>'), files.fileErrors.broken);
+  const started = Date.now();
+  files.readPlacesFile('<!--' + '--><!--'.repeat(5000) + '<?' + '?><?'.repeat(5000));
+  assert.ok(Date.now() - started < 3000);
   assert.equal(error('<html><body>Hello</body></html>'), files.fileErrors.kind);
   assert.equal(error('PK\u0003\u0004rest'), files.fileErrors.kind);
   assert.equal(error(''), files.fileErrors.empty);
