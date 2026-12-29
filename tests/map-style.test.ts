@@ -661,14 +661,12 @@ test('close in, buildings are solid, bike paths have a dashed line, and street s
   };
   assert.equal(at('buildings', 'fill-opacity', 18), 1);
   assert.equal(at('building_parts', 'fill-opacity', 18), 1);
-  // Bike paths show on the default map by a dashed line, under the streets and the paved squares.
+  // Bike paths show on the default map by a dashed line above the streets and under crosswalks and buildings.
   const bikeLayer = layers.find((item) => item.id === 'far_paths_cycle_line')!;
   assert.ok(bikeLayer && bikeLayer.type === 'line');
   assert.equal(bikeLayer.layout?.['line-cap'], 'butt');
   assert.ok(Array.isArray(bikeLayer.paint?.['line-dasharray']));
-  assert.ok(ids.indexOf('far_paths_cycle_line') > ids.indexOf('far_paths'));
-  assert.ok(ids.indexOf('far_paths_cycle_line') < ids.indexOf('landuse_pedestrian'));
-  assert.ok(ids.indexOf('far_paths_cycle_line') < ids.indexOf('roads_highway'));
+  assert.ok(ids.indexOf('far_paths_cycle_line') > ids.indexOf('roads_highway'));
   assert.ok(ids.indexOf('far_paths_cycle_line') < ids.indexOf('street_crossings'));
   assert.ok(ids.indexOf('far_paths_cycle_line') < ids.indexOf('buildings'));
   const beside = { kind: 'path', kind_detail: 'cycleway', name: 'Smithe Street' };

@@ -579,14 +579,14 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: bo
 
 /**
  * Paved squares are filled over the zoomed-out paths, which lead across them only to route. The green dashes of
- * bike paths go just above their bands, under the squares and so under the roads too.
+ * bike paths stay over the roads, and so over the squares too: those paths come from the basemap, which a style
+ * cannot cut where it crosses a square.
  */
 function pavedOverFarPaths(layers: LayerSpecification[], farPaths: boolean) {
   // A style without the far paths is left as it is.
   if (!farPaths) return;
-  const [dashes, squares] = ['far_paths_cycle_line', 'landuse_pedestrian']
-    .map((id) => layers.splice(layers.findIndex((layer) => layer.id === id), 1)[0]);
-  layers.splice(layers.findIndex((layer) => layer.id === 'far_paths') + 1, 0, dashes, squares);
+  const [squares] = layers.splice(layers.findIndex((layer) => layer.id === 'landuse_pedestrian'), 1);
+  layers.splice(layers.findIndex((layer) => layer.id === 'far_paths') + 1, 0, squares);
 }
 
 /**

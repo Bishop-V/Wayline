@@ -34,7 +34,7 @@ The basemap says that a street is on a bridge, but not how high. What it keeps i
 
 ### Paved squares
 
-Paths across a paved square are for routing only, so none is drawn on it: they are cut at its edge, with any piece shorter than 1.5 m left beside it. A footpath that the markings say is made of something else than the square is written in `square_path`, and drawn over it. Each path's name is written only along what is drawn, from the `path_name` layer.
+Paths across a paved square are for routing only, so none is drawn on it: they are cut at its edge, with any piece shorter than 1.5 m left beside it. A footpath that the markings say is made of something else than the square is written in `square_path`, and drawn over it. Each path's name is written only along what is drawn, from the `path_name` layer. Below zoom 17 the paths come from the basemap, which is not cut: the squares are filled over its paths, but the dashes of a bike path still cross them, as they lie over the roads.
 
 ### Entrances to parking garages
 
