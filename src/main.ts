@@ -1648,6 +1648,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   saveJourney: (journey, currentMode) => saveJourney(journey, currentMode, transitCredit),
   searchNear: (place, search) => searchNearPlace(place, search, destinationReach),
   share: (button) => void shareDirections(button),
+  tripLink: () => directionsLink(),
 });
 
 /** With room beside the panel, the search along the route is a bar over the map. */

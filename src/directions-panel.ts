@@ -12,6 +12,7 @@ import type { RenderTime } from './trip-clock';
 import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, routeNames, transitCredit } from './route-presentation';
 import type { Endpoint } from './route-stops';
 import { savedTurnsButton } from './saved-turns';
+import { saveReminder } from './leave-reminder';
 import { action, element, message } from './ui';
 import { valhallaServes as defaultValhallaServes } from './valhalla';
 
@@ -87,6 +88,8 @@ export type DirectionsPanelHost = {
   searchNear?: (place: Place, search: BrowseQuery) => void;
   /** Opens the share dialog for the current directions. */
   share: (button: HTMLButtonElement) => void;
+  /** The address of the trip being looked at. */
+  tripLink?: () => string | undefined;
 };
 
 export type DirectionsPanel = {
@@ -259,6 +262,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     if (host.searchNear && end) results.append(nearDestination(host.searchNear, end));
     const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
     const modeOf = (journey: Journey) => best ? journeyMode(journey) : currentMode;
+    const arriveBy = scheduled && timingSelect.value === 'arrive';
     const names = best ? journeys.flatMap((journey) => routeNames([journey], modeOf(journey))) : routeNames(journeys, currentMode);
     let resultsScroll = 0;
 
@@ -284,6 +288,14 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
         download: () => host.saveJourney(journey, modeOf(journey)),
         share: (button) => void host.share(button),
         start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
+        // Once it is time to leave, there is nothing left to be reminded of.
+        remind: arriveBy && Date.parse(journey.startTime) > Date.now() ? () => saveReminder({
+          start: journey.startTime,
+          end: journey.endTime,
+          destination: host.inputs[host.destination()].value,
+          arrival: host.routeTime(journey.endTime, undefined, '', [journey.legs.at(-1)?.to.timeZone]).textContent ?? '',
+          link: host.tripLink?.(),
+        }) : undefined,
       });
       host.scrollContainer.scrollTop = 0;
       detail.querySelector('button')?.focus({ preventScroll: true });
