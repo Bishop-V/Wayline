@@ -1,10 +1,14 @@
 // "Find quickest order" in the directions form: puts the stops between the start and the last destination in the
-// quickest order the server finds, says what that saves and offers to undo it.
+// quickest order the server finds, says what that saves and offers to undo it. The directions panel loads this
+// only once a trip has enough destinations to order.
+import routing from '../config/routing.json';
 import { formatModeTime } from './mode-times';
 import type { Mode, RouteOptions } from './motis';
 import type { Point } from './places';
-import { ServerProblem, ServerUnreachable } from './server-api';
+import { ServerProblem, ServerUnreachable, serverRouteOrder, thisSite, thisSiteMeta } from './server-api';
 import { message } from './ui';
+import { routeTimeLimit, timeLimit } from './time-limit';
+import { serverRouteRequest, valhallaRoutes } from './valhalla';
 import type { StreetMode } from './valhalla';
 
 /** Fewer stops than this between the start and the last one, and there is only one order. */
@@ -23,6 +27,15 @@ export type StopOrderServices = {
   order: (request: StopOrderRequest, signal: AbortSignal) => Promise<number[]>;
   /** How long the route through the positions takes, in this order. */
   measure: (request: StopOrderRequest, signal: AbortSignal) => Promise<{ duration: number }>;
+};
+
+/** This site's own Wayline server, which orders stops where its routing module is on: the older proxy can't. */
+export const siteStopOrders: StopOrderServices = {
+  available: async (mode) => (routing.valhalla.enabled ? routing.valhalla.modes : []).includes(mode)
+    && thisSiteMeta().then((meta) => meta.modules.includes('routing'), () => false),
+  order: async (request, signal) => (await serverRouteOrder(thisSite(), serverRouteRequest(request),
+    { signal: timeLimit(routeTimeLimit, signal) })).order,
+  measure: async (request, signal) => (await valhallaRoutes(request, signal))[0],
 };
 
 export type StopOrderHost = StopOrderServices & {
@@ -51,6 +64,48 @@ export type StopOrder = {
   /** The list of routes has been drawn. */
   planned(): void;
 };
+
+const samePlace = ([lon, lat]: Point, [otherLon, otherLat]: Point) => lon === otherLon && lat === otherLat;
+const visitsOnePlaceTwiceRunning = (points: Point[]) => points.some((point, index) => index > 0 && samePlace(point, points[index - 1]));
+const unchanged = (order: number[]) => order.every((from, to) => from === to);
+const enoughStops = (points: (Point | undefined)[]) => points.length >= fewestToOrder + 2 && points.every(Boolean);
+
+/** The order that puts back what `order` moved. */
+function inverse(order: readonly number[]) {
+  const back: number[] = [];
+  order.forEach((from, to) => { back[from] = to; });
+  return back;
+}
+
+/** What came of looking: an order worth moving to, or why the stops stay where they are. */
+type Found = { order: number[]; saved: number } | 'kept' | 'twice';
+
+/** How many seconds quicker the new order is. The engine only estimates the order, so both routes are planned. */
+async function savedBy(services: StopOrderServices, request: StopOrderRequest, points: Point[], signal: AbortSignal) {
+  const [now, then] = await Promise.all([request.points, points].map((stops) =>
+    services.measure({ ...request, points: stops }, signal)));
+  return now.duration - then.duration;
+}
+
+/** Looks for a quicker order, giving nothing once the answer is no longer wanted. */
+async function lookForOrder(services: StopOrderServices, request: StopOrderRequest, signal: AbortSignal,
+  wanted: () => boolean): Promise<Found | undefined> {
+  const order = await services.order(request, signal);
+  if (!wanted()) return;
+  if (unchanged(order)) return 'kept';
+  const reordered = order.map((index) => request.points[index]);
+  // A route can't go from a place to itself, as two visits to one place side by side would ask.
+  if (visitsOnePlaceTwiceRunning(reordered)) return 'twice';
+  const saved = await savedBy(services, request, reordered, signal);
+  if (!wanted()) return;
+  return saved < leastSeconds ? 'kept' : { order, saved };
+}
+
+function failureText(error: unknown) {
+  if (error instanceof ServerProblem && error.slug === 'not-found') return 'This server can’t reorder stops yet.';
+  if (error instanceof ServerUnreachable) return 'The server couldn’t be reached. Your stops haven’t moved.';
+  return message(error);
+}
 
 /** Runs #route-order in index.html. */
 export function createStopOrder(box: HTMLElement, host: StopOrderHost): StopOrder {
@@ -111,68 +166,78 @@ export function createStopOrder(box: HTMLElement, host: StopOrderHost): StopOrde
     host.reveal(box);
   }
 
+  function dropStale() {
+    if (about === undefined || about === key()) return;
+    working?.abort();
+    busy(undefined);
+    say('');
+  }
+
+  /** Whether there is an order to look for. The engine goes by time, so there's none for the shortest way. */
+  function couldOrder(mode: Mode) {
+    if (mode === 'TRANSIT' || !enoughStops(host.points())) return false;
+    return host.options(mode).preference !== 'shortest';
+  }
+
+  function askWhetherAvailable(mode: Mode) {
+    if (asked === mode) return;
+    asked = mode;
+    available = undefined;
+    void host.available(mode).catch(() => false).then((answer) => {
+      if (asked !== mode) return;
+      available = answer;
+      refresh();
+    });
+  }
+
   function refresh() {
-    if (about !== undefined && about !== key()) {
-      working?.abort();
-      busy(undefined);
-      say('');
-    }
-    const points = host.points();
+    dropStale();
     const mode = host.mode();
-    // The engine orders stops by time alone, so there's no claim to make about the shortest way.
-    const enough = points.length >= fewestToOrder + 2 && points.every(Boolean) && mode !== 'TRANSIT'
-      && host.options(mode).preference !== 'shortest';
-    if (enough && asked !== mode) {
-      asked = mode;
-      available = undefined;
-      void host.available(mode).catch(() => false).then((answer) => {
-        if (asked !== mode) return;
-        available = answer;
-        refresh();
-      });
+    const could = couldOrder(mode);
+    if (could) askWhetherAvailable(mode);
+    box.hidden = !(could && available);
+  }
+
+  /** What to ask for now, unless an answer is on its way or there is nothing to ask. */
+  function nextRequest(): StopOrderRequest | undefined {
+    const mode = host.mode();
+    if (working || mode === 'TRANSIT') return;
+    const points = host.points();
+    if (!points.every(Boolean)) return;
+    return { points: points as Point[], mode, options: host.options(mode) };
+  }
+
+  function tell(found: Found, { points, mode }: StopOrderRequest, before: string) {
+    if (found === 'kept') {
+      return say('Your stops are already in the quickest order for ' + travelling[mode] + '.', before, undefined, mode);
     }
-    box.hidden = !(enough && available);
+    if (found === 'twice') {
+      return say('The quickest order would put two visits to one place next to each other, so your stops haven’t moved.', before);
+    }
+    const how = travelling[mode].replace(/^./, (letter) => letter.toUpperCase());
+    // Said first, so that planning the new order finds the text is about it.
+    say('Stops reordered. ' + how + ' is ' + formatModeTime(found.saved) + ' quicker.',
+      keyFor(found.order.map((index) => points[index])), inverse(found.order), mode);
+    reorder(found.order);
   }
 
   async function findOrder() {
-    const mode = host.mode();
-    const chosen = host.points();
-    if (working || mode === 'TRANSIT' || !chosen.every(Boolean)) return;
-    const points = chosen as Point[];
-    const options = host.options(mode);
+    const request = nextRequest();
+    if (!request) return;
     const controller = new AbortController();
+    const { signal } = controller;
     const before = key();
     busy(controller);
-    say('Finding the quickest order…', before, undefined, mode);
-    const kept = () => say('Your stops are already in the quickest order for ' + travelling[mode] + '.', before, undefined, mode);
-    /** Whether the answer is still wanted: nothing has changed, and the form is still there to change. */
-    const wanted = () => !controller.signal.aborted && key() === before && host.open();
+    say('Finding the quickest order…', before, undefined, request.mode);
+    /** Whether nothing has changed, and the form is still there to change. */
+    const wanted = () => !signal.aborted && key() === before && host.open();
     try {
-      const order = await host.order({ points, mode, options }, controller.signal);
-      if (!wanted()) return controller.signal.aborted ? undefined : say('');
-      if (order.every((from, to) => from === to)) return kept();
-      const reordered = order.map((index) => points[index]);
-      // A route can't go from a place to itself, as two visits to one place side by side would ask.
-      if (reordered.some(([lon, lat], index) => index > 0 && lon === reordered[index - 1][0] && lat === reordered[index - 1][1])) {
-        return say('The quickest order would put two visits to one place next to each other, so your stops haven’t moved.', before);
-      }
-      // The engine only estimates the order, so both routes are planned before anything moves.
-      const [now, then] = await Promise.all([points, reordered].map((stops) =>
-        host.measure({ points: stops, mode, options }, controller.signal)));
-      if (!wanted()) return controller.signal.aborted ? undefined : say('');
-      const saved = now.duration - then.duration;
-      if (saved < leastSeconds) return kept();
-      const back: number[] = [];
-      order.forEach((from, to) => { back[from] = to; });
-      // Said first, so that planning the new order finds the text is about it.
-      say('Stops reordered. ' + travelling[mode].replace(/^./, (letter) => letter.toUpperCase()) + ' is '
-        + formatModeTime(saved) + ' quicker.', keyFor(reordered), back, mode);
-      reorder(order);
+      const found = await lookForOrder(host, request, signal, wanted);
+      if (found) tell(found, request, before);
+      // A cancelled request leaves alone what may since have been said.
+      else if (!signal.aborted) say('');
     } catch (error) {
-      if (controller.signal.aborted) return;
-      say(error instanceof ServerProblem && error.slug === 'not-found' ? 'This server can’t reorder stops yet.'
-        : error instanceof ServerUnreachable ? 'The server couldn’t be reached. Your stops haven’t moved.'
-          : message(error), before);
+      if (!signal.aborted) say(failureText(error), before);
     } finally {
       if (working === controller) busy(undefined);
     }

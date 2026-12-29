@@ -6,7 +6,7 @@ import type { LonLat, OsrmRoute, OsrmStep } from './navigation-core';
 import { PlannerUnavailable } from './motis';
 import type { Journey, Leg, Mode, RouteOptions, RouteStop, RouteTiming, Step } from './motis';
 import type { Place, Point } from './places';
-import { ServerProblem, ServerUnreachable, serverMeta, serverNavigationRoutes, serverRouteOrder, thisSite, thisSiteMeta } from './server-api';
+import { ServerProblem, ServerUnreachable, serverMeta, serverNavigationRoutes, thisSite } from './server-api';
 import type { RouteRequestBody } from './server-api';
 import { lookupTimeLimit, routeTimeLimit, timeLimit } from './time-limit';
 import { turnPoint } from './turn-reports';
@@ -44,18 +44,6 @@ export function valhallaServes(mode: Mode): Promise<boolean> {
   return status;
 }
 
-/** Whether this site's own server can put stops in order for the mode: the older Valhalla proxy can't. */
-export async function serverOrdersStops(mode: Mode): Promise<boolean> {
-  return mode !== 'TRANSIT' && enabledModes.has(mode)
-    && thisSiteMeta().then((meta) => meta.modules.includes('routing'), () => false);
-}
-
-/** The request's positions, by index, in the quickest order, the first and the last staying where they are. */
-export async function serverStopOrder(request: RouteRequest, signal?: AbortSignal): Promise<number[]> {
-  const answer = await serverRouteOrder(thisSite(), serverRouteRequest(request), { signal: timeLimit(routeTimeLimit, signal) });
-  return answer.order;
-}
-
 export function costingOptions(mode: StreetMode, options?: RouteOptions) {
   const preference = options?.preference;
   const avoid = avoidCostingOptions(mode, options?.avoid);
@@ -73,7 +61,7 @@ export type RouteRequest = {
   alternates?: boolean;
 };
 
-function serverRouteRequest({ points, mode, options, heading, alternates }: RouteRequest): RouteRequestBody {
+export function serverRouteRequest({ points, mode, options, heading, alternates }: RouteRequest): RouteRequestBody {
   const preference = options?.preference;
   const serverPreference =
     mode === 'CAR' && preference === 'shortest' ? 'shortest'

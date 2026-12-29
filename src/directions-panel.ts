@@ -13,10 +13,9 @@ import type { RenderTime } from './trip-clock';
 import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, routeNames, transitCredit } from './route-presentation';
 import type { Endpoint } from './route-stops';
 import { savedTurnsButton } from './saved-turns';
-import { createStopOrder } from './stop-order';
-import type { StopOrderServices } from './stop-order';
+import type { StopOrder, StopOrderServices } from './stop-order';
 import { action, element, message } from './ui';
-import { serverOrdersStops, serverStopOrder, valhallaRoutes, valhallaServes as defaultValhallaServes } from './valhalla';
+import { valhallaServes as defaultValhallaServes } from './valhalla';
 
 const destinationSearches: [label: string, icon: string, search: BrowseQuery][] = [
   ['Restaurants', 'utensils', { category: 'food' }], ['Coffee', 'coffee', { category: 'coffee' }],
@@ -149,28 +148,41 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   }
 
   const orderBox = panel.querySelector<HTMLElement>('#route-order');
-  const stopOrder = orderBox && host.reorderStops ? createStopOrder(orderBox, {
-    ...(host.stopOrder ?? {
-      available: serverOrdersStops,
-      order: serverStopOrder,
-      measure: async (request, signal) => (await valhallaRoutes(request, signal))[0],
-    }),
-    points: () => host.sides().map((side) => host.endpoints[side]?.point),
-    settings: () => JSON.stringify([
-      form.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value,
-      chosenAvoid(), new FormData(form).get('route-preference'),
-    ]),
-    mode: host.mode,
-    options: (travelMode) => routeOptionsFor(travelMode,
-      (new FormData(form).get('route-preference') ?? 'recommended') as RouteOptions['preference']),
-    reorder: host.reorderStops,
-    open: () => host.isRouteView() && !form.hidden,
-    reveal: (box) => {
-      // From the top, so the stops are read by name in their new order, and no further down than the text needs.
-      host.scrollContainer.scrollTop = 0;
-      box.scrollIntoView?.({ block: 'nearest' });
-    },
-  }) : undefined;
+  let stopOrder: StopOrder | undefined;
+  let stopOrderAsked = false;
+
+  async function loadStopOrder(box: HTMLElement, reorder: (order: readonly number[]) => void) {
+    const { createStopOrder, siteStopOrders } = await import('./stop-order');
+    stopOrder = createStopOrder(box, {
+      ...(host.stopOrder ?? siteStopOrders),
+      points: () => host.sides().map((side) => host.endpoints[side]?.point),
+      settings: () => JSON.stringify([
+        form.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value,
+        chosenAvoid(), new FormData(form).get('route-preference'),
+      ]),
+      mode: host.mode,
+      options: (travelMode) => routeOptionsFor(travelMode,
+        (new FormData(form).get('route-preference') ?? 'recommended') as RouteOptions['preference']),
+      reorder,
+      open: () => host.isRouteView() && !form.hidden,
+      reveal: (shown) => {
+        // From the top, so the stops are read by name in their new order, and no further down than the text needs.
+        host.scrollContainer.scrollTop = 0;
+        shown.scrollIntoView?.({ block: 'nearest' });
+      },
+    });
+    stopOrder.refresh();
+  }
+
+  /** The quickest order button, whose code is only fetched once a trip has two stops before its last one. */
+  function refreshStopOrder() {
+    if (stopOrder) return stopOrder.refresh();
+    if (stopOrderAsked || host.sides().length < 4) return;
+    if (!orderBox || !host.reorderStops) return;
+    stopOrderAsked = true;
+    // Left to be asked for again if the connection dropped.
+    void loadStopOrder(orderBox, host.reorderStops).catch(() => { stopOrderAsked = false; });
+  }
 
   /** Identifies the trip on the mode tabs: its stops, its time and the options every mode shares. */
   function tripKey() {
@@ -275,7 +287,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
 
   function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean, best = false) {
     results.replaceChildren();
-    stopOrder?.refresh();
+    refreshStopOrder();
     if (!journeys.length) {
       status.textContent = currentMode === 'TRANSIT'
         ? 'No scheduled trips found. Try a different date, time, or service.'
@@ -383,7 +395,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     detail.hidden = true;
     detail.replaceChildren();
     results.replaceChildren();
-    stopOrder?.refresh();
+    refreshStopOrder();
   }
 
   async function run() {

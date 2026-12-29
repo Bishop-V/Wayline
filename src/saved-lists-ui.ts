@@ -2,7 +2,6 @@ import { kindLabel } from './places';
 import type { Place } from './places';
 import { glyphIcon, poiIcon } from './poi-symbols';
 import { resultRow } from './place-results';
-import { fileErrors, maxImportBytes, maxImportPlaces, readPlacesFile } from './saved-import';
 import type { Imported } from './saved-import';
 import {
   allSavedPlaces, createList, deleteList, editList, emojiIcon, importList, inList, listById, listFileName, listGeoJSON, listGlyph, listIcons,
@@ -242,13 +241,19 @@ export function savedListsView(options: Options) {
     picker.hidden = true;
     picker.addEventListener('change', () => {
       const file = picker.files?.[0];
-      if (file) void chooseFile(file);
+      if (file) void chooseFile(file).catch(() => { options.status.textContent = 'Import didn’t load. Try again.'; });
     });
     const button = action('Import', 'upload', () => { picker.value = ''; picker.click(); }, 'saved-import');
     return [button, picker];
   }
 
+  /** The most places one file may bring in, known once the code that reads files has loaded. */
+  let mostImported = 0;
+
   async function chooseFile(file: File) {
+    // Fetched when a file is chosen, so it doesn't hold up the app's start.
+    const { fileErrors, maxImportBytes, maxImportPlaces, readPlacesFile } = await import('./saved-import');
+    mostImported = maxImportPlaces;
     const read = file.size > maxImportBytes ? { error: fileErrors.large }
       : await file.text().then((text) => readPlacesFile(text), () => ({ error: fileErrors.broken }));
     if ('error' in read) {
@@ -269,7 +274,7 @@ export function savedListsView(options: Options) {
       placeCount(count) + ' found.',
       found.unplaced && placeCount(found.unplaced) + ' with no position in the file will be skipped; they aren’t looked up.',
       found.repeats && placeCount(found.repeats) + ' listed twice will be saved once.',
-      found.dropped && 'Only the first ' + maxImportPlaces + ' are taken; ' + found.dropped + ' more are left out.',
+      found.dropped && 'Only the first ' + mostImported + ' are taken; ' + found.dropped + ' more are left out.',
     ].filter(Boolean).join(' ');
     const name = element('input');
     name.type = 'text';

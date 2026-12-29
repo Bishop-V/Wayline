@@ -138,8 +138,13 @@ test('Import shows what a file holds, and saves it as a new list only when asked
   const picker = panel.querySelector<HTMLInputElement>('input[type="file"]')!;
   const choose = async (text: string) => {
     Object.defineProperty(picker, 'files', { value: [{ name: 'weekend.csv', size: text.length, text: () => Promise.resolve(text) }], configurable: true });
+    const status = document.getElementById('status')!;
+    status.textContent = '';
     picker.dispatchEvent(new Event('change'));
-    await new Promise((resolve) => setTimeout(resolve));
+    // The code that reads files is fetched at the first one, so wait for what comes of it.
+    for (let waited = 0; !status.textContent && !panel.querySelector('.saved-import-preview') && waited < 500; waited++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
   };
   await choose('name,lat,lon\n"unclosed');
   assert.match(document.getElementById('status')!.textContent!, /couldn’t be read/);

@@ -485,6 +485,14 @@ function syncResultPins() {
   const places = view === 'explore' ? searchPanel.pins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : view === 'trip' ? [] : routeAlongPins;
   mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
+/** Gives up what directions is still working on, as their view is left. */
+function leaveDirections() {
+  directions.cancelStopOrder();
+  if (!directions.planning) return;
+  directions.reset();
+  routeStatus.textContent = '';
+}
+
 function switchView(next: View, openPanel = true) {
   if (draftingSearch) updateBrowse();
   closeNearbyChooser();
@@ -496,11 +504,7 @@ function switchView(next: View, openPanel = true) {
     cancelPlaceSelection();
     clearAreaTrail();
     pendingRouteOrigin = undefined;
-    if (view === 'route') directions.cancelStopOrder();
-    if (view === 'route' && directions.planning) {
-      directions.reset();
-      routeStatus.textContent = '';
-    }
+    if (view === 'route') leaveDirections();
   }
   view = next;
   if (next !== 'route') routeSuggestions.close();

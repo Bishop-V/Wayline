@@ -356,7 +356,9 @@ async function tripWithStops(order: () => Promise<number[]>, { best = false, sta
     win.document.getElementById('route-' + side)!.setAttribute('value', side);
   });
   await panel.directions.run();
-  await tick();
+  // The button's code is fetched once there are stops to order.
+  for (let waited = 0; panel.hidden('route-order') && waited < 500; waited++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(panel.hidden('route-order'), false);
   const click = async (selector: string) => {
     (win.document.querySelector(selector) as unknown as HTMLElement).click();
     await tick();
