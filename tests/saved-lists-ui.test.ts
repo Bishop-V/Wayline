@@ -138,13 +138,11 @@ test('Import shows what a file holds, and saves it as a new list only when asked
   const picker = panel.querySelector<HTMLInputElement>('input[type="file"]')!;
   const choose = async (text: string) => {
     Object.defineProperty(picker, 'files', { value: [{ name: 'weekend.csv', size: text.length, text: () => Promise.resolve(text) }], configurable: true });
-    const status = document.getElementById('status')!;
-    status.textContent = '';
+    document.getElementById('status')!.textContent = '';
     picker.dispatchEvent(new Event('change'));
-    // The code that reads files is fetched at the first one, so wait for what comes of it.
-    for (let waited = 0; !status.textContent && !panel.querySelector('.saved-import-preview') && waited < 500; waited++) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    // The first choice also loads the file readers.
+    const answered = () => document.getElementById('status')!.textContent || panel.querySelector('.saved-import-summary');
+    for (let tries = 0; tries < 500 && !answered(); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
   };
   await choose('name,lat,lon\n"unclosed');
   assert.match(document.getElementById('status')!.textContent!, /couldn’t be read/);
@@ -155,4 +153,14 @@ test('Import shows what a file holds, and saves it as a new list only when asked
   panel.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
   assert.equal(kept().lists.at(-1)!.name, 'weekend');
   assert.equal(kept().lists.at(-1)!.entries[0].place.name, 'Pier');
+});
+
+test('Import is under the list of lists, not on one list’s page', () => {
+  const { view } = setup();
+  view.render();
+  const panel = document.getElementById('lists')!;
+  assert.ok(panel.querySelector('.saved-import'));
+  panel.querySelector<HTMLButtonElement>('.saved-lists .result-row')!.click();
+  assert.ok(panel.querySelector('.saved-list-page'));
+  assert.equal(panel.querySelector('.saved-import'), null);
 });

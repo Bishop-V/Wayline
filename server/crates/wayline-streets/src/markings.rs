@@ -18,6 +18,7 @@ enum Marking {
     Crossing(Crossing),
     Kerb(Kerb),
     Square(Styled<Line>),
+    Path(Styled<Line>),
     Garage(Garage),
 }
 
@@ -47,6 +48,10 @@ fn marking(feature: &Value) -> Option<Marking> {
         "path" if said("path") == Some("sidewalk") => Marking::Sidewalk(Walk {
             line: line()?,
             surface,
+        }),
+        "path" => Marking::Path(Styled {
+            of: line()?,
+            style: surface,
         }),
         "crossing" => Marking::Crossing(Crossing {
             line: line()?,
@@ -121,6 +126,12 @@ impl Markings {
                     ways.squares.extend(near(&square.of).map(|outline| Styled {
                         of: vec![outline],
                         style: square.style.clone(),
+                    }));
+                }
+                Marking::Path(path) => {
+                    ways.surfaced_paths.extend(near(&path.of).map(|of| Styled {
+                        of,
+                        style: path.style.clone(),
                     }));
                 }
                 Marking::Garage(garage) => {

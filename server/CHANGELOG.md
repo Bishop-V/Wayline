@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-29:** Run `wayline data sync` once after upgrading, so that parking spots with clipped corners stop drawing extra lines across their open ends; the `street-markings` stage version bumped to `9` and reruns automatically ([Moving a server](../docs/migration.md#clipped-corner-parking-spot-lines)).
 - **2026-12-29:** Run `wayline data sync` once after upgrading, so that speed bumps (`traffic_calming=*`) show on the web map; the `micro-details` stage version bumped to `2` and reruns automatically ([Moving a server](../docs/migration.md#speed-bumps-on-the-map)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that the entrances to parking garages show; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#entrances-to-parking-garages)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that manhole covers, planters, fountains and bike parking show close to street level; the new `micro-details` stage runs for it. If your settings list `data.stages`, add `micro-details` to them ([Moving a server](../docs/migration.md#micro-details-on-the-map)).

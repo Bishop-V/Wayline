@@ -10,6 +10,9 @@ import {
 import type { SavedList, SavedLists } from './saved-lists';
 import { action, element, iconAction, setControlLabel } from './ui';
 
+/** A read file waiting to be saved, with how many places one file may give. */
+type Found = Imported & { most: number };
+
 type Options = {
   /** The lists kept in this browser, and the places saved before lists existed. */
   read(): { stored: unknown; legacy: unknown };
@@ -48,7 +51,7 @@ export function savedListsView(options: Options) {
   let openList: string | undefined;
   let editing = false;
   /** What a chosen file held, shown until it is saved as a list or turned down. */
-  let importing: Imported | undefined;
+  let importing: Found | undefined;
   const saveButtons = new Set<{ place: Place; connected(): boolean; update(): void }>();
   let picker: { close(focus?: boolean): void; update(): void } | undefined;
 
@@ -241,32 +244,33 @@ export function savedListsView(options: Options) {
     picker.hidden = true;
     picker.addEventListener('change', () => {
       const file = picker.files?.[0];
-      if (file) void chooseFile(file).catch(() => { options.status.textContent = 'Import didn’t load. Try again.'; });
+      if (file) void chooseFile(file);
     });
     const button = action('Import', 'upload', () => { picker.value = ''; picker.click(); }, 'saved-import');
     return [button, picker];
   }
 
-  /** The most places one file may bring in, known once the code that reads files has loaded. */
-  let mostImported = 0;
-
   async function chooseFile(file: File) {
-    // Fetched when a file is chosen, so it doesn't hold up the app's start.
-    const { fileErrors, maxImportBytes, maxImportPlaces, readPlacesFile } = await import('./saved-import');
-    mostImported = maxImportPlaces;
+    // The file readers load when a file is first chosen, so they aren't part of starting up.
+    const files = await import('./saved-import').catch(() => undefined);
+    if (!files) {
+      options.status.textContent = 'Importing couldn’t be loaded. Check your connection and try again.';
+      return;
+    }
+    const { fileErrors, maxImportBytes, readPlacesFile } = files;
     const read = file.size > maxImportBytes ? { error: fileErrors.large }
       : await file.text().then((text) => readPlacesFile(text), () => ({ error: fileErrors.broken }));
     if ('error' in read) {
       options.status.textContent = read.error;
       return;
     }
-    importing = { ...read, name: read.name || file.name.replace(/\.[^.]*$/, '').slice(0, maxListName) };
+    importing = { ...read, most: files.maxImportPlaces, name: read.name || file.name.replace(/\.[^.]*$/, '').slice(0, maxListName) };
     editing = false;
     render();
     options.panel.querySelector<HTMLElement>('.saved-import-preview input')?.focus();
   }
 
-  function importPreview(found: Imported) {
+  function importPreview(found: Found) {
     const form = element('form', 'saved-list-editor saved-import-preview');
     form.setAttribute('aria-label', 'Import places');
     const count = found.entries.length;
@@ -274,7 +278,7 @@ export function savedListsView(options: Options) {
       placeCount(count) + ' found.',
       found.unplaced && placeCount(found.unplaced) + ' with no position in the file will be skipped; they aren’t looked up.',
       found.repeats && placeCount(found.repeats) + ' listed twice will be saved once.',
-      found.dropped && 'Only the first ' + mostImported + ' are taken; ' + found.dropped + ' more are left out.',
+      found.dropped && 'Only the first ' + found.most + ' are taken; ' + found.dropped + ' more are left out.',
     ].filter(Boolean).join(' ');
     const name = element('input');
     name.type = 'text';
@@ -399,7 +403,6 @@ export function savedListsView(options: Options) {
       action('Edit', 'pencil', () => { editing = true; render(); options.panel.querySelector<HTMLElement>('input')?.focus(); }),
       shownToggle(list),
       action('Export', 'download', () => exportList(list)),
-      ...importControl(),
     );
     if (!list.starter) {
       tools.append(action('Delete', 'trash-2', () => {
