@@ -1,6 +1,6 @@
 // Cute, simple, tag-driven micro-details close to street level: manhole covers, planters, fountains, bike parking and speed bumps.
 // The server's `micro-details` stage builds them in 0.05° grid cells.
-import type { Feature, Geometry } from 'geojson';
+import type { Feature, Geometry, Position } from 'geojson';
 import type { ExpressionSpecification, GeoJSONSource, GeoJSONSourceSpecification, LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
 import type { Theme } from './map-palette';
 import { asset } from './region';
@@ -87,6 +87,182 @@ export function microDetailsSourceEntry(enabled: boolean): Record<string, GeoJSO
   return { [microDetailsSource]: microDetailsSourceSpec({ type: 'FeatureCollection', features: [] }) };
 }
 
+const METRES_PER_DEGREE = 111_320;
+const SHARP_COS = Math.cos((75 * Math.PI) / 180);
+const CURVE_COS = Math.cos((5 * Math.PI) / 180);
+const STRAIGHT_COS = Math.cos((2 * Math.PI) / 180);
+
+type LocalPoint = [number, number];
+
+function turnCosine(a: LocalPoint, b: LocalPoint, c: LocalPoint): number | undefined {
+  const ux = b[0] - a[0];
+  const uy = b[1] - a[1];
+  const vx = c[0] - b[0];
+  const vy = c[1] - b[1];
+  const lu = Math.hypot(ux, uy);
+  const lv = Math.hypot(vx, vy);
+  if (lu < 1e-6 || lv < 1e-6) return undefined;
+  return Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (lu * lv)));
+}
+
+function projectLocal(pts: Position[]): { local: LocalPoint[]; lon0: number; lat0: number; scaleX: number } {
+  const n = pts.length;
+  let lon0 = 0;
+  let lat0 = 0;
+  for (const p of pts) {
+    lon0 += p[0];
+    lat0 += p[1];
+  }
+  lon0 /= n;
+  lat0 /= n;
+  const scaleX = METRES_PER_DEGREE * Math.cos((lat0 * Math.PI) / 180);
+  const local = pts.map((p): LocalPoint => [(p[0] - lon0) * scaleX, (p[1] - lat0) * METRES_PER_DEGREE]);
+  return { local, lon0, lat0, scaleX };
+}
+
+function unprojectLocal(local: LocalPoint[], lon0: number, lat0: number, scaleX: number): Position[] {
+  return local.map(([x, y]) => [lon0 + x / scaleX, lat0 + y / METRES_PER_DEGREE]);
+}
+
+function lerpPoint(a: LocalPoint, b: LocalPoint, t: number): LocalPoint {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+function hasCurve(local: LocalPoint[], closed: boolean): boolean {
+  const k = local.length;
+  const start = closed ? 0 : 1;
+  const end = closed ? k : k - 1;
+  for (let i = start; i < end; i++) {
+    const c = turnCosine(local[(i - 1 + k) % k], local[i], local[(i + 1) % k]);
+    if (c !== undefined && c > SHARP_COS && c < CURVE_COS) return true;
+  }
+  return false;
+}
+
+/** Clamped, corner-preserving Chaikin smoothing for manually-traced curved polygon rings. */
+export function smoothCurvedRing(ring: Position[], passes = 2): Position[] {
+  if (ring.length < 4) return ring;
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  if (first[0] !== last[0] || first[1] !== last[1]) return ring;
+  const pts = ring.slice(0, -1);
+  if (pts.length < 6 || pts.length > 200 || passes <= 0) return ring;
+
+  const { local, lon0, lat0, scaleX } = projectLocal(pts);
+  if (!hasCurve(local, true)) return ring;
+
+  let cur = local;
+  for (let pass = 0; pass < passes; pass++) {
+    const k = cur.length;
+    const pinned = cur.map((_, i) => {
+      const c = turnCosine(cur[(i - 1 + k) % k], cur[i], cur[(i + 1) % k]);
+      return c === undefined || c <= SHARP_COS || c >= STRAIGHT_COS;
+    });
+    const lens = cur.map((p, i) => {
+      const next = cur[(i + 1) % k];
+      return Math.hypot(next[0] - p[0], next[1] - p[1]);
+    });
+    const nextRing: LocalPoint[] = [];
+    for (let i = 0; i < k; i++) {
+      const length = lens[i];
+      if (length < 1e-6) continue;
+      const prevLen = lens[(i - 1 + k) % k];
+      const nextLen = lens[(i + 1) % k];
+      const nextIdx = (i + 1) % k;
+      let t0 = pinned[i] ? 0 : Math.min(0.25, (0.35 * prevLen) / length);
+      let t1 = pinned[nextIdx] ? 0 : Math.min(0.25, (0.35 * nextLen) / length);
+      if (t0 + t1 > 0.5) {
+        const s = 0.5 / (t0 + t1);
+        t0 *= s;
+        t1 *= s;
+      }
+      nextRing.push(pinned[i] ? cur[i] : lerpPoint(cur[i], cur[nextIdx], t0));
+      if (!pinned[nextIdx]) {
+        nextRing.push(lerpPoint(cur[i], cur[nextIdx], 1 - t1));
+      }
+    }
+    if (nextRing.length < 3) return ring;
+    cur = nextRing;
+  }
+
+  const out = unprojectLocal(cur, lon0, lat0, scaleX);
+  out.push(out[0]);
+  return out;
+}
+
+/** Clamped, corner-preserving Chaikin smoothing for manually-traced curved line strings. */
+export function smoothCurvedLine(line: Position[], passes = 2): Position[] {
+  if (line.length < 4 || line.length > 200 || passes <= 0) return line;
+  const { local, lon0, lat0, scaleX } = projectLocal(line);
+  if (!hasCurve(local, false)) return line;
+
+  let cur = local;
+  for (let pass = 0; pass < passes; pass++) {
+    const k = cur.length;
+    const pinned = cur.map((_, i) => {
+      if (i === 0 || i === k - 1) return true;
+      const c = turnCosine(cur[i - 1], cur[i], cur[i + 1]);
+      return c === undefined || c <= SHARP_COS || c >= STRAIGHT_COS;
+    });
+    const lens: number[] = [];
+    for (let i = 0; i < k - 1; i++) {
+      lens.push(Math.hypot(cur[i + 1][0] - cur[i][0], cur[i + 1][1] - cur[i][1]));
+    }
+    const nextLine: LocalPoint[] = [];
+    for (let i = 0; i < k - 1; i++) {
+      const length = lens[i];
+      if (length < 1e-6) continue;
+      const prevLen = i > 0 ? lens[i - 1] : length;
+      const nextLen = i + 1 < lens.length ? lens[i + 1] : length;
+      let t0 = pinned[i] ? 0 : Math.min(0.25, (0.35 * prevLen) / length);
+      let t1 = pinned[i + 1] ? 0 : Math.min(0.25, (0.35 * nextLen) / length);
+      if (t0 + t1 > 0.5) {
+        const s = 0.5 / (t0 + t1);
+        t0 *= s;
+        t1 *= s;
+      }
+      nextLine.push(pinned[i] ? cur[i] : lerpPoint(cur[i], cur[i + 1], t0));
+      if (!pinned[i + 1]) {
+        nextLine.push(lerpPoint(cur[i], cur[i + 1], 1 - t1));
+      }
+    }
+    nextLine.push(cur[k - 1]);
+    cur = nextLine;
+  }
+
+  return unprojectLocal(cur, lon0, lat0, scaleX);
+}
+
+/** Smooths manually-traced curved polygons and lines while leaving sharp corners and straight edges intact. */
+export function smoothMicroFeature(feature: Feature<Geometry, MicroDetailProps>): Feature<Geometry, MicroDetailProps> {
+  const { geometry } = feature;
+  if (geometry.type === 'Polygon') {
+    let changed = false;
+    const coordinates = geometry.coordinates.map((ring) => {
+      const next = smoothCurvedRing(ring);
+      if (next !== ring) changed = true;
+      return next;
+    });
+    return changed ? { ...feature, geometry: { ...geometry, coordinates } } : feature;
+  }
+  if (geometry.type === 'MultiPolygon') {
+    let changed = false;
+    const coordinates = geometry.coordinates.map((poly) =>
+      poly.map((ring) => {
+        const next = smoothCurvedRing(ring);
+        if (next !== ring) changed = true;
+        return next;
+      }),
+    );
+    return changed ? { ...feature, geometry: { ...geometry, coordinates } } : feature;
+  }
+  if (geometry.type === 'LineString') {
+    const coordinates = smoothCurvedLine(geometry.coordinates);
+    return coordinates !== geometry.coordinates ? { ...feature, geometry: { ...geometry, coordinates } } : feature;
+  }
+  return feature;
+}
+
 /** Wires cell loading on `moveend` and returns a handler to register images on `style.load`. */
 export function attachMicroDetails(map: MapLibreMap): (theme: Theme, pixelRatio: number) => void {
   let loadedKey: string | undefined;
@@ -98,7 +274,7 @@ export function attachMicroDetails(map: MapLibreMap): (theme: Theme, pixelRatio:
     if (key === loadedKey) return;
     loadedKey = key;
     const source = map.getSource(microDetailsSource) as GeoJSONSource | undefined;
-    source?.setData({ type: 'FeatureCollection', features });
+    source?.setData({ type: 'FeatureCollection', features: features.map(smoothMicroFeature) });
   }
 
   function refresh() {

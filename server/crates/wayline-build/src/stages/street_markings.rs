@@ -976,7 +976,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        8
+        9
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

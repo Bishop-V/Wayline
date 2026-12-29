@@ -114,12 +114,62 @@ fn corners(nodes: &[i64], places: &[[f64; 2]]) -> Vec<(i64, [f64; 2])> {
         .collect()
 }
 
+/// The two opposite-facing long sides of a spot, so clipped corners and open ends don't draw lines.
+/// Returns `None` for a shape without a clear pair of opposite parallel sides (such as a triangle).
+fn long_sides(corners: &[(i64, [f64; 2])]) -> Option<[usize; 2]> {
+    let count = corners.len();
+    let sides: Vec<([f64; 2], f64)> = (0..count)
+        .map(|i| {
+            let (_, a) = corners[i];
+            let (_, b) = corners[(i + 1) % count];
+            let v = [b[0] - a[0], b[1] - a[1]];
+            (v, v[0].hypot(v[1]))
+        })
+        .collect();
+    if count == 4 {
+        return Some(if sides[0].1 + sides[2].1 >= sides[1].1 + sides[3].1 {
+            [0, 2]
+        } else {
+            [1, 3]
+        });
+    }
+    if count < 4 {
+        return None;
+    }
+    let mut best: Option<(f64, [usize; 2])> = None;
+    for (i, &(va, la)) in sides.iter().enumerate() {
+        if la == 0.0 {
+            continue;
+        }
+        let (ux, uy) = (va[0] / la, va[1] / la);
+        for (j, &(vb, lb)) in sides.iter().enumerate().skip(i + 2) {
+            if i == 0 && j == count - 1 {
+                continue;
+            }
+            if lb == 0.0 {
+                continue;
+            }
+            let (vx, vy) = (vb[0] / lb, vb[1] / lb);
+            let dot = ux * vx + uy * vy;
+            let cross = (ux * vy - uy * vx).abs();
+            if dot < 0.0 && cross <= CORNER {
+                let sum = la + lb;
+                if best.is_none_or(|(best_sum, _)| sum > best_sum) {
+                    best = Some((sum, [i, j]));
+                }
+            }
+        }
+    }
+    best.map(|(_, pair)| pair)
+}
+
 /// A spot once its nodes have places.
 struct Placed<'a> {
     spot: &'a Spot,
     projection: Projection,
     outline: Vec<[f64; 2]>,
     corners: Vec<(i64, [f64; 2])>,
+    long_sides: Option<[usize; 2]>,
 }
 
 impl<'a> Placed<'a> {
@@ -128,11 +178,15 @@ impl<'a> Placed<'a> {
         let projection = Projection::new(outline[0]);
         let places: Vec<[f64; 2]> = outline.iter().map(|point| projection.to(*point)).collect();
         let corners = corners(&spot.nodes, &places);
-        (corners.len() >= 3).then_some(Self {
-            spot,
-            projection,
-            outline,
-            corners,
+        (corners.len() >= 3).then(|| {
+            let long_sides = long_sides(&corners);
+            Self {
+                spot,
+                projection,
+                outline,
+                corners,
+                long_sides,
+            }
         })
     }
 
@@ -142,17 +196,10 @@ impl<'a> Placed<'a> {
         (0..count).map(move |i| [self.corners[i], self.corners[(i + 1) % count]])
     }
 
-    /// Whether each side runs along the car: the first and third, or else the second and fourth.
-    /// All of them for a shape that isn't a spot's four corners.
+    /// Whether each side runs along the car: the two opposite-facing long sides when found, or
+    /// else all of them for a shape without a clear pair (such as a triangle).
     fn is_long(&self, side: usize) -> bool {
-        let lengths: Vec<f64> = self
-            .sides()
-            .map(|[(_, a), (_, b)]| (b[0] - a[0]).hypot(b[1] - a[1]))
-            .collect();
-        match lengths[..] {
-            [a, b, c, d] => (a + c >= b + d) == side.is_multiple_of(2),
-            _ => true,
-        }
+        self.long_sides.is_none_or(|pair| pair.contains(&side))
     }
 
     /// The lines painted round it that no spot before it has drawn. `sharing` says how many spots
