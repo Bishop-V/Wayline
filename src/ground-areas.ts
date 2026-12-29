@@ -9,6 +9,8 @@ import { streetTilesSource, streetTilesZoom } from './street-tiles';
 /** The one symbol layer that lies on the ground, under the streets' names and every pin. */
 export const spotSignLayer = 'parking_spot_signs';
 export const accessibleSpotImage = 'wayline-accessible-spot';
+export const garageSignImage = 'wayline-garage-entrance';
+const garageSignSize = 20;
 const pavingImage = (surface: PavedSurface | '') => 'wayline-paving-' + surface;
 
 /** The surfaces with a pattern of their own. The others are one flat colour. */
@@ -119,6 +121,29 @@ function drawAccessibleSpot(context: CanvasRenderingContext2D, theme: Theme) {
   context.stroke(new Path2D('M17 4a1 1 0 1 1-2 0a1 1 0 1 1 2 0M18 19l1-7l-6 1M5 8l3-3l5.5 3l-2.36 3.5M4.24 14.5a5 5 0 0 0 6.88 6M13.76 17.5a5 5 0 0 0-6.88-6'));
 }
 
+/** A small round parking sign, its letter drawn as strokes so no font is needed. */
+function drawGarageSign(context: CanvasRenderingContext2D, theme: Theme) {
+  const [face, ink] = theme === 'dark' ? ['#2b3442', '#c6d1dd'] : ['#ffffff', '#56677d'];
+  const middle = garageSignSize / 2;
+  context.fillStyle = face;
+  context.strokeStyle = ink;
+  context.lineWidth = 1.5;
+  context.beginPath();
+  context.arc(middle, middle, middle - 1, 0, Math.PI * 2);
+  context.fill();
+  context.stroke();
+  context.lineWidth = 2;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.beginPath();
+  context.moveTo(8, 14.5);
+  context.lineTo(8, 5.5);
+  context.lineTo(10.5, 5.5);
+  context.arc(10.5, 8.25, 2.75, -Math.PI / 2, Math.PI / 2);
+  context.lineTo(8, 11);
+  context.stroke();
+}
+
 /** The images those layers use, drawn at the map's pixel density. */
 export function groundAreaImages(theme: Theme, pixelRatio: number) {
   const image = (id: string, width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) => {
@@ -134,6 +159,7 @@ export function groundAreaImages(theme: Theme, pixelRatio: number) {
   const { surfaces } = mapPalette(theme);
   return [
     image(accessibleSpotImage, signSize, signSize, (context) => drawAccessibleSpot(context, theme)),
+    image(garageSignImage, garageSignSize, garageSignSize, (context) => drawGarageSign(context, theme)),
     ...pavedSurfaces.map((surface) => image(pavingImage(surface), paving[surface].width, paving[surface].height,
       (context) => paving[surface].draw(context, surfaces[surface][1]))),
   ];

@@ -117,6 +117,16 @@ impl Frame {
 pub fn read(ways: &mut Ways, frame: Frame, tile: &[u8], x: u32, y: u32) -> anyhow::Result<()> {
     let across = f64::from(1_u32 << BASEMAP_ZOOM);
     for layer in layers(tile)? {
+        if layer.name == b"pois" {
+            for feature in layer.features() {
+                let feature = feature?;
+                if feature.text("kind") == "parking" && feature.has("name") {
+                    let at = layer.point(feature.geometry, x, y, across)?;
+                    ways.car_parks.extend(at.map(|at| frame.metres(at)));
+                }
+            }
+            continue;
+        }
         if layer.name == b"landuse" {
             for feature in layer.features() {
                 let feature = feature?;
@@ -186,7 +196,7 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
                 rank,
                 layer: None,
             }),
-            (_, true) if lane => {}
+            (_, true) if lane => ways.tunnel_lanes.push(street),
             (_, true) => ways.tunnels.push(street),
             _ if lane => ways.lanes.push(street),
             _ => ways.streets.push(street),
@@ -306,12 +316,27 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     let mut tile = Writer::new(frame);
     for (name, areas) in [
         ("road", &shapes.road),
+        ("lane", &shapes.lane),
+        ("passage", &shapes.passage),
+        ("mouth", &shapes.mouth),
         ("kerb", &shapes.kerb),
         ("slope", &shapes.slope),
         ("tactile", &shapes.tactile),
     ] {
         tile.layer(name, |tile, layer| tile.areas(layer, areas, &[]));
     }
+    tile.layer("garage_side", |tile, layer| {
+        shapes
+            .garage_side
+            .iter()
+            .for_each(|line| tile.line(layer, line, &[]));
+    });
+    // A short line that starts at the sign's place: the map puts a point symbol at its start.
+    tile.layer("garage", |tile, layer| {
+        for [x, y] in &shapes.garage_sign {
+            tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
+        }
+    });
     tile.layer("sidewalk", |tile, layer| {
         for part in &shapes.sidewalk {
             tile.areas(layer, &part.of, &style(part.style.as_deref()));

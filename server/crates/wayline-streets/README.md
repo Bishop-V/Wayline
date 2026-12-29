@@ -11,6 +11,13 @@ Works out what lies on the ground of a street from its centre lines: the roadbed
 3. **Each bit of ground is one thing.** Sidewalks are cut by the roadbed, lowered kerbs are cut out of sidewalks along the lane's own sides, and crosswalks end at the curb. No two areas overlap, so the order they're drawn in can't change the picture.
 4. **Only the ground is joined.** A bridge or a tunnel is no part of the roadbed, but its first metres count as road while the corners and curbs are worked out, so no sidewalk runs across the start of a bridge.
 
+Around those:
+
+- **Bends are curved.** A street mapped with few points gets a curve where it turns gently, before it has its width. It passes a mapped point by a metre at most, sharper turns and junctions stay, and lines cut at a tile's edge get the same curve.
+- **No slivers.** Ground narrower than 2 metres between roads or lanes side by side is road, and the ends of medians are round.
+- **Lanes have a shape too,** outside the roadbed and the sidewalks. The web app draws the basemap's road lines narrower from zoom 17, so their corners stay inside the curves.
+- **A sidewalk goes on to its crosswalk.** Where a mapped one ends at a crossing and the curb there has none, the curb carries it on for up to 14 metres, and the kerb is lowered at both ends.
+
 A tile's shapes depend only on the streets within 60 metres of it, never on what someone is looking at.
 
 ### Worked out when asked for
@@ -23,21 +30,32 @@ Measured on Vancouver to New Westminster, 624 tiles over some 100 square kilomet
 
 ### Bridges
 
-The basemap says that a street is on a bridge, but not how high. What it keeps is where lines meet: two bridges that cross without a shared point are over each other. The one on top is the one with the higher `layer`, where that is known, and otherwise a ramp, then the higher class of road. Each bridge has an edge down both sides, open where another bridge joins it and fading out where it comes down to the ground.
+The basemap says that a street is on a bridge, but not how high. What it keeps is where lines meet: two bridges that cross without a shared point are over each other. The one on top is the one with the higher `layer`, where that is known, and otherwise a ramp, then the higher class of road. Each bridge has an edge down both sides, open where another bridge joins it and fading out where it comes down to the ground. A footbridge the map has no outline for gets one as wide as its paths.
+
+### Entrances to parking garages
+
+The street markings give each entrance to an underground or multi-storey car park (`amenity=parking_entrance`) and the nodes next to it on the lane through it. The lane is followed up to 25 m past the wall, or 8 m is drawn where there is none, and only what is inside a building shows, in the `passage` layer with its sides in `garage_side`. The `garage` layer has a short line at each entrance, and the map puts its sign at the line's start. A car park with a name within 40 m has a sign of its own on the map, so no second one is drawn.
+
+### Passages
+
+The map marks a way through a building as a tunnel. A tunnel of at most 60 metres that is mostly inside a building, with a way on the ground at both mouths, is drawn on the ground up to the walls and faintly over the building, bending into the way at each mouth, with the square ends of the map's own lines painted over. Other tunnels are left as they are.
 
 ## Where things are
 
 - `lib.rs`: what goes in, what comes out, and the steps between
+- `bends.rs`: curves where lines were mapped with corners
 - `roadbed.rs`: the streets as one shape, with round corners
 - `curb.rs`: which stretches of curb have a sidewalk
 - `slab.rs`: the lines between slabs
 - `kerb.rs`: kerbs lowered for lanes, and for people where that is mapped
 - `crossing.rs`: crosswalks
 - `deck.rs`: bridges
+- `passage.rs`: lanes and streets through buildings
 - `walkway.rs`: the paths on bridges
 - `plane.rs`: polygons and lines in metres, on `i_overlay`
 - `tile.rs`: reading the basemap's tiles at zoom 15 and writing tiles at zoom 16
 - `markings.rs`: reading the street markings
+- `garage.rs`: the entrances to parking garages
 - `source.rs`: a tile from the files a server has, and the tiles kept
 - `mvt.rs`: the vector tile format
 

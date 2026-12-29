@@ -50,6 +50,8 @@ const TOUCH: f64 = 0.4;
 const LAP: f64 = 1.2;
 /// The smallest hole a whole bridge has, in square metres.
 const SPECK: f64 = 12.0;
+/// How much wider than its path a footbridge's own outline is, so the edges show outside it.
+const RIM: f64 = 0.8;
 /// The share of a street or path that has to be on an outline for it to be the bridge's.
 const CARRIED: f64 = 0.8;
 /// How far to both sides of a street a whole bridge that comes down with it has no edges.
@@ -365,7 +367,8 @@ impl Edge {
 /// whole units is taken again and again, for as long as it stays on the line.
 fn fade_in(line: Line, fade: f64, size: f64) -> (Vec<(Line, u8)>, Line) {
     let mut out = Vec::new();
-    if fade <= 0.0 {
+    // The fade at the other end may have taken all of the line but a point.
+    if fade <= 0.0 || line.len() < 2 {
         return (out, line);
     }
     let measured = Measured::new(&line);
@@ -526,6 +529,28 @@ fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 2] {
     [union(&shapes(low).collect()), union(&high)]
 }
 
+/// Where a footbridge has no outline on the map, one as wide as its paths, so it has edges like any
+/// bridge. A path beside a bridge of streets, or on one with an outline, is that bridge's. Those of
+/// one that passes under a street are low, so it stays hidden there.
+fn footbridges(ways: &Ways, decks: &[Deck], mapped: &[Shape]) -> [Vec<Shape>; 2] {
+    let streets = |deck: &Deck| stroke(&deck.street.line, deck.street.width);
+    let streets = union(&decks.iter().flat_map(streets).collect());
+    let mut taken = grow(&streets, BESIDE);
+    taken.extend_from_slice(mapped);
+    let taken = Cutter::new(&union(&taken));
+    let free = ways
+        .walkways
+        .iter()
+        .filter(|path| path.of.len() >= 2 && share(&path.of, &taken) < 0.5);
+    let drawn = free
+        .flat_map(|path| stroke(&path.of, WALKWAY + RIM))
+        .collect();
+    let (low, high): (Vec<Shape>, Vec<Shape>) = closed(&drawn)
+        .into_iter()
+        .partition(|shape| total(&intersection(&vec![shape.clone()], &streets)) > UNDER);
+    [low, high]
+}
+
 /// The bridge with this outline and all that it carries. The map draws streets and sidewalks a
 /// little wider than some bridges, and the edges have to go round them.
 fn carrying(outline: Shape, ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
@@ -574,12 +599,17 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     }
     let down = down(ways, &decks);
     let landings = landings(ways, &decks, &down, road);
-    let [low, high] = outlines(ways, &decks);
+    let [mut low, high] = outlines(ways, &decks);
+    let mapped: Vec<Shape> = low.iter().chain(&high).cloned().collect();
+    let [low_paths, high_paths] = footbridges(ways, &decks, &mapped);
+    low.extend(low_paths);
+    let low = union(&low);
     // The parts of a bridge can be mapped one by one, with a slit between them.
-    let high: Vec<Shape> = closed(&high)
+    let mut high: Vec<Shape> = closed(&high)
         .into_iter()
         .flat_map(|outline| carrying(outline, ways, &decks))
         .collect();
+    high.extend(high_paths);
     let covered = closed(&high);
     let carried = Cutter::new(&grow(&covered, 0.2));
     let (joins, walkway) = paths(ways, &low, &covered);

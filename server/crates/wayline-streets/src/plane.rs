@@ -18,7 +18,7 @@ pub type Line = Vec<Point>;
 pub type Shape = Vec<Line>;
 
 /// How finely round joins turn, in radians a step.
-const ROUND: f64 = 0.16;
+pub(crate) const ROUND: f64 = 0.16;
 
 pub(crate) fn sub(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1]]
@@ -177,6 +177,25 @@ pub(crate) fn grow(shapes: &Vec<Shape>, distance: f64) -> Vec<Shape> {
     }
     shapes.outline(&OutlineStyle::new(distance).line_join(LineJoin::Round(ROUND)))
 }
+/// The shapes with every inner corner rounded to `radius`: grown, then shrunk, in arcs of
+/// `step` radians.
+pub(crate) fn closed(shapes: &Vec<Shape>, radius: f64, step: f64) -> Vec<Shape> {
+    let round = |by: f64| OutlineStyle::new(by).line_join(LineJoin::Round(step));
+    shapes.outline(&round(radius)).outline(&round(-radius))
+}
+/// The shapes with the gaps under twice `reach` filled. Its corners are cut flat, which is far
+/// cheaper than rounding them when only the gaps are wanted.
+pub(crate) fn gaps(shapes: &Vec<Shape>, reach: f64) -> Vec<Shape> {
+    if shapes.is_empty() {
+        return Vec::new();
+    }
+    let flat = |by: f64| OutlineStyle::new(by).line_join(LineJoin::Bevel);
+    let closed = shapes.outline(&flat(reach)).outline(&flat(-reach));
+    difference(&closed, shapes)
+        .into_iter()
+        .filter(|shape| area(shape) > 0.05)
+        .collect()
+}
 /// A line with how far along it each of its points is.
 pub(crate) struct Measured<'a> {
     pub(crate) points: &'a Line,
@@ -195,6 +214,9 @@ impl<'a> Measured<'a> {
         self.at[self.at.len() - 1]
     }
     pub(crate) fn point(&self, far: f64) -> Point {
+        if let [only] = self.points[..] {
+            return only;
+        }
         let far = far.clamp(0.0, self.total());
         let i = self.at.partition_point(|d| *d <= far);
         let i = i.clamp(1, self.points.len() - 1);

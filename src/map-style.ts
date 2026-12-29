@@ -8,7 +8,7 @@ import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import {
-  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetGroundLayers, streetPathLayers, streetTilesSource,
+  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetTilesSource,
   streetTilesSpec, streetTilesZoom, trailShare,
 } from './street-tiles';
 import { mapLabelLanguage } from './language';
@@ -853,7 +853,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const isBuilding = ({ id }: LayerSpecification) => id === 'buildings' || id === 'building_parts';
   const buildings = styled.filter(isBuilding);
   const uncovered = styled.filter((layer) => !isBuilding(layer));
-  uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0, ...buildings);
+  uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0, ...buildings, ...streetPassageLayers(palette, lazyDetails));
   styled.splice(0, styled.length, ...uncovered);
   styled.push(...arrowClearLayers());
   // Routes run over the water and under every bridge, pier, road and name.
@@ -895,6 +895,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   if (sideStreetsArchive) styled.splice(styled.findIndex((layer) => 'source-layer' in layer && layer['source-layer'] === 'roads'), 0,
     sideStreetsLayer(palette.minor_far));
   startRoadsPastWorldView(styled);
+  narrowUnderStreetTiles(styled, lazyDetails);
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),

@@ -217,3 +217,45 @@ pub(crate) fn crossings(ways: &Ways, road: &Cutter) -> Vec<Crossing> {
         })
         .collect()
 }
+
+/// A mapped sidewalk ends at a crossing when its end is this close to the crossing's,
+const JOINED: f64 = 0.8;
+/// and that end is the crosswalk's when it is this close to it.
+const OF_IT: f64 = 6.0;
+
+/// Where the crosswalks that a mapped sidewalk ends at meet the curb: the sidewalk's side first,
+/// then the far one.
+pub(crate) fn walked_to(ways: &Ways, crosswalks: &[Crossing]) -> Vec<(Point, Point)> {
+    let ends = |line: &Line| [line[0], line[line.len() - 1]];
+    let lines = |line: &&Line| line.len() >= 2;
+    let crossed: Vec<Point> = ways
+        .crossings
+        .iter()
+        .map(|crossing| &crossing.line)
+        .filter(lines)
+        .flat_map(ends)
+        .collect();
+    let joints: Vec<Point> = ways
+        .sidewalks
+        .iter()
+        .map(|walk| &walk.line)
+        .filter(lines)
+        .flat_map(ends)
+        .filter(|end| crossed.iter().any(|p| length(sub(*p, *end)) < JOINED))
+        .collect();
+    let mut out = Vec::new();
+    for crosswalk in crosswalks {
+        let [a, b] = [crosswalk.line[0], crosswalk.line[1]];
+        let Some(way) = unit(sub(b, a)) else {
+            continue;
+        };
+        // Back on the curb, which the paint stops short of.
+        let curbs = [along(a, way, -GUTTER), along(b, way, GUTTER)];
+        for (near, far) in [(curbs[0], curbs[1]), (curbs[1], curbs[0])] {
+            if joints.iter().any(|p| length(sub(*p, near)) < OF_IT) {
+                out.push((near, far));
+            }
+        }
+    }
+    out
+}

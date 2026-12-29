@@ -1,5 +1,6 @@
 import { addProtocol } from 'maplibre-gl';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, VectorSourceSpecification } from 'maplibre-gl';
+import { garageSignImage } from './ground-areas';
 import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
 import type { mapPalette } from './map-palette';
 import { asset, serverData } from './region';
@@ -121,11 +122,46 @@ const joint = (id: string, color: string | ExpressionSpecification, filter: Expr
   line(id, 'joint', { 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 17.5, 0.75, 18.5, 1, 20, 1.8] },
     { minzoom: 17.5, filter });
 
+/** The basemap's roads that the streets' tiles draw over again, on the ground and on bridges. */
+const redrawn = /^roads_(?:bridges_)?(?:other|minor|minor_service|minor_access|link|major|highway)(?:_casing(?:_early|_late)?)?(?:_overview)?$/;
+/** How wide such a line stays under them: its corners then stay inside their curves. */
+const UNDER = 0.7;
+
+/** A width that grows with the zoom, as it is up to just short of the streets' tiles and `UNDER` of that from there. */
+function narrowed(width: unknown) {
+  const [how, curve, input, ...rest] = width as [string, ['exponential', number], unknown, ...unknown[]];
+  const stops = Array.from({ length: rest.length / 2 }, (_, i) => [rest[2 * i] as number, rest[2 * i + 1]] as const);
+  const at = (zoom: number) => {
+    const next = stops.findIndex(([z]) => z >= zoom);
+    if (next <= 0) return stops[next < 0 ? stops.length - 1 : 0][1];
+    const [[z0, from], [z1, to]] = [stops[next - 1], stops[next]];
+    const t = (curve[1] ** (zoom - z0) - 1) / (curve[1] ** (z1 - z0) - 1);
+    return ['+', ['*', from, 1 - t], ['*', to, t]];
+  };
+  const full = streetTilesZoom - 0.1;
+  const under = (value: unknown) => ['*', value, UNDER];
+  return [how, curve, input,
+    ...stops.filter(([zoom]) => zoom < full).flat(), full, at(full), streetTilesZoom, under(at(streetTilesZoom)),
+    ...stops.filter(([zoom]) => zoom > streetTilesZoom).flatMap(([zoom, value]) => [zoom, under(value)])] as ExpressionSpecification;
+}
+
+/** Narrows the basemap's road lines where the streets' tiles lie over them. They stay, for a view whose tiles haven't come.
+ *  A style without `tiles` is left as it is. */
+export function narrowUnderStreetTiles(layers: LayerSpecification[], tiles: boolean) {
+  for (const layer of tiles ? layers : []) {
+    if (layer.type !== 'line' || !redrawn.test(layer.id)) continue;
+    const key = layer.paint!['line-gap-width'] !== undefined ? 'line-gap-width' : 'line-width';
+    layer.paint = { ...layer.paint, [key]: narrowed(layer.paint![key]) };
+  }
+}
+
 /** The ground of the streets, over the basemap's own lines for them. `lots` go over the road and under the sidewalks. */
 export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] = []): LayerSpecification[] {
   return [
     // Drawn by nobody: it only has the map ask for the tiles.
     { id: 'street_ready', type: 'fill', source: streetTilesSource, 'source-layer': 'road', minzoom: aheadZoom, maxzoom: streetTilesZoom, paint: { 'fill-opacity': 0 } },
+    area('street_lane', 'lane', palette.streetClose),
+    area('street_mouth', 'mouth', palette.earth),
     area('street_road', 'road', palette.streetClose),
     ...lots,
     line('street_sidewalk_edge', 'edge', { 'line-color': palette.sidewalkEdge, 'line-width': 1.6 }),
@@ -137,6 +173,25 @@ export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] 
     joint('street_joint', palette.sidewalkJoint, ['!', ['has', 'style']]),
     joint('street_joint_wing', palette.kerbWing, ['==', ['get', 'style'], 'wing']),
     joint('street_joint_surface', surface(palette, 1, palette.sidewalkJoint), ['all', ['has', 'style'], ['!=', ['get', 'style'], 'wing']]),
+  ];
+}
+
+/** A way through a building, faint over it: the ground under it is drawn with the streets. */
+export function streetPassageLayers(palette: Palette, closeTiles: boolean): LayerSpecification[] {
+  if (!closeTiles) return [];
+  const through = area('street_passage', 'passage', palette.streetClose);
+  return [
+    { ...through, paint: { 'fill-color': palette.streetClose, 'fill-opacity': 0.45 } } as LayerSpecification,
+    // The sides of the driveway under a parking garage's entrance, dashed as what is out of sight.
+    {
+      id: 'street_garage_sides', type: 'line', source: streetTilesSource, 'source-layer': 'garage_side', minzoom: streetTilesZoom,
+      paint: { 'line-color': palette.streetGarageSide, 'line-width': 1.2, 'line-dasharray': [3, 2.5] },
+    },
+    // The sign at the entrance. It is below every name in the style, so names are placed first and it gives way to them.
+    {
+      id: 'street_garage_signs', type: 'symbol', source: streetTilesSource, 'source-layer': 'garage', minzoom: 17.5,
+      layout: { 'icon-image': garageSignImage, 'symbol-placement': 'point', 'icon-rotation-alignment': 'viewport' },
+    },
   ];
 }
 
