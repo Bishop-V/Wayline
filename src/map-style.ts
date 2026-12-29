@@ -381,6 +381,13 @@ const isMainlineRail: ExpressionSpecification = ['==', ['get', 'kind_detail'], '
 const raisedCasings = ['roads_major_casing_early', 'roads_highway_casing_early'];
 const stackedRoad = /^roads_(?:bridges|tunnels)_/;
 
+/** What footpaths are made of. Phones have no street tiles, so theirs is a line of its own from the street markings. */
+function pathSurfaces(palette: ReturnType<typeof mapPalette>, web: boolean): LayerSpecification[] {
+  if (web) return streetPathSurfaces(palette);
+  return surfaceLayers({ id: 'path_surface', type: 'line', source: streetMarkingsSource, minzoom: streetTilesZoom,
+    filter: ['all', ['==', ['get', 'marking'], 'path'], ['==', ['get', 'path'], 'footpath']] }, palette, 'footpath');
+}
+
 /**
  * `webPins` is false for the native apps, which draw the basemap's own sprite icons for places.
  * `lazyDetails` starts the traffic light, parking and street marking sources empty, for the web map to fill as the view
@@ -826,9 +833,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...(lazyDetails ? [...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
     ...pedestrianEdges,
     ...footpathFills,
-    // Phones have no street tiles, so theirs is a line of its own from the street markings.
-    ...(lazyDetails ? streetPathSurfaces(palette) : surfaceLayers(ground('path_surface', streetMarkingsSource, streetTilesZoom,
-      ['==', ['get', 'marking'], 'path'], ['==', ['get', 'path'], 'footpath']), palette, 'footpath')),
+    ...pathSurfaces(palette, lazyDetails),
     ...onlyIf(lazyDetails, squareLayers(theme)),
     // What a square has laid into it in something else.
     ...onlyIf(lazyDetails, surfaceLayers(ground('square_paths', streetTilesSource, streetTilesZoom, ['has', 'surface']), palette, 'footpath')
