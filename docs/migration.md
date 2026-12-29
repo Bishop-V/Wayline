@@ -488,6 +488,13 @@ A new stage, `micro-details`, gathers manhole covers, planters, fountains and pu
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new stage runs by itself. If the settings have a `data.stages` list, it needs `"micro-details"`.
 2. **Check:** the sync's log has a line `wrote micro detail cells` with how many of each it found. `/maps/micro-details/cells.json` on your site lists the cells.
 
+## Speed bumps on the map
+
+The `micro-details` stage now gathers speed bumps (`traffic_calming=*`) with style and road-bearing properties so the web map draws matching pavement-aligned graphics (plus ground shapes for mapped tables and calming strips). The stage version bumped from `1` to `2`. After upgrading:
+
+1. **Rebuild the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `micro-details` stage reruns automatically.
+2. **Check:** the sync's log line `wrote micro detail cells` includes a `speed_bumps` count.
+
 ## Explicit pedestrian kerbs in the street markings
 
 The `street-markings` stage now writes explicitly mapped lowered and flush pedestrian kerbs (`barrier=kerb` or `highway=crossing` with `kerb=lowered` or `kerb=flush`), along with `tactile_paving=yes`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself. Until then, no pedestrian curb ramps are drawn on crosswalks.
