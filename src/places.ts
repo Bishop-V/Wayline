@@ -558,7 +558,8 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
       limit: '500',
     }, { signal: AbortSignal.timeout(8000) });
     const places = answer.places.flatMap((summary) => summaryPlace(summary) ?? []);
-    if (answer.partial || (narrowed && answer.more)) partialBrowse.add(places);
+    if (answer.partial) partialBrowse.add(places);
+    if (narrowed && answer.more) partialBrowse.add(places);
     return places;
   } catch {
     return unansweredBrowse as Place[];
