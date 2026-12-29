@@ -122,11 +122,45 @@ const joint = (id: string, color: string | ExpressionSpecification, filter: Expr
   line(id, 'joint', { 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 17.5, 0.75, 18.5, 1, 20, 1.8] },
     { minzoom: 17.5, filter });
 
+/** The basemap's roads that the streets' tiles draw over again, on the ground and on bridges. */
+const redrawn = /^roads_(?:bridges_)?(?:other|minor|minor_service|minor_access|link|major|highway)(?:_casing(?:_early|_late)?)?(?:_overview)?$/;
+/** How wide such a line stays under them: its corners then stay inside their curves. */
+const UNDER = 0.7;
+
+/** A width that grows with the zoom, as it is up to just short of the streets' tiles and `UNDER` of that from there. */
+function narrowed(width: unknown) {
+  const [how, curve, input, ...rest] = width as [string, ['exponential', number], unknown, ...unknown[]];
+  const stops = Array.from({ length: rest.length / 2 }, (_, i) => [rest[2 * i] as number, rest[2 * i + 1]] as const);
+  const at = (zoom: number) => {
+    const next = stops.findIndex(([z]) => z >= zoom);
+    if (next <= 0) return stops[next < 0 ? stops.length - 1 : 0][1];
+    const [[z0, from], [z1, to]] = [stops[next - 1], stops[next]];
+    const t = (curve[1] ** (zoom - z0) - 1) / (curve[1] ** (z1 - z0) - 1);
+    return ['+', ['*', from, 1 - t], ['*', to, t]];
+  };
+  const full = streetTilesZoom - 0.1;
+  const under = (value: unknown) => ['*', value, UNDER];
+  return [how, curve, input,
+    ...stops.filter(([zoom]) => zoom < full).flat(), full, at(full), streetTilesZoom, under(at(streetTilesZoom)),
+    ...stops.filter(([zoom]) => zoom > streetTilesZoom).flatMap(([zoom, value]) => [zoom, under(value)])] as ExpressionSpecification;
+}
+
+/** Narrows the basemap's road lines where the streets' tiles lie over them. They stay, for a view whose tiles haven't come.
+ *  A style without `tiles` is left as it is. */
+export function narrowUnderStreetTiles(layers: LayerSpecification[], tiles: boolean) {
+  for (const layer of tiles ? layers : []) {
+    if (layer.type !== 'line' || !redrawn.test(layer.id)) continue;
+    const key = layer.paint!['line-gap-width'] !== undefined ? 'line-gap-width' : 'line-width';
+    layer.paint = { ...layer.paint, [key]: narrowed(layer.paint![key]) };
+  }
+}
+
 /** The ground of the streets, over the basemap's own lines for them. `lots` go over the road and under the sidewalks. */
 export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] = []): LayerSpecification[] {
   return [
     // Drawn by nobody: it only has the map ask for the tiles.
     { id: 'street_ready', type: 'fill', source: streetTilesSource, 'source-layer': 'road', minzoom: aheadZoom, maxzoom: streetTilesZoom, paint: { 'fill-opacity': 0 } },
+    area('street_lane', 'lane', palette.streetClose),
     area('street_mouth', 'mouth', palette.earth),
     area('street_road', 'road', palette.streetClose),
     ...lots,

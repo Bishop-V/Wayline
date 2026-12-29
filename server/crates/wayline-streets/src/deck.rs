@@ -389,7 +389,7 @@ impl Edge {
 /// whole units is taken again and again, for as long as it stays on the line.
 fn fade_in(line: Line, fade: f64, size: f64) -> (Vec<(Line, u8)>, Line) {
     let mut out = Vec::new();
-    // The other end's fade can use up all of a short edge, which leaves one point of it.
+    // The fade at the other end may have taken all of the line but a point.
     if fade <= 0.0 || line.len() < 2 {
         return (out, line);
     }
