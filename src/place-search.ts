@@ -35,6 +35,18 @@ for (const [kind, names] of Object.entries({
 }
 browseTerms.set('pizza', { category: 'food', cuisine: 'pizza' });
 
+/** The words for one cuisine: alone, and with "food" or "restaurant" after it. */
+const cuisinePhrases = (cuisine: string) => [cuisine, cuisine + ' food', cuisine + ' restaurant', cuisine + ' restaurants'];
+
+// Kinds of food people ask for anywhere. A site whose server lists places has no list of its own to learn them
+// from. They count only as written: "vegas" is not a way to spell vegan. A word that is also a town, such as
+// "sandwich", is left out.
+const commonCuisines = new Map<string, BrowseTerm>(['vegan', 'vegetarian', 'sushi', 'ramen', 'noodle', 'burger',
+  'seafood', 'donut', 'breakfast', 'chinese', 'french', 'greek', 'indian', 'italian', 'japanese',
+  'korean', 'lebanese', 'mediterranean', 'mexican', 'portuguese', 'thai', 'vietnamese']
+  .flatMap((cuisine) => cuisinePhrases(cuisine).map((term) => [term, { cuisine }])));
+for (const cuisine of ['burger', 'noodle', 'donut']) commonCuisines.set(cuisine + 's', { cuisine });
+
 function plural(value: string) {
   if (/[^aeiou]y$/.test(value)) return value.slice(0, -1) + 'ies';
   if (/(?:ch|sh|ss|x|z)$/.test(value)) return value + 'es';
@@ -51,7 +63,7 @@ export function loadBrowseTerms() {
       for (const term of [name, plural(name)]) if (!terms.has(term)) terms.set(term, { kind });
     }
     for (const cuisine of new Set(places.flatMap((place) => cuisineTerms(place.cuisine)))) {
-      for (const term of [cuisine, cuisine + ' food', cuisine + ' restaurant', cuisine + ' restaurants']) {
+      for (const term of cuisinePhrases(cuisine)) {
         if (!terms.has(term)) terms.set(term, { cuisine });
       }
     }
@@ -96,7 +108,7 @@ function similarTerm(query: string, terms: Map<string, BrowseTerm>) {
 /** Whether the words only name a kind of place with a letter put right, as "resturants" does, and "paris" (parks). */
 export function isCorrectedTerm(input: string, terms: Map<string, BrowseTerm>) {
   const name = normalize(input);
-  return !terms.has(name) && Boolean(similarTerm(name, terms));
+  return !terms.has(name) && !commonCuisines.has(name) && Boolean(similarTerm(name, terms));
 }
 
 /** "24 hour pharmacy", "gas open 24 hours", "24/7 gym". */
@@ -111,7 +123,7 @@ export function parseBrowseQuery(input: string, terms = browseTerms): BrowseQuer
   const near = location && normalize(location[2]) ? location[2].trim() : undefined;
   const remaining = normalize(location ? location[1] ?? '' : query);
   const name = remaining.replace(/^open | open$/g, '');
-  const term = terms.get(name) ?? similarTerm(name, terms);
+  const term = terms.get(name) ?? commonCuisines.get(name) ?? similarTerm(name, terms);
   if (remaining && !term) return;
   if (!term && !openNow && !nearMe) return;
   return { ...term, ...(allDay ? { allDay } : {}), nearMe: nearMe && !near, openNow: openNow || remaining !== name, ...(near ? { near } : {}) };

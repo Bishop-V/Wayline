@@ -2,7 +2,7 @@ import { formatRoundedDistance } from './distance-units';
 import { decodeLine } from './motis';
 import type { Journey, RouteOptions } from './motis';
 import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
-import { browseCandidates, categories, cuisineTerms, kindLabel, normalize, osmFeature, unansweredBrowse } from './places';
+import { browseCandidates, categories, cuisineTerms, kindLabel, namedAfter, normalize, osmFeature, unansweredBrowse } from './places';
 import type { BrowseQuery, Place, Point } from './places';
 import { poiIcon } from './poi-symbols';
 import {
@@ -39,8 +39,6 @@ export type AlongRouteInput = {
   onRefine?: (matches: RoutePlaceMatch<Place>[]) => void;
 };
 
-const foodAndDrinkKinds = new Set<string>([...categories.food.kinds, ...categories.coffee.kinds, ...categories.bars.kinds, 'ice_cream', 'bakery']);
-
 export function journeyRouteLine(journey: Journey) {
   return buildRouteLine(journey.legs.map((leg) => decodeLine(leg.legGeometry)));
 }
@@ -50,7 +48,7 @@ function matchesBrowseQuery(place: Place, query: BrowseQuery) {
   if (query.kind && place.kind !== query.kind) return false;
   if (kinds && !kinds.includes(place.kind)) return false;
   if (query.cuisine && !cuisineTerms(place.cuisine).includes(query.cuisine)
-    && !(foodAndDrinkKinds.has(place.kind) && ` ${normalize(place.name)} `.includes(` ${query.cuisine} `))) {
+    && !namedAfter(place, query.cuisine)) {
     return false;
   }
   return true;
