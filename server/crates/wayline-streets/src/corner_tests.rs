@@ -65,6 +65,16 @@ fn a_lane_that_ends_beside_another_slants_into_it() {
     let top = top.flatten().flatten().filter(|p| p[0] > -0.8);
     assert!(top.map(|p| p[1]).fold(0.0, f64::max) < 2.6);
     assert!(edged(&drawn, -20.0, 3.8) && edged(&drawn, 10.0, 2.0));
+    // Where the two edges meet they are one line, so their shadow has no nick.
+    let mut lines = drawn.bridge.iter().flat_map(|bridge| &bridge.edge);
+    assert!(lines.any(|edge| {
+        let reaches = |x: f64| {
+            edge.line
+                .iter()
+                .any(|p| (p[0] - x).abs() < 1.0 && p[1] > 1.5)
+        };
+        reaches(-24.0) && reaches(30.0)
+    }));
     // And the other lane's edge is whole where it lands.
     assert!((-30..=20).all(|x| edged(&drawn, f64::from(x) / 10.0, -2.0)));
     assert!((1..=20).all(|x| edged(&drawn, f64::from(x) / 10.0, 2.0)));
@@ -88,4 +98,30 @@ fn lanes_side_by_side_have_no_edge_between_them() {
     assert!((-20..10).all(|x| !edged(&drawn, f64::from(x), 1.0)));
     assert!((-20..10).all(|x| !edged(&drawn, f64::from(x), -1.0)));
     assert!(edged(&drawn, 0.0, 3.0) && edged(&drawn, 0.0, -3.0));
+}
+
+/// Three aisles mapped on top of one another, one of which stops partway: the outer edges run on.
+#[test]
+fn an_edge_beside_a_lane_that_stops_is_whole() {
+    let drawn = drawn(vec![
+        wide(&[[-40.0, 0.0], [40.0, 0.0]], 4.7),
+        wide(&[[-40.0, 2.0], [10.0, 2.0], [14.0, 1.2], [40.0, 1.2]], 4.7),
+        wide(&[[-5.0, 2.5], [40.0, 2.5]], 4.7),
+    ]);
+    assert!((-30..=30).all(|x| edged(&drawn, f64::from(x), -2.35)));
+    assert!((-30..=30).all(|x| !edged(&drawn, f64::from(x), 0.0)));
+}
+
+/// Two copies of one aisle a few centimetres apart don't erase each other's edges.
+#[test]
+fn copies_of_a_lane_keep_one_edge_along_each_side() {
+    let drawn = drawn(vec![
+        wide(&[[-40.0, 0.0], [40.0, 0.0]], 4.7),
+        wide(
+            &[[-40.0, -7.0], [-34.0, 0.03], [34.0, 0.03], [40.0, 7.0]],
+            4.7,
+        ),
+    ]);
+    assert!((-25..=25).all(|x| edged(&drawn, f64::from(x), -2.34)));
+    assert!((-25..=25).all(|x| edged(&drawn, f64::from(x), 2.36)));
 }

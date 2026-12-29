@@ -332,6 +332,8 @@ function toCloseColor(color: unknown, palette: ReturnType<typeof mapPalette>): E
   }
   return ['step', ['zoom'], color, closeColorZooms[1], close] as ExpressionSpecification;
 }
+/** The basemap's lines of a bridge: its edges, shadows and deck. */
+const givesWayToDecks = (id: string) => /^roads_bridges_\w+_(?:casing|shadow)$/.test(id) || closeBridgeFills.test(id);
 /** Ambient elevation drop shadow drawn beneath bridge parapet casings and decks. */
 function bridgeShadowLayer(casing: LineLayerSpecification, palette: ReturnType<typeof mapPalette>): LineLayerSpecification {
   return {
@@ -845,9 +847,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
         // The basemap's bridges give way to the tiles' decks. Left under them, they stick out where a deck is narrower
         // than the line, or slants into the one beside it, as pale squares with no edge. MapLibre keeps showing the
         // tiles of the zoom before while new ones come.
-        for (const layer of styled) {
-          if (/^roads_bridges_\w+_(?:casing|shadow)$/.test(layer.id) || closeBridgeFills.test(layer.id)) layer.maxzoom = streetTilesZoom;
-        }
+        for (const layer of styled) if (givesWayToDecks(layer.id)) layer.maxzoom = streetTilesZoom;
       }
     }
   }

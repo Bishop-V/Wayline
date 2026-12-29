@@ -3,6 +3,7 @@
 
 use crate::{
     Deck, Line, Point, Ways,
+    deck::{Bridge, Edge},
     plane::{Measured, dot, length, nearest, sub, unit},
 };
 
@@ -140,6 +141,96 @@ fn slanted(line: &Line, deck: usize, decks: &[Deck], ways: &Ways) -> Option<Line
     let mut out = vec![to];
     out.extend(measured.between(SLANT, measured.total()));
     Some(out)
+}
+
+/// Whether two lanes overlap side by side for most of the shorter one, as parking aisles mapped a
+/// couple of metres apart do. They are one surface: no gap to close between them, and neither
+/// passes over the other.
+pub(crate) fn one_surface(a: &Deck, b: &Deck) -> bool {
+    if (a.rank, a.layer) != (b.rank, b.layer) {
+        return false;
+    }
+    let (one, two) = (Measured::new(&a.street.line), Measured::new(&b.street.line));
+    let (short, long) = if one.total() <= two.total() {
+        (one, b)
+    } else {
+        (two, a)
+    };
+    let reach = (a.street.width + b.street.width) * 0.375;
+    let steps = (short.total() / 2.0).ceil().max(1.0);
+    let (mut over, mut all) = (0.0, 0.0);
+    let mut at = 0.0;
+    while at <= steps {
+        let p = short.point(short.total() * at / steps);
+        let off = long
+            .street
+            .line
+            .windows(2)
+            .map(|s| nearest(p, s[0], s[1]).1);
+        over += f64::from(u8::from(off.fold(f64::MAX, f64::min) < reach));
+        all += 1.0;
+        at += 1.0;
+    }
+    over > all * 0.6
+}
+
+/// Edge lines that stop this near to each other are one line there.
+const STITCH: f64 = 0.5;
+
+/// Puts two edges' ends together when they stop beside each other, unfaded and running on, so
+/// that their shadows have no nick between them.
+pub(crate) fn stitch(bridges: &mut [Bridge]) {
+    let places: Vec<(usize, usize)> = bridges
+        .iter()
+        .enumerate()
+        .flat_map(|(b, bridge)| (0..bridge.edge.len()).map(move |e| (b, e)))
+        .collect();
+    for (at, &(b, e)) in places.iter().enumerate() {
+        for &(c, f) in &places[at + 1..] {
+            if bridges[b].level != bridges[c].level {
+                continue;
+            }
+            let (one, two) = (&bridges[b].edge[e], &bridges[c].edge[f]);
+            if let Some(joined) = joined(one, two) {
+                bridges[b].edge[e] = joined;
+                bridges[c].edge[f].line.clear();
+            }
+        }
+    }
+    for bridge in bridges {
+        bridge.edge.retain(|edge| edge.line.len() >= 2);
+    }
+}
+
+/// The two edges as one, when an end of each is a place where the other carries on.
+fn joined(one: &Edge, two: &Edge) -> Option<Edge> {
+    if one.line.len() < 2 || two.line.len() < 2 {
+        return None;
+    }
+    let turned = |edge: &Edge| Edge {
+        line: edge.line.iter().rev().copied().collect(),
+        fades: [edge.fades[1], edge.fades[0]],
+    };
+    [one.clone(), turned(one)].into_iter().find_map(|one| {
+        [two.clone(), turned(two)].into_iter().find_map(|two| {
+            let (n, end, start) = (one.line.len(), *one.line.last()?, *two.line.first()?);
+            let near = length(sub(end, start)) < STITCH;
+            let on = unit(sub(end, one.line[n - 2]))
+                .zip(unit(sub(two.line[1], start)))
+                .is_some_and(|(a, b)| dot(a, b) > ALIKE);
+            if !near || !on || one.fades[1] > 0.0 || two.fades[0] > 0.0 {
+                return None;
+            }
+            let middle = [(end[0] + start[0]) / 2.0, (end[1] + start[1]) / 2.0];
+            let mut line = one.line[..n - 1].to_vec();
+            line.push(middle);
+            line.extend_from_slice(&two.line[1..]);
+            Some(Edge {
+                line,
+                fades: [one.fades[0], two.fades[1]],
+            })
+        })
+    })
 }
 
 /// The decks, with each lane that ends beside another slanting into it.

@@ -280,8 +280,9 @@ fn landings(ways: &Ways, decks: &[Deck], down: &[Street], road: &[Shape]) -> Vec
 
 /// Where another bridge opens the edges of `deck`: all over it when they lie side by side, and
 /// only around the place where they meet when one also passes over the other.
-/// `slanted` says which of the two had an end slanted into another lane.
-fn opened(deck: &Deck, other: &Deck, cross: bool, slanted: [bool; 2]) -> Vec<Shape> {
+/// `slanted` says which of the two had an end slanted into another lane, and `first` whether this
+/// deck comes before the other.
+fn opened(deck: &Deck, other: &Deck, cross: bool, slanted: [bool; 2], first: bool) -> Vec<Shape> {
     let (one, two) = (&deck.street.line, &other.street.line);
     let meets = |a: &Line, b: &Line| {
         ends(a)
@@ -293,13 +294,16 @@ fn opened(deck: &Deck, other: &Deck, cross: bool, slanted: [bool; 2]) -> Vec<Sha
     places.extend::<Vec<Point>>(meets(two, one));
     // The two halves of a divided bridge have hardly a gap between them, and no edges in there.
     // Pieces that carry on or meet at a corner keep their edges right up to it.
-    let more = if places.is_empty() {
-        HALVES * 2.0
-    } else if slanted[1] && joint::lands_on(two, one) {
+    let more = if slanted[1] && joint::lands_on(two, one) {
         // What slants into this deck opens no more of its edge than it covers.
         -0.1
     } else if slanted[0] && joint::lands_on(one, two) {
         0.1
+    } else if joint::one_surface(deck, other) {
+        // Where their edges all but coincide, one of the two keeps its own.
+        if first { -0.1 } else { 0.1 }
+    } else if places.is_empty() {
+        HALVES * 2.0
     } else if places.iter().any(|p| beside_at(*p, one, two)) {
         HALVES
     } else {
@@ -667,7 +671,8 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         .iter()
         .map(|one| {
             let others = mapped_as.iter().enumerate();
-            let below = others.filter(|(_, other)| passes_over(one, other));
+            let below = others
+                .filter(|(_, other)| !joint::one_surface(one, other) && passes_over(one, other));
             below.map(|(at, _)| at).collect()
         })
         .collect();
@@ -684,7 +689,7 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         for (other, beside) in decks.iter().enumerate().filter(|(other, _)| *other != at) {
             let cross = under[at].contains(&other) || under[other].contains(&at);
             let slanted = [at, other].map(|i| decks[i].street.line != mapped_as[i].street.line);
-            open.extend(opened(deck, beside, cross, slanted));
+            open.extend(opened(deck, beside, cross, slanted, at < other));
         }
         let mut shape = union(&stroke(&deck.street.line, deck.street.width));
         let mut edge: Vec<Edge> = sides(deck, &shape, open, joint::mouths(deck, &decks))
@@ -711,6 +716,7 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         });
     }
     out.sort_by_key(|bridge| bridge.level);
+    joint::stitch(&mut out);
     Bridges {
         span,
         walkway,
