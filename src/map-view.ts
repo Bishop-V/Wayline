@@ -1021,6 +1021,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     jumpTo(targetCenter, targetZoom) {
       map.jumpTo({ center: targetCenter, zoom: targetZoom });
     },
+    showAt(point, zoom) {
+      map.easeTo({ center: point, zoom, offset: mapOffset(), duration: 0 });
+    },
     showBounds([west, south, east, north]) {
       map.fitBounds([[west, south], [east, north]], { padding: mapPadding(), maxZoom: 12, animate: false });
     },

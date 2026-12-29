@@ -84,6 +84,9 @@
 .saved-list-tools > button:not(.icon-button):hover { background: var(--soft); }
 .saved-list-tools .lucide { width: 16px; height: 16px; }
 .saved-list-editor { display: grid; gap: 0.8rem; margin-top: 0.4rem; }
+.saved-import-preview h2, .saved-import-summary { margin: 0; }
+.saved-import-preview h2 { font-size: 1.1rem; }
+.saved-import-summary { font-size: 0.875rem; }
 .saved-field { display: grid; gap: 0.3rem; margin: 0; padding: 0; border: 0; font-size: 0.875rem; font-weight: 600; }
 .saved-field legend { margin-bottom: 0.3rem; padding: 0; }
 .saved-list-editor textarea { resize: vertical; font: inherit; font-weight: 400; }
