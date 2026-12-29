@@ -15,6 +15,7 @@
 //! 4. **Only the ground is joined.** Bridges and tunnels open the curb where they leave the ground
 //!    and are no part of the roadbed, and two bridges that cross without meeting stay two.
 
+mod bends;
 mod crossing;
 mod curb;
 mod deck;
@@ -47,10 +48,12 @@ pub use plane::{Line, Point, Shape};
 pub use source::StreetTiles;
 pub use walkway::Walkway;
 
+use std::collections::HashMap;
+
 use curb::{Curbs, Walks};
 use plane::{
-    Cutter, along, area, difference, grow, intersection, length, line_length, stroke, sub, thinned,
-    union, unit,
+    Cutter, Near, along, area, difference, dot, gaps, grow, intersection, length, line_length,
+    smooth, stroke, sub, thinned, union, unit,
 };
 
 /// How wide a sidewalk is, in metres.
@@ -161,6 +164,8 @@ pub struct Ways {
     pub areas: Vec<Area>,
     /// Squares that say what they are paved with.
     pub squares: Vec<Styled<Shape>>,
+    /// Paths with a name, tunnels aside.
+    pub named: Vec<Named>,
     /// Footpaths that say what they are made of.
     pub surfaced_paths: Vec<Styled<Line>>,
     /// Streets in tunnels.
@@ -192,6 +197,17 @@ pub struct Styled<T> {
     pub style: Option<String>,
 }
 
+/// A path with a name, and what the map says of it, for writing the name along it.
+#[derive(Debug, Clone, Default)]
+pub struct Named {
+    /// Where it goes.
+    pub line: Line,
+    /// Whether it is on a bridge, and so over any square.
+    pub bridge: bool,
+    /// What the map says of it.
+    pub said: Vec<(String, String)>,
+}
+
 /// The shapes to draw. No two of the areas on the ground overlap.
 #[derive(Debug, Clone, Default)]
 pub struct Shapes {
@@ -201,6 +217,8 @@ pub struct Shapes {
     pub passage: Vec<Shape>,
     /// Where a lane's square end would stick out of a passage's mouth, to paint as land.
     pub mouth: Vec<Shape>,
+    /// Lanes, driveways and other service roads, outside the roadbed and the sidewalks.
+    pub lane: Vec<Shape>,
     /// The dashed sides of the driveways under garage entrances.
     pub garage_side: Vec<Line>,
     /// Where the sign of a garage entrance goes.
@@ -209,6 +227,8 @@ pub struct Shapes {
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// The stretches of paths across squares that are made of something else than the square.
     pub square_path: Vec<Styled<Line>>,
+    /// Where the names of paths may be written: not along a stretch that a square hides.
+    pub path_name: Vec<Named>,
     /// Squares, by what they are paved with.
     pub square: Vec<Styled<Vec<Shape>>>,
     /// Lowered kerbs, where a lane crosses a sidewalk or people cross a road.
@@ -426,6 +446,24 @@ impl Squared {
         parts
     }
 
+    /// The names, each along what is left of its path.
+    fn names(&self, named: &[Named]) -> Vec<Named> {
+        let cut = |path: &Named| {
+            let parts = if path.bridge {
+                vec![path.line.clone()]
+            } else {
+                self.outside(&path.line)
+            };
+            let (bridge, said) = (path.bridge, path.said.clone());
+            parts.into_iter().map(move |line| Named {
+                line,
+                bridge,
+                said: said.clone(),
+            })
+        };
+        named.iter().flat_map(cut).collect()
+    }
+
     /// The parts of surfaced paths on a square of something else.
     fn inlaid(&self, paths: &[Styled<Line>]) -> Vec<Styled<Line>> {
         let mut out = Vec::new();
@@ -473,6 +511,115 @@ fn with_passages(road: Vec<Shape>, passages: &Vec<Shape>, paved: &Vec<Shape>) ->
     union(&all)
 }
 
+/// The radius of the corners where lanes meet, and the most ground that rounding one may add.
+const LANE_CORNER: [f64; 2] = [3.0, 14.0];
+/// A lane's end this near to another line leads into it.
+const LEADS_INTO: f64 = 0.5;
+/// How far about a junction its corners are looked for.
+const JUNCTION: f64 = 8.0;
+
+/// Lanes of one width that only meet each other end to end, as one, so their join has no notch.
+fn joined_lanes(lanes: &[Street]) -> Vec<Street> {
+    let mut widths: Vec<f64> = lanes.iter().map(|lane| lane.width).collect();
+    widths.sort_by(f64::total_cmp);
+    widths.dedup_by_key(|width| width.to_bits());
+    widths
+        .into_iter()
+        .flat_map(|width| {
+            let alike = lanes
+                .iter()
+                .filter(move |lane| lane.width.to_bits() == width.to_bits());
+            run_on(alike.map(|lane| lane.line.clone()))
+                .into_iter()
+                .map(move |line| Street { line, width })
+        })
+        .collect()
+}
+
+/// The lanes with each dead end square, half the width past its line, as the basemap draws it.
+/// An end that leads into a street or another lane stops there, so nothing sticks out of it.
+fn ended(ways: &Ways) -> Vec<Street> {
+    let mut lanes = joined_lanes(&ways.lanes);
+    let mut near = Near::default();
+    // Into a tunnel or onto a bridge too: a lane goes on there.
+    let others = ways
+        .streets
+        .iter()
+        .chain(&ways.tunnels)
+        .chain(&ways.tunnel_lanes)
+        .chain(ways.decks.iter().map(|deck| &deck.street));
+    for (at, street) in lanes.iter().chain(others).enumerate() {
+        near.add_line(&street.line, at);
+    }
+    for (at, lane) in lanes.iter_mut().enumerate() {
+        let n = lane.line.len();
+        for (end, before) in [(0, 1), (n - 1, n - 2)] {
+            let p = lane.line[end];
+            let leads = near
+                .around(p, LEADS_INTO)
+                .any(|(a, b, of)| *of != at && plane::nearest(p, *a, *b).1 < LEADS_INTO);
+            if !leads && let Some(way) = unit(sub(p, lane.line[before])) {
+                lane.line[end] = along(p, way, lane.width / 2.0);
+            }
+        }
+    }
+    lanes
+}
+
+/// The ground about the points where lanes branch or turn sharply, which is where their inner
+/// corners are.
+fn at_junctions(lanes: &[Street]) -> Vec<Shape> {
+    #[allow(clippy::cast_possible_truncation, reason = "metres within a few tiles")]
+    let key = |p: Point| ((p[0] * 20.0).round() as i32, (p[1] * 20.0).round() as i32);
+    let mut points: HashMap<(i32, i32), (Point, Vec<Point>)> = HashMap::new();
+    let steps = lanes.iter().flat_map(|lane| lane.line.windows(2));
+    for (from, to) in steps.flat_map(|s| [(s[0], s[1]), (s[1], s[0])]) {
+        if let Some(way) = unit(sub(to, from)) {
+            let at = points.entry(key(from)).or_insert((from, Vec::new()));
+            at.1.push(way);
+        }
+    }
+    let squares: Vec<Shape> = points
+        .into_values()
+        .filter(|(_, ways)| ways.len() > 2 || matches!(ways[..], [a, b] if dot(a, b) > -0.87))
+        .map(|([x, y], _)| {
+            let r = JUNCTION;
+            vec![vec![
+                [x - r, y - r],
+                [x + r, y - r],
+                [x + r, y + r],
+                [x - r, y + r],
+            ]]
+        })
+        .collect();
+    union(&squares)
+}
+
+/// The lanes where nothing else is on the ground, without slivers between those side by side,
+/// and with round corners where they meet.
+fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape> {
+    let lanes = ended(ways);
+    let mut drawn: Vec<Shape> = lanes
+        .iter()
+        .flat_map(|lane| stroke(&lane.line, lane.width))
+        .collect();
+    drawn.extend(roadbed::tapers(ways.lanes.iter()));
+    let mut all = union(&drawn);
+    smooth(&mut all, 0.06);
+    let slivers = gaps(&all, roadbed::SLIVER);
+    all.extend(grow(&slivers, 0.03));
+    let mut all = union(&all);
+    smooth(&mut all, 0.06);
+    let [radius, most] = LANE_CORNER;
+    let near = intersection(&all, &at_junctions(&lanes));
+    let corners = roadbed::corners(&near, radius, most, plane::ROUND * 2.0);
+    all.extend(grow(&corners, 0.03));
+    difference(&difference(&union(&all), road), paved)
+        .into_iter()
+        .filter(|shape| area(shape) > 1.0)
+        .collect()
+}
+
 /// All that shows faintly over buildings.
 fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>) -> Vec<Shape> {
     if garages.is_empty() {
@@ -484,6 +631,7 @@ fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>) -> Vec<Shape> {
 
 /// Works out the shapes.
 pub fn shapes(ways: &Ways) -> Shapes {
+    let ways = &bends::curved(ways);
     let roadbed::Roadbed {
         road,
         solid,
@@ -491,13 +639,22 @@ pub fn shapes(ways: &Ways) -> Shapes {
     } = roadbed::roadbed(ways);
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
-    let curbs = Curbs::new(ways, &solid, &walks, &openings);
+    let crossing = crossing::crossings(ways, &Cutter::new(&road));
+    let ends = crossing::walked_to(ways, &crossing);
+    let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
+    let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
     let paved = paving(&curbs, &solid);
 
-    let crossing = crossing::crossings(ways, &Cutter::new(&road));
     let passages = passage::passages(ways);
+    // A crosswalk that a sidewalk was carried to has a ramp at both its ends.
+    let ramps: Vec<Kerb> = ends
+        .iter()
+        .filter(|(at, _)| curbs.carried.contains(at))
+        .flat_map(|(at, far)| [*at, *far])
+        .map(|at| Kerb { at, tactile: false })
+        .collect();
     let garages = garage::entrances(ways);
-    let lowered = kerb::lowered(ways, &paved, &curbs, &crossing, &passages.ground);
+    let lowered = kerb::lowered(ways, &ramps, &paved, &curbs, &crossing, &passages.ground);
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
     let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk, &lowered.kerb);
@@ -527,9 +684,12 @@ pub fn shapes(ways: &Ways) -> Shapes {
     });
     let squared = Squared::new(ways);
     let path = footpaths(ways, &curbs, &walks, &bed, &squared);
+    // With the ground of the passages, so no lane is drawn where the road already is.
+    let road = with_passages(road, &passages.ground, &paved);
     Shapes {
         cycle: middles(&run_on(cycle.flat_map(|path| squared.outside(&path.line)))),
         square_path: squared.inlaid(&ways.surfaced_paths),
+        path_name: squared.names(&ways.named),
         bridge_cycle: on_bridges,
         span,
         walkway,
@@ -538,10 +698,11 @@ pub fn shapes(ways: &Ways) -> Shapes {
         edge: edges(&paved, &solid),
         path,
         crossing,
+        lane: lane_ground(ways, &road, &paved),
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,
-        road: with_passages(road, &passages.ground, &paved),
+        road,
         passage: covered(passages.covered, garages.tint),
         garage_side: garages.sides,
         garage_sign: garages.signs,

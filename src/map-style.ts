@@ -1,6 +1,6 @@
 import { language_script_pairs, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
-import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, StyleSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, SymbolLayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { bikeLaneWidth, bridgeEdgeWidth, closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadCap, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, widthGrowth, worldView } from './map-detail';
 import type { WidthStops } from './map-detail';
 import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './region';
@@ -8,7 +8,7 @@ import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import {
-  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetGroundLayers, streetPassageLayers, streetPathLayers, streetTilesSource,
+  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetTilesSource,
   streetTilesSpec, streetTilesZoom, trailShare,
 } from './street-tiles';
 import { mapLabelLanguage } from './language';
@@ -194,6 +194,7 @@ const symbolPriority: Record<string, number> = {
   pois: labelPriority.landmark,
   roads_labels_minor: labelPriority.localStreet,
   roads_labels_minor_trail: labelPriority.trail,
+  roads_labels_minor_trail_close: labelPriority.trail,
   roads_labels_minor_access: labelPriority.access,
   address_label: labelPriority.address,
   arrows_clear_junctions: labelPriority.arrowClear,
@@ -575,7 +576,6 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: bo
   return [bridgeWalkwayFar, bridgeTrails, ...bridgeSidewalk, ...bridgeFootpath, bridgeCycleway];
 }
 
-/** The layers when they are wanted, or none. */
 /** Paved squares are filled over the zoomed-out paths, which lead across them only to route. */
 function pavedOverFarPaths(layers: LayerSpecification[], farPaths: boolean) {
   // A style without the far paths is left as it is.
@@ -585,6 +585,19 @@ function pavedOverFarPaths(layers: LayerSpecification[], farPaths: boolean) {
   layers.splice(layers.findIndex((layer) => layer.id === 'far_paths') + 1, 0, squares);
 }
 
+/**
+ * Close in, the names of paths are written along the streets' own tiles, which leave out the stretches that a
+ * paved square hides.
+ */
+function namesOffSquares(layers: LayerSpecification[], closeTiles: boolean) {
+  if (!closeTiles) return;
+  const at = layers.findIndex((layer) => layer.id === 'roads_labels_minor_trail');
+  const far = layers[at] as SymbolLayerSpecification;
+  layers.splice(at, 1, { ...far, maxzoom: streetTilesZoom },
+    { ...far, id: `${far.id}_close`, source: streetTilesSource, 'source-layer': 'path_name', minzoom: streetTilesZoom });
+}
+
+/** The layers when they are wanted, or none. */
 function onlyIf(wanted: boolean, wantedLayers: LayerSpecification[]): LayerSpecification[] {
   return wanted ? wantedLayers : [];
 }
@@ -827,6 +840,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...onlyIf(!lazyDetails, surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette)),
   );
   pavedOverFarPaths(styled, lazyDetails);
+  namesOffSquares(styled, lazyDetails);
   // Keep service roads below all real streets by moving roads_link right before roads_minor.
   const linkIndex = styled.findIndex((layer) => layer.id === 'roads_link');
   const minorIndex = styled.findIndex((layer) => layer.id === 'roads_minor');
@@ -907,6 +921,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   if (sideStreetsArchive) styled.splice(styled.findIndex((layer) => 'source-layer' in layer && layer['source-layer'] === 'roads'), 0,
     sideStreetsLayer(palette.minor_far));
   startRoadsPastWorldView(styled);
+  narrowUnderStreetTiles(styled, lazyDetails);
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
