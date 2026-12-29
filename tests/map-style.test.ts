@@ -554,7 +554,8 @@ test('every kind of path is the same pale band at every zoom, told apart by its 
     const path = (more: Record<string, unknown>) => ({ kind: 'path', ...more });
     assert.equal(draws('far_paths', 15, path({ kind_detail: 'footway' })), true);
     assert.equal(draws('far_paths', 14, path({ kind_detail: 'footway' })), false);
-    assert.equal(draws('far_paths', 14, path({ kind_detail: 'cycleway' })), true);
+    assert.equal(draws('far_paths', 14, path({ kind_detail: 'cycleway' })), false);
+    assert.equal(draws('far_paths', 15, path({ kind_detail: 'cycleway' })), true);
     assert.equal(draws('far_paths', 14, path({ kind_detail: 'footway', name: 'Elbow Promenade' })), true);
     assert.equal(draws('far_paths', 15, path({ kind_detail: 'corridor' })), false);
     assert.equal(draws('far_paths', 15, path({ kind_detail: 'sidewalk' })), false);
@@ -661,17 +662,17 @@ test('close in, buildings are solid, bike paths have a dashed line, and street s
   };
   assert.equal(at('buildings', 'fill-opacity', 18), 1);
   assert.equal(at('building_parts', 'fill-opacity', 18), 1);
-  // Bike paths show on the default map by a dashed line above the streets and under crosswalks and buildings.
-  const bikeLayer = layers.find((item) => item.id === 'far_paths_cycle_line')!;
+  // Close in, bike paths show on the default map by a dashed line above the streets and under crosswalks and buildings.
+  // Further out only the Biking layer marks them.
+  assert.ok(!ids.some((id) => /^far_.*cycle_line$/.test(id)));
+  const bikeLayer = layers.find((item) => item.id === 'street_cycle_line')!;
   assert.ok(bikeLayer && bikeLayer.type === 'line');
   assert.equal(bikeLayer.layout?.['line-cap'], 'butt');
   assert.ok(Array.isArray(bikeLayer.paint?.['line-dasharray']));
-  assert.ok(ids.indexOf('far_paths_cycle_line') > ids.indexOf('roads_highway'));
-  assert.ok(ids.indexOf('far_paths_cycle_line') < ids.indexOf('street_crossings'));
-  assert.ok(ids.indexOf('far_paths_cycle_line') < ids.indexOf('buildings'));
-  const beside = { kind: 'path', kind_detail: 'cycleway', name: 'Smithe Street' };
-  const bikeFilter = featureFilter(bikeLayer.filter as never, 'layers.cycleway.filter');
-  assert.equal(bikeFilter.filter({ zoom: 18 }, { type: 2, properties: beside }), true);
+  assert.ok(ids.indexOf('street_cycle_line') > ids.indexOf('roads_highway'));
+  assert.ok(ids.indexOf('street_cycle_line') < ids.indexOf('street_crossings'));
+  assert.ok(ids.indexOf('street_cycle_line') < ids.indexOf('buildings'));
+  assert.equal(bikeLayer.minzoom, 17);
   // The shapes wait until zoom 17, when every road (highways too) has finished turning their colour.
   assert.equal(layers.find((item) => item.id === 'street_road')?.minzoom, 17);
   assert.ok(!ids.includes('street_sidewalks_surface'));
@@ -680,7 +681,7 @@ test('close in, buildings are solid, bike paths have a dashed line, and street s
 
 test('nothing for a covered way is drawn over a building', () => {
   const ids = mapStyle('light').layers.map((layer) => layer.id);
-  for (const id of ['roads_minor', 'roads_major', 'far_paths', 'far_paths_cycle_line', 'street_paths', 'roads_tunnels_major']) {
+  for (const id of ['roads_minor', 'roads_major', 'far_paths', 'street_cycle_line', 'street_paths', 'roads_tunnels_major']) {
     assert.ok(ids.includes(id), id);
     assert.ok(ids.indexOf(id) < ids.indexOf('buildings'), id);
   }

@@ -481,37 +481,33 @@ function surfaceCrossing(plain: { color: string; width: ExpressionSpecification 
 
 /**
  * Paths of every kind before the streets' own tiles have them, on the ground or on bridges: the pale band they are
- * close in, with a thin edge as soon as there is room, and the green line along bike paths.
+ * close in, with a thin edge as soon as there is room. A bike path looks like any other here: its green line comes with
+ * the streets' own tiles, and the Biking layer marks bike paths from further out.
  */
-function farPathLayers(id: string, palette: ReturnType<typeof mapPalette>, place: 'ground' | 'bridge'): { bands: LayerSpecification[]; line: LayerSpecification } {
+function farPathLayers(id: string, palette: ReturnType<typeof mapPalette>, place: 'ground' | 'bridge'): LayerSpecification[] {
   const kind: ExpressionSpecification = ['get', 'kind_detail'];
   const isTrail: ExpressionSpecification = ['in', kind, ['literal', ['bridleway', 'path']]];
   const named: ExpressionSpecification = ['all', ['has', 'name'], ['!=', ['get', 'name'], '']];
   const here: ExpressionSpecification = place === 'bridge' ? ['has', 'is_bridge'] : ['all', ['!', ['has', 'is_bridge']], ['!', ['has', 'is_tunnel']]];
   const path: ExpressionSpecification = ['all', here, ['==', ['get', 'kind'], 'path'],
     ['!', ['in', kind, ['literal', [...hiddenTrailKinds, 'corridor']]]]];
-  // Bike paths, trails and paths with a name show from further out than the rest.
-  const leads: ExpressionSpecification = ['any', isTrail, ['==', kind, 'cycleway'], named];
+  // Trails and paths with a name show from further out than the rest.
+  const leads: ExpressionSpecification = ['any', isTrail, named];
   const shown: ExpressionSpecification = ['all', path, ['step', ['zoom'], leads, roadBands.walkway.zoom, true]];
   const stops = [...new Set([...pathBandWidth, ...trailBandWidth].map(([zoom]) => zoom))];
   const width = (more: number) => ['interpolate', widthGrowth, ['zoom'], ...stops.flatMap((zoom) => [zoom,
     ['case', isTrail, widthAt(trailBandWidth, zoom) + more, widthAt(pathBandWidth, zoom) + more]])] as ExpressionSpecification;
   const base = { type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: roadBands.trail.zoom, maxzoom: streetTilesZoom, filter: shown } as const;
-  return {
-    bands: [
-      { ...base, id: `${id}_edge`, minzoom: roadBands.walkway.zoom, layout: { 'line-join': 'round', 'line-cap': 'butt' },
-        paint: { 'line-color': palette.sidewalkEdge, 'line-width': width(1.2) } },
-      { ...base, id, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': palette.footpathBand, 'line-width': width(0) } },
-    ],
-    line: { ...base, id: `${id}_cycle_line`, filter: ['all', here, ['==', ['get', 'kind'], 'path'], ['==', kind, 'cycleway']],
-      layout: { 'line-join': 'round', 'line-cap': 'butt' },
-      paint: { 'line-color': palette.bikeLane, 'line-width': 1.1, 'line-dasharray': [4, 3], 'line-opacity': 0.8 } },
-  };
+  return [
+    { ...base, id: `${id}_edge`, minzoom: roadBands.walkway.zoom, layout: { 'line-join': 'round', 'line-cap': 'butt' },
+      paint: { 'line-color': palette.sidewalkEdge, 'line-width': width(1.2) } },
+    { ...base, id, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': palette.footpathBand, 'line-width': width(0) } },
+  ];
 }
 
 /** Bike paths over the streets and sidewalks, under crosswalks and lane lines. */
 function bikeLaneLayers(palette: ReturnType<typeof mapPalette>, closeTiles: boolean): LayerSpecification[] {
-  if (closeTiles) return [farPathLayers('far_paths', palette, 'ground').line, cycleLineLayer('street_cycle_line', palette, 'ground')];
+  if (closeTiles) return [cycleLineLayer('street_cycle_line', palette, 'ground')];
   return [{
     id: 'roads_other_cycleway', type: 'line', source: 'basemap', 'source-layer': 'roads',
     minzoom: roadBands.trail.zoom,
@@ -531,13 +527,11 @@ function closeBridgePathLayers(palette: ReturnType<typeof mapPalette>): LayerSpe
   // Those on a low bridge come with it.
   const kind: ExpressionSpecification = ['get', 'style'];
   const onDeck: ExpressionSpecification = ['all', ['has', 'style'], ['!', ['has', 'level']]];
-  const far = farPathLayers('far_bridge_paths', palette, 'bridge');
   return [
-    ...far.bands,
+    ...farPathLayers('far_bridge_paths', palette, 'bridge'),
     ...sidewalkLayers({ id: 'bridge_sidewalk', type: 'line', source: streetTilesSource, 'source-layer': 'walkway', minzoom: streetTilesZoom,
       filter: ['all', onDeck, ['==', kind, 'sidewalk']] }, palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' }),
     ...pathLayers('bridge_paths', 'walkway', palette, ['all', onDeck, ['!=', kind, 'sidewalk']], bridgePathKinds),
-    far.line,
     cycleLineLayer('bridge_cycle_line', palette, 'bridge'),
   ];
 }
@@ -578,9 +572,8 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: bo
 }
 
 /**
- * Paved squares are filled over the zoomed-out paths, which lead across them only to route. The green dashes of
- * bike paths stay over the roads, and so over the squares too: those paths come from the basemap, which a style
- * cannot cut where it crosses a square.
+ * Paved squares are filled over the zoomed-out paths, which lead across them only to route: those
+ * paths come from the basemap, which a style cannot cut where it crosses a square.
  */
 function pavedOverFarPaths(layers: LayerSpecification[], farPaths: boolean) {
   // A style without the far paths is left as it is.
@@ -831,7 +824,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const footpathFills = basemapFootpaths.filter((layer) => !isEdge(layer));
   const sidewalkFills = [...mappedSidewalks, ...taggedSidewalks].filter((layer) => !isEdge(layer));
   styled.splice(styled.findIndex((layer) => layer.id === 'buildings'), 0,
-    ...(lazyDetails ? [...farPathLayers('far_paths', palette, 'ground').bands, ...streetPathLayers(palette)] : parkTrails),
+    ...(lazyDetails ? [...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
     ...pedestrianEdges,
     ...footpathFills,
     ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetTilesZoom,
