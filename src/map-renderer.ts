@@ -74,6 +74,8 @@ export interface MapView {
    */
   keepInView(point: Point): void;
   jumpTo?(center: Point, zoom: number): void;
+  /** Goes to a spot at a zoom, in the middle of the part the side panels leave uncovered. */
+  showAt?(point: Point, zoom: number): void;
   /** Frames a box of west, south, east and north at once, with no animation. */
   showBounds?(bounds: readonly [number, number, number, number]): void;
   mark(point: Point, fly?: boolean, place?: Place): void;

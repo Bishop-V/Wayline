@@ -223,6 +223,27 @@ function importance(place: Place) {
   return 3;
 }
 
+/** How near a landmark a place of its name has borrowed it, as a bike rental or a shop outside does. */
+const borrowedReachMetres = 500;
+
+/** Whether `other` is a lesser place beside `place`, a landmark, that has borrowed its name: a rental, say, or a shop. */
+function lendsItsName(place: Place, other: Place) {
+  return place.kind === 'attraction' && other.kind !== 'attraction' && importance(other) >= 3
+    && normalize(other.name) === normalize(place.name)
+    && metres(proximityTo(place.point)(other.point)) <= borrowedReachMetres;
+}
+
+/** Moves each landmark ahead of the namesakes that were listed before it, usually for being nearer. */
+function landmarksFirst<T>(listed: T[], borrowed: (landmark: T, other: T) => boolean) {
+  const ordered = [...listed];
+  for (const item of listed) {
+    const from = ordered.indexOf(item);
+    const to = ordered.findIndex((other) => borrowed(item, other));
+    if (to >= 0 && to < from) ordered.splice(to, 0, ...ordered.splice(from, 1));
+  }
+  return ordered;
+}
+
 type Ranked = { place: Place; tier: number; reach: number; intent: number; prominence: number; distance: number };
 const compare = (a: Ranked, b: Ranked) => a.tier - b.tier || a.reach - b.reach || a.intent - b.intent
   || a.prominence - b.prominence || a.distance - b.distance
@@ -295,7 +316,9 @@ function rankMatches(input: string, center: Point, places: Place[]) {
       ranked.set(key, { ...best, place: mergeDuplicates(best.place, best === result ? existing.place : result.place) });
     } else ranked.set(key, result);
   }
-  return [...ranked.values()].sort(compare);
+  // Only among places that match the search as well as each other.
+  return landmarksFirst([...ranked.values()].sort(compare), (landmark, other) => landmark.tier === other.tier
+    && landmark.reach === other.reach && landmark.intent === other.intent && lendsItsName(landmark.place, other.place));
 }
 
 /**
@@ -321,8 +344,9 @@ export function orderSuggestions(input: string, places: Place[], limit: number) 
   };
   const order = (place: Place) => leads(place) ? -10 : !here.includes(place) ? Infinity
     : importance(place) - (exactly.includes(place) ? 5 : 0);
-  for (const { place } of places.map((item) => ({ place: item, order: order(item) }))
-    .sort((a, b) => a.order === b.order ? 0 : a.order - b.order)) {
+  const sorted = places.map((item) => ({ place: item, order: order(item) }))
+    .sort((a, b) => a.order === b.order ? 0 : a.order - b.order).map(({ place }) => place);
+  for (const place of landmarksFirst(sorted, lendsItsName)) {
     if (kept.some((other) => normalize(other.name) === normalize(place.name)
       && metres(proximityTo(other.point)(place.point)) < 150)) continue;
     kept.push(place);

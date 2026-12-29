@@ -6,7 +6,7 @@ import { extractCuisineOptions } from './cuisine-filter';
 import type { MapPlaceHover, MapView } from './map-renderer';
 import {
   browseCandidates as defaultBrowseCandidates, categories, kindLabel, nearestBeyond, nearestFirst, normalize,
-  noHoursBrowse, parseCoordinates, partialBrowse, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse, unknownHoursBrowse } from './places';
+  noHoursBrowse, parseCoordinates, partialBrowse, pin, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse, unknownHoursBrowse } from './places';
 import type { BrowseQuery, NearbySearchArea, Place, PlaceBounds, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
 import { renderRows, resultRow, suggestionSubtitle } from './place-results';
@@ -14,6 +14,7 @@ import { directMatch, isCorrectedTerm, loadBrowseTerms as defaultLoadBrowseTerms
 import { placeRatings as defaultPlaceRatings } from './reviews';
 import { formatDistance } from './route-presentation';
 import { action, element, externalLink, icon, message, websiteUrl } from './ui';
+import { readMapLink } from './map-links';
 import { searchedArea, worldSuggestions as defaultWorldSuggestions } from './world-search';
 import type { SearchedArea } from './world-search';
 
@@ -116,6 +117,8 @@ export type SearchPanel = {
   updateScroll(nearEnd?: boolean): void;
   displayBrowse(places: Place[], complete?: boolean, preservePages?: boolean): void;
   displayPlaces(heading: string, result: Place[]): void;
+  /** Says why what was sent can't be searched for, with nothing listed. */
+  showProblem: (text: string) => void;
   renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point, typed?: string): void;
   displayLiveMatches(result: Place[], searches?: string[]): void;
   loadSuggestions(query: string): Promise<void>;
@@ -351,6 +354,15 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     if (host.isExploreView()) host.syncResultPins();
   }
 
+  /** Says why what was sent can't be searched for, with nothing listed. */
+  function showProblem(text: string) {
+    host.currentSearch()?.abort();
+    host.setSubmittedSearch(undefined);
+    host.syncResultsMode();
+    displayPlaces('Search results', []);
+    exploreStatus.textContent = text;
+  }
+
   function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point, typed = '') {
     const counts = new Map<string, number>();
     for (const place of places) {
@@ -421,7 +433,13 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
   async function loadSuggestions(query: string) {
     const controller = new AbortController();
     host.setCurrentSearch(controller);
-    const coordinates = parseCoordinates(query);
+    // A pasted link is read here and sent nowhere, so a link that gives no spot offers nothing until it is sent.
+    const link = readMapLink(query);
+    const coordinates = link ? ('point' in link ? pin(link.point) : undefined) : parseCoordinates(query);
+    if (link && !coordinates) {
+      displayLiveMatches([]);
+      return;
+    }
     const bias = host.biasPoint();
     const [server, searches] = coordinates ? [undefined, []] : await Promise.all([
       worldSuggestions(query, bias, suggestionPool, controller.signal),
@@ -802,6 +820,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     updateScroll,
     displayBrowse,
     displayPlaces,
+    showProblem,
     renderSuggestions,
     displayLiveMatches,
     loadSuggestions,

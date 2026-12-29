@@ -1,11 +1,12 @@
 // The directions panel: planning a trip across modes, caching mode tab times, listing route choices,
 // showing step-by-step details and starting navigation.
 import type { MapView } from './map-renderer';
+import { readMapLink } from './map-links';
 import { bestTrips, createModeTimes, noTripReason, showModeTime, travelModes } from './mode-times';
 import { geocodeTrip, hasRouteElevation, journeyMode, PlannerUnavailable } from './motis';
 import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
 import { canNavigate, startNavigation, stopNavigation } from './navigation-start';
-import { parseCoordinates } from './places';
+import { parseCoordinates, pin } from './places';
 import type { BrowseQuery, Place } from './places';
 import { avoidFor, parseAvoid } from './route-avoid';
 import type { RenderTime } from './trip-clock';
@@ -155,9 +156,13 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   }
 
   async function resolveEndpoint(side: Endpoint, signal: AbortSignal) {
-    const field = host.inputs[side].value.trim();
-    const preset = host.endpoints[side] ?? parseCoordinates(field);
+    let field = host.inputs[side].value.trim();
+    // A pasted link is read here and sent nowhere.
+    const link = readMapLink(field);
+    const preset = host.endpoints[side] ?? (link && 'point' in link ? pin(link.point) : parseCoordinates(field));
     if (preset) return preset;
+    if (link && 'problem' in link) throw new Error(link.problem);
+    if (link && 'search' in link) field = link.search;
     const center = host.biasPoint();
     const matches = await geocode(field, center, signal).catch(() => []);
     signal.throwIfAborted();

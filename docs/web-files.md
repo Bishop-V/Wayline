@@ -8,7 +8,7 @@ Most files start with a comment that says what they do. Tests are in [tests/](..
 | --- | --- | --- |
 | The page as a whole: what is open, and how the parts are joined | `main` (long: go in by function name), `address-bar` (history and links), `keyboard-shortcuts`, `ui` (buttons and icons), `tooltips`, `scroll-arrows` | [architecture](architecture.md), [keyboard](google-maps/accessibility-and-keyboard.md) |
 | Settings of a region and of a visitor | `region`, `region-time` (time zones), `language`, `distance-units`, `start-view` | [architecture](architecture.md) |
-| Search box and results | `search-panel`, `recent-searches`, `place-results` (rows), `cuisine-filter`, `address` | [search](google-maps/search.md) |
+| Search box and results | `search-panel`, `recent-searches`, `place-results` (rows), `cuisine-filter`, `address`, `map-links` (links to other maps pasted into a search box) | [search](google-maps/search.md) |
 | Finding and ranking places | `place-search`, `world-search`, `places` (the place list, and what a place is), `place-index-fields` (text and address matching), `server-geocode` | [search](google-maps/search.md) |
 | Asking the server | `server-api`, `server-area`, `live-connection` (a stream of vehicles), `time-limit` | [API](backend/api.md) |
 | Place pages | `place-detail` (builds the page), `place-tabs`, `place-cover`, `place-description`, `place-rows`, `place-hours`, `browse-hours`, `good-to-know`, `place-presentation`, `place-sheet` (phones), `place-refresh`, `osm-details` | [place pages](google-maps/place-pages.md) |
@@ -17,7 +17,7 @@ Most files start with a comment that says what they do. Tests are in [tests/](..
 | Reviews | `place-reviews`, `reviews`, `review-item`, `review-key`, `mangrove`, `mangrove-link` | [place pages](google-maps/place-pages.md) |
 | Suggesting edits and adding places | `contribute`, `place-editor`, `place-types`, `type-questions`, `hours-editor`, `phone`, `osm-api`, `osm-login`, `osm-logo`, `client-ids`, `report-turn` (the form for a wrong turn), `turn-reports` (what its note says, and the turns saved for later), `saved-turns` (the line that opens them) | [contributions](contributions.md) |
 | The full map editor | `editor/editor`, `editor/editor-map`, `editor/editor-layers`, `editor/editor-fields`, `editor/presets`, `editor/actions`, `editor/osm-graph`, `editor/osm-change`, `editor/loaded-tiles`, `editor/geometry`, `editor/validate` | [contributions](contributions.md) |
-| Saved places and Recents | `saved-lists`, `saved-lists-ui`, `list-sync`, `recents` | [saved and Recents](google-maps/saved-recents-sharing.md) |
+| Saved places and Recents | `saved-lists`, `saved-lists-ui`, `saved-import` (places read from a file), `list-sync`, `recents` | [saved and Recents](google-maps/saved-recents-sharing.md) |
 | Accounts | `account`, `account-api`, `account-settings`, `account-picture`, `account-picture-rules`, `list-sync-settings`, `passkey-key` | [accounts](accounts.md) |
 | Directions | `directions-panel`, `route-stops`, `route-suggestions`, `route-presentation` (a trip's card and steps), `route-link`, `route-gpx`, `leave-reminder` (the calendar file for "arrive by"), `mode-times`, `trip-clock`, `trip-coverage`, `station-exit`, `route-search`, `route-search-core` (places along a route) | [directions](google-maps/directions-and-navigation.md) |
 | Routing engines | `routing` (picks one), `valhalla`, `route-avoid` (what a route keeps away from), `motis` | [navigation](navigation.md) |
