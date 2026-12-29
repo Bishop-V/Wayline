@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-29:** Run `wayline data sync` once after upgrading, so that speed bumps (`traffic_calming=*`) show on the web map; the `micro-details` stage version bumped to `2` and reruns automatically ([Moving a server](../docs/migration.md#speed-bumps-on-the-map)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that manhole covers, planters, fountains and bike parking show close to street level; the new `micro-details` stage runs for it. If your settings list `data.stages`, add `micro-details` to them ([Moving a server](../docs/migration.md#micro-details-on-the-map)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that parking spots and paved squares show; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#parking-spots-and-paved-squares)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that search finds streets by name; the new `streets` stage and the `search-index` stage run for it. If your settings list `data.stages`, add `streets` to them ([Moving a server](../docs/migration.md#finding-streets-by-name)).
@@ -33,6 +34,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `micro-details` now includes speed bumps (`traffic_calming=*`) with style and road-bearing properties so the web map draws matching pavement-aligned graphics and ground shapes for mapped speed tables and calming strips.
 - `wayline data sync` gathers manhole covers, planters, fountains and public bike parking (the `micro-details` stage) in `0.05°` grid cells beside the map, keeping tag-derived properties so the web map draws matching simple graphics close to street level.
 - The street markings carry the parking spots mapped one by one, with their painted lines and the wheelchair sign of accessible ones, and the outlines of squares that say what they are paved with.
 - Search finds the named streets and paths of the server's own area, each once for each town it's in and above the shops named after it. A new `streets` stage gathers them.
