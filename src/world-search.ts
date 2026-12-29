@@ -38,6 +38,7 @@ export function serverResultPlace(result: SearchResult): Place | undefined {
     ...(result.type === 'address' ? { address: name } : {}),
     ...(result.estimated ? { estimated: true as const } : {}),
     ...(result.couriers?.length ? { couriers: result.couriers } : {}),
+    ...(result.review_snippet ? { reviewSnippet: result.review_snippet } : {}),
   };
 }
 

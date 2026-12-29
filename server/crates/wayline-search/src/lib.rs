@@ -214,6 +214,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
         components(schemas(
             wayline_model::SearchResults,
             wayline_model::SearchResult,
+            wayline_model::ReviewSnippet,
             wayline_model::ResultType,
             wayline_model::FoundIn,
             wayline_model::SearchCategories,

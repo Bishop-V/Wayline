@@ -39,6 +39,15 @@ pub struct Courier {
     pub pickup: bool,
 }
 
+/// A short quote from a review of a place that matched words of the search query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ReviewSnippet {
+    /// Excerpt from a matching review, trimmed at word boundaries with `…` when shortened.
+    pub text: String,
+    /// Number of indexed reviews for this place that mention the matched term(s).
+    pub mentions: u32,
+}
+
 /// One search result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct SearchResult {
@@ -63,6 +72,10 @@ pub struct SearchResult {
     /// Missing when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub couriers: Vec<Courier>,
+    /// A short quote from a review of this place that matched words of the search query.
+    /// Missing when the place matched by its own name, kind or area alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_snippet: Option<ReviewSnippet>,
     /// Where it was found.
     pub found_in: FoundIn,
     /// True for a house number OpenStreetMap doesn't have, worked out from the houses beside

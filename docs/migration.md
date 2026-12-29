@@ -552,3 +552,10 @@ For a server that plans transit trips and serves the web app. The app used to cr
    ```
 
 2. Restart `wayline`, then check **About** on the site.
+
+## Finding places from their reviews
+
+The `search-index` stage now indexes positive and unrated Mangrove review text (rating 60/100 or higher, or unrated) so search can match terms reviewers mention and return a short `review_snippet` on results. The `place-reviews` stage runs before `search-index` during `wayline data sync`, and the `search-index` stage version bumped to `7`.
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). Existing indexes without the new fields still open cleanly until the sync finishes.
+2. **Check:** search for a word mentioned only in a place's Mangrove reviews and confirm the result includes `review_snippet` and credits Mangrove in `attribution`.

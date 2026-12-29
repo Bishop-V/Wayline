@@ -123,6 +123,7 @@ fn result(poi: Poi) -> SearchResult {
         lon: poi.lon,
         areas: Vec::new(),
         couriers: Vec::new(),
+        review_snippet: None,
         found_in: FoundIn::Index,
     }
 }

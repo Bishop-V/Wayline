@@ -9,7 +9,7 @@ import {
   noHoursBrowse, parseCoordinates, partialBrowse, pin, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse, unknownHoursBrowse } from './places';
 import type { BrowseQuery, NearbySearchArea, Place, PlaceBounds, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
-import { renderRows, resultRow, suggestionSubtitle } from './place-results';
+import { renderRows, resultRow, reviewSnippetNote, suggestionSubtitle } from './place-results';
 import { directMatch, isCorrectedTerm, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame, courierNote, orderSuggestions, suggestedSearches } from './place-search';
 import { placeRatings as defaultPlaceRatings } from './reviews';
 import { formatDistance } from './route-presentation';
@@ -204,8 +204,12 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       const baseMetadata = [kindLabel(place), place.priceLevel && '$'.repeat(place.priceLevel), nearby];
       setMetadataParts(metadata, baseMetadata);
       summary.append(element('strong', '', place.name), rating, metadata, availability);
-      const note = noteFor(place);
+      const queryText = (host.submittedSearch() ?? host.searchInput.value).trim();
+      const note = courierNoteFor(place, queryText);
       if (note) summary.append(element('span', 'browse-meta', note));
+      else if (place.reviewSnippet) {
+        summary.append(reviewSnippetNote(place.reviewSnippet, split?.query === queryText ? split.what : queryText, 'browse-meta browse-review-snippet', 'span'));
+      }
       button.append(summary);
       const actions = element('div', 'browse-actions');
       actions.append(action('Directions', 'corner-up-right', () => host.directionsTo(place)));
@@ -426,9 +430,17 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
 
   /** The last search that was read as what to look for and an area. */
   let split: { query: string; what: string } | undefined;
-  /** Why a result is listed when its name doesn't say, for the words the results are for. */
-  const noteFor = (place: Place, typed = (host.submittedSearch() ?? host.searchInput.value).trim()) =>
+  /** The courier match line for a place, when its name doesn't say. */
+  const courierNoteFor = (place: Place, typed = (host.submittedSearch() ?? host.searchInput.value).trim()) =>
     courierNote(split?.query === typed ? split.what : typed, place);
+  /** Why a result is listed when its name doesn't say, for the words the results are for. */
+  const noteFor = (place: Place, typed = (host.submittedSearch() ?? host.searchInput.value).trim()): string | HTMLElement | undefined => {
+    const query = split?.query === typed ? split.what : typed;
+    const courier = courierNote(query, place);
+    if (courier) return courier;
+    if (place.reviewSnippet) return reviewSnippetNote(place.reviewSnippet, query, 'result-note');
+    return undefined;
+  };
 
   async function loadSuggestions(query: string) {
     const controller = new AbortController();

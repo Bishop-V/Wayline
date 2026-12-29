@@ -501,6 +501,7 @@ fn result(feature: Feature) -> Option<SearchResult> {
         lon,
         areas,
         couriers: Vec::new(),
+        review_snippet: None,
         found_in: FoundIn::Worldwide,
         estimated: false,
     })
