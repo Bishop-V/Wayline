@@ -60,10 +60,10 @@ docker compose exec wayline wayline data sync --no-reload
 docker compose kill -s HUP wayline
 ```
 
-The image has `osmium`, so `[data] areas` works in a container too: joining several areas, or cutting out a city. To [change the area](#change-the-area), run the command as the user who ran `init`, since the settings file is theirs, then sync and restart:
+The image has `osmium`, so `[data] areas` works in a container too: joining several areas, or cutting out a city. To [change the area](#change-the-area), run the command as the user who ran `init`, since the settings file is theirs, then sync and restart. `set` takes the whole list. A server built from an extract has no areas yet, so there `add` would leave only the one you add.
 
 ```sh
-docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline data areas add "british columbia"
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline data areas set alberta "british columbia"
 docker compose exec wayline wayline data sync --no-reload
 docker compose restart
 ```
