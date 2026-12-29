@@ -4,7 +4,7 @@ use crate::{
     Area, Crossing, Deck, Edge, Footing, Line, Path, Point, Shape, Shapes, Street, Styled, Walk,
     Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
-    plane::{Cutter, intersection, ring_area, union},
+    plane::{Cutter, Measured, dot, intersection, ring_area, sub, union, unit},
     shade::shaded,
 };
 
@@ -311,6 +311,41 @@ fn style(style: Option<&str>) -> Vec<(&'static str, &str)> {
     style.map(|style| ("style", style)).into_iter().collect()
 }
 
+/// Stairs that have turned this much, in radians, start another flight.
+const TURN: f64 = 0.6;
+/// The treads stop this far short of a turn, which leaves a plain landing.
+const LANDING: f64 = 1.1;
+
+/// The straight flights of a line of stairs, each cut back from the turns at its ends. Marks drawn
+/// across a line shear round a corner and lie over each other.
+fn flights(line: &Line) -> Vec<Line> {
+    let along = Measured::new(line);
+    let mut cuts = vec![0.0];
+    let mut first = None;
+    for (at, side) in line.windows(2).enumerate() {
+        let Some(way) = unit(sub(side[1], side[0])) else {
+            continue;
+        };
+        let from = *first.get_or_insert(way);
+        if dot(from, way) < TURN.cos() {
+            cuts.push(along.at[at]);
+            first = Some(way);
+        }
+    }
+    cuts.push(along.total());
+    let turns = |at: usize| {
+        if at > 0 && at + 1 < cuts.len() {
+            LANDING
+        } else {
+            0.0
+        }
+    };
+    (1..cuts.len())
+        .map(|end| along.between(cuts[end - 1] + turns(end - 1), cuts[end] - turns(end)))
+        .filter(|flight| flight.len() >= 2)
+        .collect()
+}
+
 /// The shapes that fall on the tile, as a vector tile, or nothing when none do.
 pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     let mut tile = Writer::new(frame);
@@ -363,6 +398,14 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.line(layer, &path.line, &style(path.footing.style()));
         }
     });
+    tile.layer("path_treads", |tile, layer| {
+        let stairs = shapes.path.iter().map(|path| (path, path.footing.style()));
+        for (path, on) in stairs.filter(|(_, on)| *on == Some("steps")) {
+            for flight in flights(&path.line) {
+                tile.line(layer, &flight, &style(on));
+            }
+        }
+    });
     tile.layer("cycle", |tile, layer| {
         let [bridge, low] = &shapes.bridge_cycle;
         let mut of = |lines: &[Line], on: Option<&str>| {
@@ -401,6 +444,16 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.line(layer, &path.line, &said);
         }
     });
+    tile.layer("walkway_treads", |tile, layer| {
+        let stairs = shapes.walkway.iter();
+        for path in stairs.filter(|path| path.kind.as_deref() == Some("steps")) {
+            let mut said = style(path.kind.as_deref()).to_vec();
+            said.extend(path.low.then_some(("level", "low")));
+            for flight in flights(&path.line) {
+                tile.line(layer, &flight, &said);
+            }
+        }
+    });
     let spans = shapes.span.iter().map(|span| (span.level(), &span.edge));
     let decks = shapes
         .bridge
@@ -432,4 +485,20 @@ fn numeral(number: u8) -> &'static str {
         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
     ];
     NUMERALS[usize::from(number).min(16)]
+}
+
+#[cfg(test)]
+mod flight_tests {
+    use super::flights;
+
+    #[test]
+    fn stairs_that_turn_a_corner_are_two_flights_with_a_landing_between() {
+        let flights = flights(&vec![[0.0, 0.0], [0.0, 5.0], [6.0, 5.0]]);
+        assert_eq!(flights.len(), 2);
+        assert!((flights[0][flights[0].len() - 1][1] - 3.9).abs() < 0.01);
+        assert!((flights[1][0][0] - 1.1).abs() < 0.01);
+        // A gentle bend is one flight, to its ends.
+        let gentle = vec![[0.0, 0.0], [0.0, 5.0], [1.0, 9.0]];
+        assert_eq!(super::flights(&gentle), vec![gentle.clone()]);
+    }
 }
