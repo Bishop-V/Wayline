@@ -41,9 +41,13 @@ pub(crate) fn open_state(
         RuleKind::Closed => OpenStatus::Closed,
         RuleKind::Unknown => OpenStatus::Unknown,
     };
+    // `next_change` walks on for years when the hours never change, so only look this far.
+    let until = now.clone() + LOOK_AHEAD;
     let changes_at = hours
-        .next_change(now.clone())
-        .filter(|next| next.clone() - now <= LOOK_AHEAD)
+        .iter_range(now, until.clone())
+        .next()
+        .map(|interval| interval.range.end)
+        .filter(|next| *next < until)
         .map(|next| next.to_rfc3339_opts(SecondsFormat::Secs, false));
     let comment = comment.trim();
     Some(OpenState {
@@ -176,5 +180,24 @@ mod tests {
         );
         assert!(open_state("Mo-Fr 09:00-17:00", None, 0.0, 0.0, now).is_none());
         assert!(open_state("Mo-Fr 09:00-17:00", Some("Mars/Olympus"), 0.0, 0.0, now).is_none());
+    }
+
+    #[test]
+    fn hours_that_never_change_are_quick_to_read() {
+        let started = std::time::Instant::now();
+        for _ in 0..10 {
+            let state = open_state(
+                "Mo-Su 00:00-24:00",
+                Some("America/Toronto"),
+                43.7,
+                -79.4,
+                at("2026-12-15T14:30:00Z"),
+            )
+            .expect("a state");
+            assert_eq!(state.status, OpenStatus::Open);
+            assert_eq!(state.changes_at, None);
+        }
+        // Looking for years ahead took about a second each time.
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 }
