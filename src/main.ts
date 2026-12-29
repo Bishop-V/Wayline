@@ -2142,8 +2142,8 @@ byId('search-form').addEventListener('submit', (event) => {
   const query = searchInput.value.trim();
   if (query) recentSearches.remember({ query });
   const searched = searchPanel.run(true, hasFullResults(), false, true);
-  const view = link && linkView(link);
-  if (view) void searched.then(() => showLinkedView(view.point, view.zoom));
+  const zoomed = link && linkView(link);
+  if (zoomed) void searched.then(() => showLinkedView(zoomed.point, zoomed.zoom));
 });
 routeForm.addEventListener('submit', (event) => { event.preventDefault(); void directions.run(); });
 routeForm.addEventListener('change', (event) => {
