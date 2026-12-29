@@ -386,13 +386,14 @@ fn footpaths(
     walks: &Walks,
     bed: &Cutter,
     squared: &Squared,
+    hidden: &Cutter,
 ) -> Vec<Path> {
     ways.paths
         .iter()
         .flat_map(|path| {
             bed.clip(&curbs.joined(&path.line, &walks.near), false)
                 .into_iter()
-                .flat_map(|line| squared.outside(&line))
+                .flat_map(|line| squared.showing(&line, hidden))
                 .map(|line| Path {
                     line,
                     footing: path.footing,
@@ -402,7 +403,7 @@ fn footpaths(
         .collect()
 }
 
-/// What is left of a path beside a square is left out when it is shorter than this.
+/// What is left of a path beside a square is left out when less than this of it shows.
 const STUB: f64 = 1.5;
 
 /// The paved squares, over which paths are only for routing.
@@ -414,9 +415,10 @@ struct Squared {
 }
 
 impl Squared {
-    fn new(ways: &Ways) -> Self {
+    /// `areas` are the paved areas that aren't bridges, under which paths still show.
+    fn new(ways: &Ways, areas: &[Shape]) -> Self {
         let mapped = ways.squares.iter().map(|square| square.of.clone());
-        let areas = ways.areas.iter().map(|area| area.shape.clone());
+        let areas = areas.iter().cloned();
         let all = union(&mapped.chain(areas).collect());
         let around = (!all.is_empty()).then(|| Cutter::new(&grow(&all, walkway::WALKWAY / 2.0)));
         let each = ways
@@ -442,6 +444,20 @@ impl Squared {
             .is_none_or(|part| line_length(part) < line_length(line) - 0.01)
         {
             parts.retain(|part| line_length(part) >= STUB);
+        }
+        parts
+    }
+
+    /// The parts of a path that are off the squares, without the nubs that a square leaves
+    /// beside what is drawn over them: `hidden`, the sidewalks and roads.
+    fn showing(&self, line: &Line, hidden: &Cutter) -> Vec<Line> {
+        let mut parts = self.outside(line);
+        if parts
+            .first()
+            .is_some_and(|part| line_length(part) < line_length(line) - 0.01)
+        {
+            let shown = |part: &Line| hidden.clip(part, false);
+            parts.retain(|part| shown(part).iter().map(|l| line_length(l)).sum::<f64>() >= STUB);
         }
         parts
     }
@@ -666,6 +682,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         span,
         mut walkway,
         bridge,
+        open,
     } = deck::bridges(ways, &road);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
@@ -682,8 +699,9 @@ pub fn shapes(ways: &Ways) -> Shapes {
             .filter(|path| path.covered == covered && path.is_cycleway());
         middles(&run_on(paths.map(|path| path.line.clone())))
     });
-    let squared = Squared::new(ways);
-    let path = footpaths(ways, &curbs, &walks, &bed, &squared);
+    let squared = Squared::new(ways, &open);
+    let hidden = Cutter::new(&union(&paved.iter().chain(&solid).cloned().collect()));
+    let path = footpaths(ways, &curbs, &walks, &bed, &squared, &hidden);
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
     Shapes {

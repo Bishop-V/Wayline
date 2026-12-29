@@ -1102,3 +1102,27 @@ fn a_name_is_not_written_along_the_stretch_a_square_hides() {
     );
     assert!(named.iter().any(|n| n.bridge && far(n) > 4.9), "{named:?}");
 }
+
+#[test]
+fn a_path_under_a_bridge_outline_stays_and_one_over_a_square_goes() {
+    let mut ways = bridge_with_a_footpath([[-60.0, -5.0], [60.0, -5.0], [60.0, 9.0], [-60.0, 9.0]]);
+    ways.areas.push(area_of(&[
+        [20.0, 30.0],
+        [60.0, 30.0],
+        [60.0, 60.0],
+        [20.0, 60.0],
+    ]));
+    let part = |line: [Point; 2]| crate::Path {
+        line: line.to_vec(),
+        footing: crate::Footing::Cycle,
+    };
+    ways.paths = vec![
+        part([[-30.0, 8.0], [-10.0, 8.0]]),
+        part([[25.0, 45.0], [55.0, 45.0]]),
+    ];
+    let drawn = shapes(&ways);
+    let [kept] = &drawn.path[..] else {
+        panic!("one path, not {}", drawn.path.len());
+    };
+    assert!((kept.line[0][1] - 8.0).abs() < 1.0);
+}
