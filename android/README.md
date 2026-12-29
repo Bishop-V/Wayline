@@ -38,6 +38,32 @@ tests/apps/android-walk.sh   # with an emulator running
 
 The pictures land in `screenshots/`.
 
+## Checks on an emulator
+
+The **Android app tests** workflow drives the app on an emulator and fails with the reason. It runs on pull requests that touch the app or its tests, daily on `main` and by hand. A pull request runs one Android version. The daily and manual runs add the oldest and newest the app supports. It isn't a required check.
+
+| Check (`app/src/androidTest/…/checks`) | What has to be true |
+| --- | --- |
+| `LaunchTest` | The app opens, the map draws, and it neither crashes nor stops responding |
+| `SearchTest` | Search by typing and by category, clearing it, and opening a place |
+| `PlacePageTest` | The place page's rows and buttons are there and do something |
+| `DirectionsTest` | A route shows, the four travel modes switch, and Back returns the way it came |
+| `SavedPlaceTest` | A saved place is still saved after the app is closed and opened again |
+| `LayersTest` | A layer changes the map, and switching it off changes it back |
+| `DisplayTest` | Rotation, dark mode and the largest text lose, cut off or overlap nothing |
+| `ServerDownTest` | With the server unreachable there's a plain message and no crash |
+| `AccessibilityTest` | Each main screen passes Google's open source [Accessibility Test Framework](https://github.com/google/Accessibility-Test-Framework-for-Android) (names on controls, touch size, contrast) |
+
+Each check runs on its own, in a freshly cleared app, so one failure or crash doesn't hide the others. The run's page lists every result, and a failure's screenshot, screen recording and app log are in its `android-tests-api…` download. Everything comes from the stand-in server, whose map repeats one pattern of water, park and streets everywhere, so the checks work for any region. To run them yourself, with an emulator running:
+
+```sh
+STUB_CHECKS=1 node tests/apps/stub-server.mjs &
+(cd android && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PwaylineServer=http://10.0.2.2:8787/)
+tests/apps/android-checks.sh              # or one class: tests/apps/android-checks.sh LayersTest
+```
+
+Failures land in `check-results/`. The script clears the app's data on that emulator.
+
 ## Layout
 
 - `core/`: plain Kotlin for the server API, trip models, map style, PMTiles/MVT offline extraction, and region rules. Its tests run without Android.

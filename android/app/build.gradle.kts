@@ -91,11 +91,13 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 
-    // The screenshot walk (src/androidTest), run on an emulator by the app screenshots workflow.
+    // The screenshot walk and the app checks (src/androidTest), run on an emulator by the app screenshots and
+    // Android app tests workflows.
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.accessibility.test.framework)
     debugImplementation(libs.compose.ui.test.manifest)
 }

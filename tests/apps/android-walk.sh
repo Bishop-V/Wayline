@@ -12,7 +12,8 @@ trap 'kill $feeder 2>/dev/null || true' EXIT
 
 mkdir -p screenshots
 status=0
-(cd android && ./gradlew --stacktrace :app:connectedDebugAndroidTest -PwaylineServer=http://10.0.2.2:8787/) || status=$?
+(cd android && ./gradlew --stacktrace :app:connectedDebugAndroidTest -PwaylineServer=http://10.0.2.2:8787/ \
+  -Pandroid.testInstrumentationRunnerArguments.class=io.github.bishop_v.wayline.ScreenshotTour) || status=$?
 adb pull /data/local/tmp/wayline-screenshots/. screenshots/ || true
 ls -l screenshots
 if [ $status -ne 0 ]; then
