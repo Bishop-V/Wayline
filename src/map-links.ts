@@ -25,15 +25,16 @@ function zoomLevel(text: string | null | undefined) {
 }
 
 function coordinates(text: string | null | undefined, zoom?: number): MapLink | undefined {
-  // Some links mark what follows the two numbers, as in "loc:49.2,-123.1".
-  const place = text ? parseCoordinates(text.replace(/^loc:/i, '')) : undefined;
+  // Links mark or label the two numbers, as in "loc:49.2,-123.1 (Home)".
+  const place = text ? parseCoordinates(text.trim().replace(/^loc:/i, '').replace(/\s*\(.*\)$/, '')) : undefined;
   return place && { point: place.point, ...(zoom ? { zoom } : {}) };
 }
 
 /** What a link calls a place or asks for: coordinates, or words to search for. */
 function named(text: string | null | undefined, zoom?: number): MapLink | undefined {
   const words = text?.trim();
-  if (!words) return;
+  // Another map's own number for a place means nothing here.
+  if (!words || /^place_id:/i.test(words)) return;
   return coordinates(words, zoom) ?? { search: words };
 }
 
@@ -54,7 +55,8 @@ function geo(link: string): MapLink {
   const [lat, lon] = path.split(';')[0].split(',');
   // "geo:0,0?q=..." means that only the question says where.
   const here = Number(lat) || Number(lon) ? coordinates(lat + ',' + lon, zoom) : undefined;
-  return named(asked, zoom) ?? here ?? { problem: emptyLink };
+  // A spot in the link beats the name beside it, which may also be somewhere else.
+  return coordinates(asked, zoom) ?? here ?? named(asked, zoom) ?? { problem: emptyLink };
 }
 
 function google(url: URL): MapLink {
@@ -92,6 +94,9 @@ function openStreetMap(url: URL): MapLink {
   const params = url.searchParams;
   if (url.pathname.startsWith('/go/')) return { problem: shortLink };
   if (url.pathname.startsWith('/directions')) return { problem: routeLink };
+  // "Query features" asks about a spot, whatever the view around it.
+  const queried = url.pathname === '/query' ? coordinates(params.get('lat') + ',' + params.get('lon')) : undefined;
+  if (queried) return queried;
   const view = url.hash.match(/map=(\d+(?:\.\d+)?)\/(-?[\d.]+)\/(-?[\d.]+)/);
   const zoom = zoomLevel(view?.[1] ?? params.get('zoom'));
   const marker = params.has('mlat') ? coordinates(params.get('mlat') + ',' + params.get('mlon'), zoom) : undefined;
@@ -101,16 +106,26 @@ function openStreetMap(url: URL): MapLink {
     ?? { problem: emptyLink };
 }
 
-/** The link in a search box, or undefined when what's there is anything else. */
-export function readMapLink(text: string): MapLink | undefined {
-  const link = text.trim();
-  if (/^geo:/i.test(link)) return link.length > longestLink ? { problem: emptyLink } : geo(link);
+/**
+ * The link within what was typed: a phone's "share" puts a name or an address before it, sometimes with nothing
+ * between once a one-line box has dropped the line breaks.
+ */
+function linkIn(text: string) {
+  const typed = text.trim();
+  if (/^geo:/i.test(typed)) return typed;
   // Addresses are often copied without their "https://".
-  const address = /^https?:\/\//i.test(link) ? link : /^[\w-]+(\.[\w-]+)+\//.test(link) ? 'https://' + link : undefined;
-  if (!address || /\s/.test(link)) return;
+  const found = typed.match(/(?:https?:\/\/|geo:(?=-?\d))[^\s<>"]+|(?<![\w./-])(?:[\w-]+\.)+[a-z]{2,}\/[^\s<>"]*/i)?.[0];
+  return found?.replace(/[.,;\]]+$/, '');
+}
+
+/** The link in a search box, or undefined when what's there holds no link to a map. */
+export function readMapLink(text: string): MapLink | undefined {
+  const link = linkIn(text);
+  if (!link) return;
+  if (/^geo:/i.test(link)) return link.length > longestLink ? { problem: emptyLink } : geo(link);
   let url: URL;
   try {
-    url = new URL(address);
+    url = new URL(/^https?:/i.test(link) ? link : 'https://' + link);
   } catch {
     return;
   }

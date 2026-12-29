@@ -1391,6 +1391,11 @@ async function renderNearbySuggestions() {
   const query = searchInput.value.trim();
   const parsed = query ? parseBrowseQuery(query, await loadBrowseTerms()) : undefined;
   if (nearbyChooser?.place !== place || searchInput.value.trim() !== query) return;
+  // A link isn't something to look for around a place; sending it opens it.
+  if (readMapLink(query)) {
+    nearbySuggestionsList.replaceChildren(action('Open this link', 'search', () => byId<HTMLFormElement>('search-form').requestSubmit()));
+    return;
+  }
   const match = parsed?.category;
   const rows = Object.entries(categories).flatMap(([key, { title, icon: glyph }]) => {
     const category = key as Category;
@@ -2091,6 +2096,11 @@ searchDock.addEventListener('focusout', (event) => {
 });
 byId('search-form').addEventListener('submit', (event) => {
   event.preventDefault();
+  // A pasted link is read here and becomes the spot or the words it holds, so it is never sent or remembered.
+  const pasted = searchInput.value;
+  const link = readMapLink(pasted);
+  // A link is its own place, so it leaves "Search nearby" behind.
+  if (link && closeNearbyChooser()) searchInput.value = pasted;
   if (nearbyChooser) {
     const query = searchInput.value.trim();
     const chooser = nearbyChooser;
@@ -2110,8 +2120,6 @@ byId('search-form').addEventListener('submit', (event) => {
   searchBeforePlace = undefined;
   droppedPin.dismiss();
   clearAreaTrail();
-  // A pasted link is read here and becomes the spot or the words it holds, so it is never sent or remembered.
-  const link = readMapLink(searchInput.value);
   if (link && 'search' in link) searchInput.value = link.search;
   if (link && 'point' in link) searchInput.value = link.point[1].toFixed(6) + ', ' + link.point[0].toFixed(6);
   // A new search lets go of the place selected before it: its pin, its name and any outline.

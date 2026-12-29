@@ -33,6 +33,14 @@ test('a link to a spot on another map gives the spot, and its zoom when it has o
     ['geo:52.5163,13.3777?z=19', at(52.5163, 13.3777, 19)],
     ['geo:0,0?q=59.3293,18.0686(Old+town)', at(59.3293, 18.0686)],
     ['geo:19.4326,-99.1332;u=35', at(19.4326, -99.1332)],
+    ['geo:48.8584,2.2945?q=Eiffel+Tower&z=17', at(48.8584, 2.2945, 17)],
+    ['geo:0,0?q=34.99,-106.61(Cafe+(old))', at(34.99, -106.61)],
+    ['https://maps.google.com/maps?q=48.8584,2.2945+(Home)', at(48.8584, 2.2945)],
+    ['https://www.openstreetmap.org/query?lat=48.85837&lon=2.29448#map=15/48.87/2.33', at(48.85837, 2.29448)],
+    // What a phone shares: a name before the link, sometimes glued to it.
+    ['Eiffel Tower https://maps.google.com/?q=48.8584,2.2945', at(48.8584, 2.2945)],
+    ['Old townhttps://maps.google.com/?q=59.3293,18.0686.', at(59.3293, 18.0686)],
+    ['see maps.google.com/?q=1.5,2.5', at(1.5, 2.5)],
   ];
   for (const [link, expected] of cases) assert.deepEqual(links.readMapLink(link), expected, link);
 });
@@ -51,6 +59,8 @@ test('a link that only names a place is searched for by that name', () => {
 test('a link that gives no spot says why', () => {
   const cases: [string, string][] = [
     ['https://maps.app.goo.gl/abc123', links.shortLink],
+    ['Eiffel Tower <https://maps.app.goo.gl/abc123>', links.shortLink],
+    ['https://www.google.com/maps/place/?q=place_id:ChIJLU7jZClu5kcR4PcOOO6p3I0', links.emptyLink],
     ['https://goo.gl/maps/abc123', links.shortLink],
     ['https://maps.apple/p/abc123', links.shortLink],
     ['https://osm.org/go/0EEQjE', links.shortLink],
@@ -68,7 +78,7 @@ test('a link that gives no spot says why', () => {
 
 test('anything else in the search box is left to the search', () => {
   for (const text of ['coffee', '41.40338, 2.17403', 'https://example.com/maps/@1,2,3z', 'https://www.google.com/search?q=maps',
-    'https://google.com.evil.example/maps/@1,2,3z', 'see https://maps.google.com/?q=1,2', 'St. John/Main', 'http://']) {
+    'https://google.com.evil.example/maps/@1,2,3z', 'see https://example.com/?q=1,2', 'St. John/Main', 'http://']) {
     assert.equal(links.readMapLink(text), undefined, text);
   }
 });
