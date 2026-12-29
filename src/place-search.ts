@@ -214,7 +214,7 @@ function importance(place: Place) {
 /** How near a landmark a place of its name has borrowed it, as a bike rental or a shop outside does. */
 const borrowedReachMetres = 500;
 
-/** Whether `other` is a rental, shop or stop beside `place`, a landmark, that has borrowed its name. */
+/** Whether `other` is a lesser place beside `place`, a landmark, that has borrowed its name: a rental, say, or a shop. */
 function lendsItsName(place: Place, other: Place) {
   return place.kind === 'attraction' && other.kind !== 'attraction' && importance(other) >= 3
     && normalize(other.name) === normalize(place.name)
