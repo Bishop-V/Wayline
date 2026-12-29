@@ -199,6 +199,11 @@ impl<'a> FeatureIn<'a> {
     fn field(&self, key: &str) -> Option<(u64, Value<'a>)> {
         Reader::new(self.said.get(key)?).field().ok()?
     }
+    /// Every property that is text.
+    pub(crate) fn texts(&self) -> impl Iterator<Item = (&'a str, &'a str)> + '_ {
+        let keys = self.said.keys().map(|key| (*key, self.text(key)));
+        keys.filter(|(_, value)| !value.is_empty())
+    }
     /// A property that is text, or nothing.
     pub(crate) fn text(&self, key: &str) -> &'a str {
         match self.field(key) {
@@ -233,13 +238,13 @@ fn place<T: PartialEq + Clone>(list: &mut Vec<T>, value: &T) -> u64 {
 pub(crate) type Units = Vec<[i64; 2]>;
 
 /// What a written feature says of itself.
-pub(crate) type Said<'a> = [(&'static str, &'a str)];
+pub(crate) type Said<'a> = [(&'a str, &'a str)];
 
 /// One layer of a tile, written a feature at a time.
 pub(crate) struct LayerOut {
     name: &'static str,
     features: Vec<u8>,
-    keys: Vec<&'static str>,
+    keys: Vec<String>,
     values: Vec<String>,
 }
 
@@ -280,7 +285,7 @@ impl LayerOut {
         }
         let mut tags = Vec::new();
         for (key, value) in said {
-            varint(&mut tags, place(&mut self.keys, key));
+            varint(&mut tags, place(&mut self.keys, &(*key).to_owned()));
             varint(&mut tags, place(&mut self.values, &(*value).to_owned()));
         }
         let mut feature = Vec::new();

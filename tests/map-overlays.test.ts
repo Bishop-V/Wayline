@@ -21,13 +21,14 @@ before(async () => {
 after(() => server.close());
 
 /** Just enough of a map to see which layers there are, in which order, and which of them show. */
-function fakeMap() {
+function fakeMap(extraLayers: LayerSpecification[] = []) {
   const layers = [
     { id: 'background', type: 'background' },
     { id: 'water', type: 'fill', source: 'basemap', 'source-layer': 'water' },
     { id: 'roads', type: 'line', source: 'basemap', 'source-layer': 'roads' },
     { id: 'route', type: 'line', source: 'route' },
     { id: 'names', type: 'symbol', source: 'basemap', 'source-layer': 'places', layout: { 'text-field': 'name' } },
+    ...extraLayers.map((layer) => ({ ...layer, ...(layer.layout ? { layout: { ...layer.layout } } : {}) })),
   ] as LayerSpecification[];
   const sources = new Map<string, object>();
   const find = (id: string) => layers.find((layer) => layer.id === id);
@@ -69,6 +70,36 @@ test('transit and biking lines draw over the satellite pictures, whichever is tu
   overSatellite();
   map.show({});
   assert.deepEqual(map.shown(), ['background', 'water', 'roads', 'route', 'names']);
+});
+
+test('bike parking micro-details show only when biking mode is enabled', () => {
+  const bikeLayers = [
+    { id: 'micro_bike_parking_area', type: 'fill', source: 'micro-details', layout: { visibility: 'none' } },
+    { id: 'micro_bike_parking_area_edge', type: 'line', source: 'micro-details', layout: { visibility: 'none' } },
+    { id: 'micro_bike_parking_line', type: 'line', source: 'micro-details', layout: { visibility: 'none' } },
+    { id: 'micro_bike_parking', type: 'symbol', source: 'micro-details', layout: { visibility: 'none' } },
+  ] as LayerSpecification[];
+  const bikeIds = bikeLayers.map(({ id }) => id);
+  const shownBike = (shown: string[]) => bikeIds.filter((id) => shown.includes(id));
+  const map = fakeMap(bikeLayers);
+
+  map.show({});
+  assert.deepEqual(shownBike(map.shown()), []);
+
+  map.show({ biking: true });
+  assert.deepEqual(shownBike(map.shown()), bikeIds);
+
+  map.show({ biking: false });
+  assert.deepEqual(shownBike(map.shown()), []);
+
+  map.show({ type: 'satellite', biking: false, labels: true });
+  assert.deepEqual(shownBike(map.shown()), []);
+
+  map.show({ type: 'satellite', biking: true, labels: true });
+  assert.deepEqual(shownBike(map.shown()), ['micro_bike_parking']);
+
+  map.show({ type: 'satellite', biking: true, labels: false });
+  assert.deepEqual(shownBike(map.shown()), []);
 });
 
 test('transit lines start at a city’s own zoom, not where they would cover its name', async () => {

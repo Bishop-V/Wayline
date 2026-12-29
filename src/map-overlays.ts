@@ -12,7 +12,7 @@ import type { OverlayName } from './map-overlay-style';
 import { mainRoadsSource } from './map-style';
 import { sideStreetsSource } from './side-streets';
 import { streetTilesSource } from './street-tiles';
-import { microDetailsSource } from './micro-details';
+import { bikeParkingLayerIds, microDetailsSource } from './micro-details';
 
 const allPinsLayer = pinLayerIds[1];
 /** Names the map draws that aren't the basemap's own but should follow the Labels box too. */
@@ -152,12 +152,17 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     if (map.getProjection()?.type !== type) map.setProjection({ type });
   }
 
+  function applyBiking() {
+    show('biking', state.biking);
+    if (!state.biking) for (const layer of bikeParkingLayerIds) setVisible(layer, false);
+  }
+
   function apply() {
     if (!map.isStyleLoaded() && !map.getStyle()) return;
     show('terrain', state.terrain);
     applySatellite();
     show('transit', state.transit);
-    show('biking', state.biking);
+    applyBiking();
     show('streetPhotos', state.streetPhotos);
     show('wildfires', state.wildfires);
     applyAirQuality();

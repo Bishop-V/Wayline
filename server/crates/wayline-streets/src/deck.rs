@@ -483,13 +483,14 @@ struct Piece {
     tile: [u32; 2],
 }
 
-/// The outlines of bridges among the paved areas, those of the low bridges apart. They carry
+/// The paved areas sorted: the outlines of low bridges, those of other bridges, and the rest,
+/// which are squares. Bridges carry
 /// streets or paths on bridges all along. A square under a bridge doesn't: the bridge goes on past
 /// it, and it past the bridge.
 ///
 /// The map doesn't say which of two bridges is on top. A bridge with only paths goes under one
 /// with streets, as a street bridge has the longer way up.
-fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 2] {
+fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 3] {
     let streets = |deck: &Deck| stroke(&deck.street.line, deck.street.width);
     let streets = union(&decks.iter().flat_map(streets).collect());
     let paths = ways.walkways.iter().filter(|path| path.of.len() >= 2);
@@ -504,8 +505,10 @@ fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 2] {
     let part = |piece: &Piece, of: &Vec<Shape>| {
         total(&intersection(&piece.shape, of)) / total(&piece.shape).max(0.01)
     };
-    let (streeted, bare): (Vec<Piece>, Vec<Piece>) = areas
-        .filter(|piece| part(piece, &near) > COVERED)
+    let (carried, open): (Vec<Piece>, Vec<Piece>) =
+        areas.partition(|piece| part(piece, &near) > COVERED);
+    let (streeted, bare): (Vec<Piece>, Vec<Piece>) = carried
+        .into_iter()
         .partition(|piece| part(piece, &streets) > STREETED);
     let shapes = |pieces: Vec<Piece>| pieces.into_iter().flat_map(|piece| piece.shape);
     let mut high: Vec<Shape> = shapes(streeted).collect();
@@ -526,7 +529,11 @@ fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 2] {
         at += 1;
     }
     high.extend(shapes(rest));
-    [union(&shapes(low).collect()), union(&high)]
+    [
+        union(&shapes(low).collect()),
+        union(&high),
+        union(&shapes(open).collect()),
+    ]
 }
 
 /// Where a footbridge has no outline on the map, one as wide as its paths, so it has edges like any
@@ -585,6 +592,8 @@ pub(crate) struct Bridges {
     pub span: Vec<Span>,
     pub walkway: Vec<Walkway>,
     pub bridge: Vec<Bridge>,
+    /// The paved areas that are no bridge's outline.
+    pub open: Vec<Shape>,
 }
 
 /// Works out the bridges. `road` is the roadbed under them.
@@ -595,11 +604,12 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
             span: Vec::new(),
             walkway: Vec::new(),
             bridge: Vec::new(),
+            open: union(&ways.areas.iter().map(|area| area.shape.clone()).collect()),
         };
     }
     let down = down(ways, &decks);
     let landings = landings(ways, &decks, &down, road);
-    let [mut low, high] = outlines(ways, &decks);
+    let [mut low, high, open_areas] = outlines(ways, &decks);
     let mapped: Vec<Shape> = low.iter().chain(&high).cloned().collect();
     let [low_paths, high_paths] = footbridges(ways, &decks, &mapped);
     low.extend(low_paths);
@@ -694,5 +704,6 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         span,
         walkway,
         bridge: out,
+        open: open_areas,
     }
 }

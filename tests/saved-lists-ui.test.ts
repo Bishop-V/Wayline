@@ -154,3 +154,13 @@ test('Import shows what a file holds, and saves it as a new list only when asked
   assert.equal(kept().lists.at(-1)!.name, 'weekend');
   assert.equal(kept().lists.at(-1)!.entries[0].place.name, 'Pier');
 });
+
+test('Import is under the list of lists, not on one list’s page', () => {
+  const { view } = setup();
+  view.render();
+  const panel = document.getElementById('lists')!;
+  assert.ok(panel.querySelector('.saved-import'));
+  panel.querySelector<HTMLButtonElement>('.saved-lists .result-row')!.click();
+  assert.ok(panel.querySelector('.saved-list-page'));
+  assert.equal(panel.querySelector('.saved-import'), null);
+});
