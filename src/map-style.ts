@@ -1,6 +1,6 @@
 import { language_script_pairs, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
-import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, StyleSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, SymbolLayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { bikeLaneWidth, bridgeEdgeWidth, closeColorZooms, hiddenTrailKinds, labelPriority, laneCap, localEdgeFade, mainEdgeFade, mainRoadKinds, mapDetail, roadBands, roadCap, roadLabelSpacing, roadWidth, sidewalkKinds, sidewalkWidth, trailKinds, widthAt, widthGrowth, worldView } from './map-detail';
 import type { WidthStops } from './map-detail';
 import { asset, basemapArchive, mainRoadsArchive, sideStreetsArchive } from './region';
@@ -194,6 +194,7 @@ const symbolPriority: Record<string, number> = {
   pois: labelPriority.landmark,
   roads_labels_minor: labelPriority.localStreet,
   roads_labels_minor_trail: labelPriority.trail,
+  roads_labels_minor_trail_close: labelPriority.trail,
   roads_labels_minor_access: labelPriority.access,
   address_label: labelPriority.address,
   arrows_clear_junctions: labelPriority.arrowClear,
@@ -576,6 +577,30 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: bo
   return [bridgeWalkwayFar, bridgeTrails, ...bridgeSidewalk, ...bridgeFootpath, bridgeCycleway];
 }
 
+/**
+ * Paved squares are filled over the zoomed-out paths, which lead across them only to route. The green dashes of
+ * bike paths stay over the roads, and so over the squares too: those paths come from the basemap, which a style
+ * cannot cut where it crosses a square.
+ */
+function pavedOverFarPaths(layers: LayerSpecification[], farPaths: boolean) {
+  // A style without the far paths is left as it is.
+  if (!farPaths) return;
+  const [squares] = layers.splice(layers.findIndex((layer) => layer.id === 'landuse_pedestrian'), 1);
+  layers.splice(layers.findIndex((layer) => layer.id === 'far_paths') + 1, 0, squares);
+}
+
+/**
+ * Close in, the names of paths are written along the streets' own tiles, which leave out the stretches that a
+ * paved square hides.
+ */
+function namesOffSquares(layers: LayerSpecification[], closeTiles: boolean) {
+  if (!closeTiles) return;
+  const at = layers.findIndex((layer) => layer.id === 'roads_labels_minor_trail');
+  const far = layers[at] as SymbolLayerSpecification;
+  layers.splice(at, 1, { ...far, maxzoom: streetTilesZoom },
+    { ...far, id: `${far.id}_close`, source: streetTilesSource, 'source-layer': 'path_name', minzoom: streetTilesZoom });
+}
+
 /** The layers when they are wanted, or none. */
 function onlyIf(wanted: boolean, wantedLayers: LayerSpecification[]): LayerSpecification[] {
   return wanted ? wantedLayers : [];
@@ -812,9 +837,14 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetTilesZoom,
       ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette, 'footpath'),
     ...onlyIf(lazyDetails, squareLayers(theme)),
+    // What a square has laid into it in something else.
+    ...onlyIf(lazyDetails, surfaceLayers(ground('square_paths', streetTilesSource, streetTilesZoom, ['has', 'surface']), palette, 'footpath')
+      .map((layer) => ({ ...layer, 'source-layer': 'square_path' }))),
     ...sidewalkFills,
     ...onlyIf(!lazyDetails, surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette)),
   );
+  pavedOverFarPaths(styled, lazyDetails);
+  namesOffSquares(styled, lazyDetails);
   // Keep service roads below all real streets by moving roads_link right before roads_minor.
   const linkIndex = styled.findIndex((layer) => layer.id === 'roads_link');
   const minorIndex = styled.findIndex((layer) => layer.id === 'roads_minor');

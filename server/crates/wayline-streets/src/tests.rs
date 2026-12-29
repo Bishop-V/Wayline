@@ -1020,3 +1020,109 @@ fn an_edge_whose_first_fade_takes_all_of_it_still_draws() {
         }
     }
 }
+
+/// A square 20 m across with a path from outside that ends in it, one along its edge and one beside it.
+fn plaza(surface: Option<&str>) -> Ways {
+    let ring = vec![[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]];
+    let path = |line: &[[f64; 2]], footing| crate::Path {
+        line: line.to_vec(),
+        footing,
+    };
+    Ways {
+        squares: vec![Styled {
+            of: vec![ring],
+            style: surface.map(str::to_owned),
+        }],
+        paths: vec![
+            path(&[[-30.0, 0.0], [5.0, 0.0]], crate::Footing::Foot),
+            path(&[[-9.0, -10.4], [-7.0, -10.4]], crate::Footing::Steps),
+            path(&[[0.0, 30.0], [0.0, -30.0]], crate::Footing::Cycle),
+        ],
+        surfaced_paths: vec![Styled {
+            of: vec![[-30.0, 0.0], [5.0, 0.0]],
+            style: Some("gravel".to_owned()),
+        }],
+        ..Ways::default()
+    }
+}
+
+#[test]
+fn a_path_over_a_paved_square_is_not_drawn() {
+    let drawn = shapes(&plaza(Some("gravel")));
+    let drawn_points = drawn.path.iter().flat_map(|path| &path.line);
+    for &[x, y] in drawn_points.chain(drawn.cycle.iter().flatten()) {
+        assert!(x.abs() > 11.0 || y.abs() > 11.0, "{x} {y}");
+    }
+    // The path from outside stops at the edge, and the piece along the edge is gone.
+    assert!(
+        drawn
+            .path
+            .iter()
+            .any(|path| path.line.iter().any(|p| p[0] < -29.0))
+    );
+    assert!(
+        drawn
+            .path
+            .iter()
+            .all(|path| path.footing != crate::Footing::Steps)
+    );
+    // Made of the same as the square, so it is the square there.
+    assert!(drawn.square_path.is_empty());
+}
+
+#[test]
+fn a_path_of_something_else_is_still_drawn_across_a_square() {
+    let drawn = shapes(&plaza(Some("stone")));
+    let [path] = &drawn.square_path[..] else {
+        panic!("one stretch, not {}", drawn.square_path.len());
+    };
+    assert_eq!(path.style.as_deref(), Some("gravel"));
+    assert!(path.of.iter().all(|p| p[0] >= -10.01 && p[0] <= 5.01));
+}
+
+#[test]
+fn a_name_is_not_written_along_the_stretch_a_square_hides() {
+    let mut ways = plaza(Some("stone"));
+    ways.named = [false, true]
+        .map(|bridge| crate::Named {
+            line: vec![[-40.0, 0.0], [5.0, 0.0]],
+            bridge,
+            said: vec![("name".to_owned(), "Sea Walk".to_owned())],
+        })
+        .to_vec();
+    let named = shapes(&ways).path_name;
+    let far = |named: &crate::Named| named.line.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+    assert!(
+        named.iter().any(|n| !n.bridge && far(n) < -10.0),
+        "{named:?}"
+    );
+    assert!(
+        named.iter().all(|n| n.bridge || far(n) < -10.0),
+        "{named:?}"
+    );
+    assert!(named.iter().any(|n| n.bridge && far(n) > 4.9), "{named:?}");
+}
+
+#[test]
+fn a_path_under_a_bridge_outline_stays_and_one_over_a_square_goes() {
+    let mut ways = bridge_with_a_footpath([[-60.0, -5.0], [60.0, -5.0], [60.0, 9.0], [-60.0, 9.0]]);
+    ways.areas.push(area_of(&[
+        [20.0, 30.0],
+        [60.0, 30.0],
+        [60.0, 60.0],
+        [20.0, 60.0],
+    ]));
+    let part = |line: [Point; 2]| crate::Path {
+        line: line.to_vec(),
+        footing: crate::Footing::Cycle,
+    };
+    ways.paths = vec![
+        part([[-30.0, 8.0], [-10.0, 8.0]]),
+        part([[25.0, 45.0], [55.0, 45.0]]),
+    ];
+    let drawn = shapes(&ways);
+    let [kept] = &drawn.path[..] else {
+        panic!("one path, not {}", drawn.path.len());
+    };
+    assert!((kept.line[0][1] - 8.0).abs() < 1.0);
+}

@@ -739,3 +739,16 @@ test("the basemap's lines stay inside the streets' tiles, which curve where they
     }
   }
 });
+
+test('the web map fills paved squares over the zoomed-out paths, and the phones keep their order', () => {
+  const at = (lazyDetails: boolean, id: string) => mapStyle('light', { lazyDetails }).layers.findIndex((layer) => layer.id === id);
+  assert.ok(at(true, 'landuse_pedestrian') > at(true, 'far_paths'));
+  assert.ok(at(true, 'square_paths') > at(true, 'squares'));
+  // A path of its own surface shows over a plain pedestrian area.
+  assert.ok(at(true, 'path_surface') > at(true, 'landuse_pedestrian'));
+  // Close in, the names of paths follow the lines that are drawn.
+  assert.ok(at(true, 'roads_labels_minor_trail_close') >= 0);
+  assert.equal(at(false, 'roads_labels_minor_trail_close'), -1);
+  assert.equal(at(false, 'square_paths'), -1);
+  assert.ok(at(false, 'landuse_pedestrian') < at(false, 'buildings'));
+});
