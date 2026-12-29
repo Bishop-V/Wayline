@@ -605,15 +605,18 @@ const { copyToClipboard, releaseCopyConfirmation, openShareDialog, shareView, sh
 
 /** A link that opens these directions again: the same stops, mode, trip time and route options. */
 /** With `fixed`, a stop where the person is now is written as that spot, for a link opened later or elsewhere. */
+/** One end or stop of a shared trip. "Your location" stays so, unless the link is to be `fixed`. */
+function linkStop(side: Endpoint, fixed: boolean): LinkStop {
+  const place = endpoints[side]!;
+  if (!fixed && isDeviceEndpoint(place)) return { here: true };
+  const name = place.kind === 'Coordinates' && place.name === 'Dropped pin' ? undefined : place.name;
+  return { point: place.point, reference: placeReference(place), name };
+}
+
 function directionsLink(fixed = false) {
   const sides = routeStops.sides();
   if (!sides.every((side) => endpoints[side])) return;
-  const stops: LinkStop[] = sides.map((side) => {
-    const place = endpoints[side]!;
-    if (!fixed && isDeviceEndpoint(place)) return { here: true };
-    const name = place.kind === 'Coordinates' && place.name === 'Dropped pin' ? undefined : place.name;
-    return { point: place.point, reference: placeReference(place), name };
-  });
+  const stops = sides.map((side) => linkStop(side, fixed));
   const form = new FormData(routeForm);
   const timing = routeTiming.value;
   const link: RouteLink = {

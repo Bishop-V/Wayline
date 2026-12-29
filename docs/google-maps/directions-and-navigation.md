@@ -25,7 +25,7 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 | Google Maps | Source | Wayline today |
 |---|---|---|
 | Web: click "Leave now" and change it to "Depart at" or "Arrive by" with a date and time. It works only for a route with one destination. | [Plan ahead help][hc-time] | **Matches.** "Leave now", "Depart at", "Arrive by" ([index.html](../../index.html)). |
-| **Not confirmed** by a Google page or a dated observation: the web offers no reminder of when to leave for an "Arrive by" trip. | — | **Partly** (a Wayline addition). The details of an "Arrive by" trip have "Leave-by reminder", which saves a calendar file made on the device: when to leave, the destination, a link back to the trip and an alert 10 minutes before. It doesn't follow traffic or delays. The Android and iOS apps don't offer it. Added 2026-12-29. |
+| **Not confirmed** by a Google page or a dated observation: the web offers no reminder of when to leave for an "Arrive by" trip. | — | **Partly** (a Wayline addition). The details of an "Arrive by" trip have "Leave-by reminder", which saves a calendar file made on the device: when to leave, the destination, a link that plans the trip again (the first result, with the current service choices) and an alert 10 minutes before, or at once if that is sooner. It doesn't follow traffic or delays. The Android and iOS apps don't offer it. Added 2026-12-29. |
 | Transit routes are ranked by timetables and expected traffic. Transit directions only exist where the agency shares its data with Google. | [Plan ahead help][hc-time] | **Matches.** Transit from the region's MOTIS timetables, with Transitous as an optional fallback ([transit](../transit.md)). |
 
 ## Transit options

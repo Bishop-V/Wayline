@@ -242,13 +242,14 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     return near;
   }
 
-  /** Saves the calendar file, unless the time to leave has passed since the trip was drawn. */
-  function remindToLeave(journey: Journey) {
-    if (Date.parse(journey.startTime) <= Date.now()) return false;
-    // The file writer loads on the first use, so it isn't part of starting up.
-    const writer = import('./leave-reminder');
+  /** Saves the calendar file. Says what went wrong, when the time to leave has passed or it can't be saved. */
+  async function remindToLeave(journey: Journey) {
+    const late = () => Date.parse(journey.startTime) <= Date.now();
+    const tooLate = 'It is already time to leave.';
+    if (late()) return tooLate;
     const side = host.destination();
     const end = host.endpoints[side];
+    // Read at once, before the trip on screen can change.
     const reminder = {
       start: journey.startTime,
       end: journey.endTime,
@@ -258,9 +259,14 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
       arrival: host.routeTime(journey.endTime, undefined, '', [journey.legs.at(-1)?.to.timeZone]).textContent ?? '',
       link: host.tripLink?.(),
     };
-    void writer.then(({ saveReminder }) => saveReminder(reminder))
-      .catch(() => { status.textContent = 'The reminder couldn’t be loaded. Check your connection and try again.'; });
-    return true;
+    try {
+      // The file writer loads on the first use, so it isn't part of starting up.
+      const { saveReminder } = await import('./leave-reminder');
+      if (late()) return tooLate;
+      saveReminder(reminder);
+    } catch {
+      return 'The reminder couldn’t be saved. Check your connection and try again.';
+    }
   }
 
   function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean, best = false) {
