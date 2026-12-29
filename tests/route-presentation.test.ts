@@ -84,3 +84,22 @@ test('the walks of a transit trip keep their turns folded away', async () => {
   assert.equal(walk.querySelector('.steps li .step-text')!.textContent, 'continue on Mill Lane');
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
+
+test('a reminder that works on a second try takes the problem away', async () => {
+  const answers = ['The reminder couldn’t be saved.', undefined];
+  const container = document.createElement('div');
+  routes.renderJourneyDetail(container, journey([[step('Harbour Road', 100)]]), {
+    currentMode: 'CAR', name: 'Via Harbour Road', scheduled: false, origin: 'Quay', destination: 'Market',
+    routeTime: () => document.createElement('time'), back: () => {}, download: () => {}, share: () => {},
+    remind: async () => answers.shift(),
+  });
+  const note = container.querySelector('.journey-reminder-note')!;
+  const about = note.textContent;
+  const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Leave-by reminder'))!;
+  button.click();
+  await new Promise((done) => setTimeout(done));
+  assert.equal(note.textContent, 'The reminder couldn’t be saved.');
+  button.click();
+  await new Promise((done) => setTimeout(done));
+  assert.equal(note.textContent, about);
+});
