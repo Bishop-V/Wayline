@@ -9,6 +9,7 @@
 
 use crate::{
     Area, Deck, Line, Point, Shape, Street, Ways,
+    joint::{self, beside_at},
     plane::{
         Cutter, Measured, Near, along, area, boxed, cross, crossing_at, difference, dot, grow,
         intersection, length, line_length, nearest, ring_area, smooth, start, stroke, sub, union,
@@ -46,9 +47,6 @@ const STREETED: f64 = 0.25;
 const UNDER: f64 = 8.0;
 /// Two bridges' outlines that are this near to each other touch.
 const TOUCH: f64 = 0.4;
-/// Streets that meet and run nearer to each other's way than this are two halves or a fork. This
-/// is the cosine of 35 degrees.
-const ALIKE: f64 = 0.82;
 /// A bridge lies over the street it comes down to for this long.
 const LAP: f64 = 1.2;
 /// The smallest hole a whole bridge has, in square metres.
@@ -282,7 +280,8 @@ fn landings(ways: &Ways, decks: &[Deck], down: &[Street], road: &[Shape]) -> Vec
 
 /// Where another bridge opens the edges of `deck`: all over it when they lie side by side, and
 /// only around the place where they meet when one also passes over the other.
-fn opened(deck: &Deck, other: &Deck, cross: bool) -> Vec<Shape> {
+/// `slanted` says which of the two had an end slanted into another lane.
+fn opened(deck: &Deck, other: &Deck, cross: bool, slanted: [bool; 2]) -> Vec<Shape> {
     let (one, two) = (&deck.street.line, &other.street.line);
     let meets = |a: &Line, b: &Line| {
         ends(a)
@@ -293,10 +292,15 @@ fn opened(deck: &Deck, other: &Deck, cross: bool) -> Vec<Shape> {
     let mut places: Vec<Point> = meets(one, two);
     places.extend::<Vec<Point>>(meets(two, one));
     // The two halves of a divided bridge have hardly a gap between them, and no edges in there.
-    // Streets that meet at a corner keep their edges right up to it.
+    // Pieces that carry on or meet at a corner keep their edges right up to it.
     let more = if places.is_empty() {
         HALVES * 2.0
-    } else if places.iter().any(|p| alike(*p, one, two)) {
+    } else if slanted[1] && joint::lands_on(two, one) {
+        // What slants into this deck opens no more of its edge than it covers.
+        -0.1
+    } else if slanted[0] && joint::lands_on(one, two) {
+        0.1
+    } else if places.iter().any(|p| beside_at(*p, one, two)) {
         HALVES
     } else {
         0.1
@@ -312,29 +316,15 @@ fn opened(deck: &Deck, other: &Deck, cross: bool) -> Vec<Shape> {
     intersection(&body, &union(&around))
 }
 
-/// Whether two lines run much the same way where they meet.
-fn alike(at: Point, one: &Line, other: &Line) -> bool {
-    let way = |line: &Line| {
-        let steps = line.windows(2);
-        let step = steps.min_by(|a, b| {
-            let off = |s: &[Point]| nearest(at, s[0], s[1]).1;
-            off(a).total_cmp(&off(b))
-        });
-        step.and_then(|s| unit(sub(s[1], s[0])))
-    };
-    way(one)
-        .zip(way(other))
-        .is_some_and(|(a, b)| dot(a, b).abs() > ALIKE)
-}
-
 /// A deck's two sides, without what is inside `open`.
-fn sides(deck: &Deck, shape: &[Shape], mut open: Vec<Shape>) -> Vec<Line> {
+fn sides(deck: &Deck, shape: &[Shape], mut open: Vec<Shape>, mouths: [f64; 2]) -> Vec<Line> {
     let line = &deck.street.line;
     let n = line.len();
-    for (end, before) in [(line[0], line[1]), (line[n - 1], line[n - 2])] {
-        if let Some(way) = unit(sub(end, before)) {
+    let steps = [(line[0], line[1]), (line[n - 1], line[n - 2])];
+    for ((end, before), mouth) in steps.into_iter().zip(mouths) {
+        if let Some(way) = unit(sub(end, before)).filter(|_| mouth > 0.1) {
             let across = vec![along(end, way, -0.05), along(end, way, 0.05)];
-            open.extend(stroke(&across, deck.street.width - 0.1));
+            open.extend(stroke(&across, mouth - 0.1));
         }
     }
     let open = Cutter::new(&union(&open));
@@ -342,6 +332,13 @@ fn sides(deck: &Deck, shape: &[Shape], mut open: Vec<Shape>) -> Vec<Line> {
         .iter()
         .flatten()
         .flat_map(|ring| open.clip_ring(ring, false))
+        // Points a few centimetres apart turn a line's soft shadow into specks.
+        .map(|mut side| {
+            let last = side.pop();
+            side.dedup_by(|next, kept| length(sub(*next, *kept)) < 0.08);
+            side.extend(last);
+            side
+        })
         .collect()
 }
 
@@ -388,7 +385,8 @@ impl Edge {
 /// whole units is taken again and again, for as long as it stays on the line.
 fn fade_in(line: Line, fade: f64, size: f64) -> (Vec<(Line, u8)>, Line) {
     let mut out = Vec::new();
-    if fade <= 0.0 {
+    // The other end's fade can use up all of a short edge, which leaves one point of it.
+    if fade <= 0.0 || line.len() < 2 {
         return (out, line);
     }
     let measured = Measured::new(&line);
@@ -609,7 +607,8 @@ pub(crate) struct Bridges {
 
 /// Works out the bridges. `road` is the roadbed under them.
 pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
-    let decks = whole(&ways.decks);
+    let mapped_as = whole(&ways.decks);
+    let decks = joint::merged(ways, mapped_as.clone());
     if decks.is_empty() && ways.walkways.is_empty() {
         return Bridges {
             span: Vec::new(),
@@ -663,10 +662,11 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     let mut span = spans(true, &lower, &covered);
     span.extend(spans(false, &covered, &lower));
     let landings = Cutter::new(&landings);
-    let under: Vec<Vec<usize>> = decks
+    // Which passes over which goes by the lanes as mapped, not by ends that slant into others.
+    let under: Vec<Vec<usize>> = mapped_as
         .iter()
         .map(|one| {
-            let others = decks.iter().enumerate();
+            let others = mapped_as.iter().enumerate();
             let below = others.filter(|(_, other)| passes_over(one, other));
             below.map(|(at, _)| at).collect()
         })
@@ -683,10 +683,11 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         let mut open: Vec<Shape> = Vec::new();
         for (other, beside) in decks.iter().enumerate().filter(|(other, _)| *other != at) {
             let cross = under[at].contains(&other) || under[other].contains(&at);
-            open.extend(opened(deck, beside, cross));
+            let slanted = [at, other].map(|i| decks[i].street.line != mapped_as[i].street.line);
+            open.extend(opened(deck, beside, cross, slanted));
         }
         let mut shape = union(&stroke(&deck.street.line, deck.street.width));
-        let mut edge: Vec<Edge> = sides(deck, &shape, open)
+        let mut edge: Vec<Edge> = sides(deck, &shape, open, joint::mouths(deck, &decks))
             .iter()
             .flat_map(|side| edges(side, &landings))
             .collect();

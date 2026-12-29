@@ -42,6 +42,7 @@ The map marks a way through a building as a tunnel. A tunnel of at most 60 metre
 - `kerb.rs`: kerbs lowered for lanes, and for people where that is mapped
 - `crossing.rs`: crosswalks
 - `deck.rs`: bridges
+- `joint.rs`: where one piece of a bridge meets the next: a lane that ends beside another, a change of width, two halves that part
 - `passage.rs`: lanes and streets through buildings
 - `rooftop.rs`: stairs and short walks that stay inside one building, which aren't drawn
 - `walkway.rs`: the paths on bridges

@@ -358,6 +358,10 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
     assert.ok(at('bridge_cycle_line') > at('bridge_paths'));
     const bridgeOther = style.layers[at('roads_bridges_other')];
     assert.ok(bridgeOther.type === 'line' && !bridgeOther.paint?.['line-dasharray']);
+    // From the zoom the tiles have their own decks, the basemap's bridges are gone, fills and all.
+    for (const id of ['roads_bridges_other', 'roads_bridges_minor', 'roads_bridges_highway', 'roads_bridges_minor_casing']) {
+      assert.equal(style.layers[at(id)].maxzoom, 17, id);
+    }
     // Bridges take the streets' own colour, with a clear butt-capped edge along each side and a soft shadow beneath.
     for (const id of ['roads_bridges_other', 'roads_bridges_minor', 'roads_bridges_link', 'roads_bridges_major', 'roads_bridges_highway']) {
       const shadowId = `${id}_shadow`;

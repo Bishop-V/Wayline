@@ -842,8 +842,12 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       if (lazyDetails) {
         const { 'line-gap-width': _, ...side } = shadow.paint!;
         styled.splice(styled.findIndex(({ id }) => id === 'roads_bridges_highway') + 1, 0, ...streetBridgeLayers(palette, side));
-        // The lines of the bridges keep their decks, for a view whose tiles haven't come yet.
-        for (const layer of styled) if (/^roads_bridges_\w+_(?:casing|shadow)$/.test(layer.id)) layer.maxzoom = streetTilesZoom;
+        // The basemap's bridges give way to the tiles' decks. Left under them, they stick out where a deck is narrower
+        // than the line, or slants into the one beside it, as pale squares with no edge. MapLibre keeps showing the
+        // tiles of the zoom before while new ones come.
+        for (const layer of styled) {
+          if (/^roads_bridges_\w+_(?:casing|shadow)$/.test(layer.id) || closeBridgeFills.test(layer.id)) layer.maxzoom = streetTilesZoom;
+        }
       }
     }
   }

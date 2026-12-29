@@ -23,6 +23,7 @@ mod deck;
 mod garage;
 #[cfg(test)]
 mod garage_tests;
+mod joint;
 mod kerb;
 pub mod markings;
 mod mvt;
