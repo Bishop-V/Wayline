@@ -13,7 +13,6 @@ import type { RenderTime } from './trip-clock';
 import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, routeNames, transitCredit } from './route-presentation';
 import type { Endpoint } from './route-stops';
 import { savedTurnsButton } from './saved-turns';
-import { saveReminder } from './leave-reminder';
 import { action, element, message } from './ui';
 import { valhallaServes as defaultValhallaServes } from './valhalla';
 
@@ -246,9 +245,11 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   /** Saves the calendar file, unless the time to leave has passed since the trip was drawn. */
   function remindToLeave(journey: Journey) {
     if (Date.parse(journey.startTime) <= Date.now()) return false;
+    // The file writer loads on the first use, so it isn't part of starting up.
+    const writer = import('./leave-reminder');
     const side = host.destination();
     const end = host.endpoints[side];
-    saveReminder({
+    const reminder = {
       start: journey.startTime,
       end: journey.endTime,
       // "Your location" says nothing in a calendar, read later and somewhere else.
@@ -256,7 +257,9 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
         ? end.point[1].toFixed(5) + ', ' + end.point[0].toFixed(5) : host.inputs[side].value,
       arrival: host.routeTime(journey.endTime, undefined, '', [journey.legs.at(-1)?.to.timeZone]).textContent ?? '',
       link: host.tripLink?.(),
-    });
+    };
+    void writer.then(({ saveReminder }) => saveReminder(reminder))
+      .catch(() => { status.textContent = 'The reminder couldn’t be loaded. Check your connection and try again.'; });
     return true;
   }
 
