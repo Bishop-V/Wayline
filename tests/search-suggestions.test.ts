@@ -135,4 +135,11 @@ test('a landmark leads a nearer bike rental or stop of the same name, typed or s
   const far: import('../src/places.ts').Place[] = [places[0], { ...places[2], point: [151.2150, -33.6] }];
   assert.equal(search.orderSuggestions('opera quay', far, 5)[0].id, 'rental');
   assert.equal((await search.searchPlaces('opera quay', centre, far))[0].id, 'rental');
+  // Seen from 100 km off the pair still keeps its order, and leaves a café close by where it was.
+  const away: [number, number] = [151.2150, -34.76];
+  assert.equal((await search.searchPlaces('opera quay', away, [places[0], places[2]]))[0].id, 'sight');
+  const cafe: import('../src/places.ts').Place = { id: 'cafe', name: 'Opera Quay', kind: 'cafe', point: [151.2150, -34.761] };
+  const ids = (found: import('../src/places.ts').Place[]) => found.map(({ id }) => id);
+  assert.deepEqual(ids(await search.searchPlaces('opera quay', away, [places[2], places[0], cafe])), ['cafe', 'sight', 'rental']);
+  assert.deepEqual(ids(search.orderSuggestions('opera quay', [cafe, places[0], places[2]], 5)), ['cafe', 'sight', 'rental']);
 });
