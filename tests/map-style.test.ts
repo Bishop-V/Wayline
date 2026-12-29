@@ -720,3 +720,11 @@ test('a square shows what it is paved with, over the paths across it and under s
     .evaluate({ zoom: 18 }, { type: 3, properties: { style: surface } }));
   assert.notEqual(shown('brick'), shown('stone'));
 });
+
+test('the web map fills paved squares over the zoomed-out paths, and the phones keep their order', () => {
+  const at = (lazyDetails: boolean, id: string) => mapStyle('light', { lazyDetails }).layers.findIndex((layer) => layer.id === id);
+  assert.ok(at(true, 'landuse_pedestrian') > at(true, 'far_paths'));
+  assert.ok(at(true, 'square_paths') > at(true, 'squares'));
+  assert.equal(at(false, 'square_paths'), -1);
+  assert.ok(at(false, 'landuse_pedestrian') < at(false, 'buildings'));
+});

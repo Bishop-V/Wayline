@@ -346,6 +346,12 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.areas(layer, &square.of, &style(square.style.as_deref()));
         }
     });
+    tile.layer("square_path", |tile, layer| {
+        for path in &shapes.square_path {
+            let surface = path.style.as_deref().unwrap_or_default();
+            tile.line(layer, &path.of, &[("surface", surface)]);
+        }
+    });
     tile.layer("edge", |tile, layer| {
         shapes
             .edge

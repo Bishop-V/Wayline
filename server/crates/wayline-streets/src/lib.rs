@@ -161,6 +161,8 @@ pub struct Ways {
     pub areas: Vec<Area>,
     /// Squares that say what they are paved with.
     pub squares: Vec<Styled<Shape>>,
+    /// Footpaths that say what they are made of.
+    pub surfaced_paths: Vec<Styled<Line>>,
     /// Streets in tunnels.
     pub tunnels: Vec<Street>,
     /// Lanes and other service roads in tunnels: only a passage through a building is drawn.
@@ -205,6 +207,8 @@ pub struct Shapes {
     pub garage_sign: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
+    /// The stretches of paths across squares that are made of something else than the square.
+    pub square_path: Vec<Styled<Line>>,
     /// Squares, by what they are paved with.
     pub square: Vec<Styled<Vec<Shape>>>,
     /// Lowered kerbs, where a lane crosses a sidewalk or people cross a road.
@@ -355,13 +359,20 @@ fn middles(lines: &[Line]) -> Vec<Line> {
     out
 }
 
-/// The paths outside the roadbed.
-fn footpaths(ways: &Ways, curbs: &Curbs, walks: &Walks, bed: &Cutter) -> Vec<Path> {
+/// The paths outside the roadbed and off the paved squares.
+fn footpaths(
+    ways: &Ways,
+    curbs: &Curbs,
+    walks: &Walks,
+    bed: &Cutter,
+    squared: &Squared,
+) -> Vec<Path> {
     ways.paths
         .iter()
         .flat_map(|path| {
             bed.clip(&curbs.joined(&path.line, &walks.near), false)
                 .into_iter()
+                .flat_map(|line| squared.outside(&line))
                 .map(|line| Path {
                     line,
                     footing: path.footing,
@@ -369,6 +380,66 @@ fn footpaths(ways: &Ways, curbs: &Curbs, walks: &Walks, bed: &Cutter) -> Vec<Pat
         })
         .filter(|path| line_length(&path.line) > 0.5)
         .collect()
+}
+
+/// What is left of a path beside a square is left out when it is shorter than this.
+const STUB: f64 = 1.5;
+
+/// The paved squares, over which paths are only for routing.
+struct Squared {
+    /// All of them, and half a path around, so that a path's round end stops at the edge.
+    around: Option<Cutter>,
+    /// Each one with what it is paved with.
+    each: Vec<(Cutter, Option<String>)>,
+}
+
+impl Squared {
+    fn new(ways: &Ways) -> Self {
+        let mapped = ways.squares.iter().map(|square| square.of.clone());
+        let areas = ways.areas.iter().map(|area| area.shape.clone());
+        let all = union(&mapped.chain(areas).collect());
+        let around = (!all.is_empty()).then(|| Cutter::new(&grow(&all, walkway::WALKWAY / 2.0)));
+        let each = ways
+            .squares
+            .iter()
+            .map(|square| {
+                let cutter = Cutter::new(std::slice::from_ref(&square.of));
+                (cutter, square.style.clone())
+            })
+            .collect();
+        Self { around, each }
+    }
+
+    /// The parts of a path that are off the squares.
+    fn outside(&self, line: &Line) -> Vec<Line> {
+        let Some(around) = &self.around else {
+            return vec![line.clone()];
+        };
+        let mut parts = around.clip(line, false);
+        // A path that no square touches stays whole, however short it is.
+        if parts
+            .first()
+            .is_none_or(|part| line_length(part) < line_length(line) - 0.01)
+        {
+            parts.retain(|part| line_length(part) >= STUB);
+        }
+        parts
+    }
+
+    /// The parts of surfaced paths on a square of something else.
+    fn inlaid(&self, paths: &[Styled<Line>]) -> Vec<Styled<Line>> {
+        let mut out = Vec::new();
+        for path in paths {
+            let others = self.each.iter().filter(|(_, paved)| *paved != path.style);
+            for (square, _) in others {
+                out.extend(square.clip(&path.of, true).into_iter().map(|of| Styled {
+                    of,
+                    style: path.style.clone(),
+                }));
+            }
+        }
+        out
+    }
 }
 
 /// A path from a bridge that ends this near to a sidewalk leads on to it.
@@ -454,9 +525,11 @@ pub fn shapes(ways: &Ways) -> Shapes {
             .filter(|path| path.covered == covered && path.is_cycleway());
         middles(&run_on(paths.map(|path| path.line.clone())))
     });
-    let path = footpaths(ways, &curbs, &walks, &bed);
+    let squared = Squared::new(ways);
+    let path = footpaths(ways, &curbs, &walks, &bed, &squared);
     Shapes {
-        cycle: middles(&run_on(cycle.map(|path| path.line.clone()))),
+        cycle: middles(&run_on(cycle.flat_map(|path| squared.outside(&path.line)))),
+        square_path: squared.inlaid(&ways.surfaced_paths),
         bridge_cycle: on_bridges,
         span,
         walkway,

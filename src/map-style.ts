@@ -576,6 +576,13 @@ function bridgePathLayers(palette: ReturnType<typeof mapPalette>, closeTiles: bo
 }
 
 /** The layers when they are wanted, or none. */
+/** Paved squares are filled over the zoomed-out paths, which lead across them only to route. */
+function pavedOverFarPaths(layers: LayerSpecification[]) {
+  const at = layers.findIndex((layer) => layer.id === 'landuse_pedestrian');
+  const [squares] = layers.splice(at, 1);
+  layers.splice(layers.findIndex((layer) => layer.id === 'far_paths') + 1, 0, squares);
+}
+
 function onlyIf(wanted: boolean, wantedLayers: LayerSpecification[]): LayerSpecification[] {
   return wanted ? wantedLayers : [];
 }
@@ -811,9 +818,13 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetTilesZoom,
       ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette, 'footpath'),
     ...onlyIf(lazyDetails, squareLayers(theme)),
+    // What a square has laid into it in something else.
+    ...onlyIf(lazyDetails, surfaceLayers(ground('square_paths', streetTilesSource, streetTilesZoom, ['has', 'surface']), palette, 'footpath')
+      .map((layer) => ({ ...layer, 'source-layer': 'square_path' }))),
     ...sidewalkFills,
     ...onlyIf(!lazyDetails, surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette)),
   );
+  if (lazyDetails) pavedOverFarPaths(styled);
   // Keep service roads below all real streets by moving roads_link right before roads_minor.
   const linkIndex = styled.findIndex((layer) => layer.id === 'roads_link');
   const minorIndex = styled.findIndex((layer) => layer.id === 'roads_minor');
