@@ -205,7 +205,8 @@ export function courierNote(input: string, place: Place) {
 function importance(place: Place) {
   if (['college', 'university', 'locality', 'city', 'town'].includes(place.kind)) return 0;
   if (railKinds.has(place.kind) || ['hospital', 'mall', 'airport', 'aerodrome'].includes(place.kind)) return 1;
-  if (place.campus || ['school', 'library', 'park', 'museum'].includes(place.kind)) return 2;
+  // A landmark is what its name means, before the bike rental or shop that borrowed it.
+  if (place.campus || ['school', 'library', 'park', 'museum', 'attraction'].includes(place.kind)) return 2;
   // A car park is seldom what its campus or shopping centre's name means, unless the search says parking.
   if (busKinds.has(place.kind) || ['building', 'parking'].includes(place.kind)) return 4;
   return 3;
