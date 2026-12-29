@@ -17,7 +17,7 @@ export const microDetailZoom = {
   planter: 17.5,
   bikeParking: 17.5,
   speedBump: 17.5,
-  manhole: 18,
+  manhole: 18.5,
 };
 /** The web map fetches micro-details once the view nears the first zoom that shows them. */
 export const microDetailsFetchZoom = microDetailZoom.fountainArea;
@@ -164,18 +164,18 @@ type MicroColors = {
 
 const lightColors: MicroColors = {
   halo: 'rgba(255, 255, 255, 0.92)',
-  iron: '#586371',
-  ironFace: '#f1f3f6',
-  ironInner: '#dde3ea',
+  iron: 'rgba(102, 118, 136, 0.55)',
+  ironFace: 'rgba(132, 148, 166, 0.34)',
+  ironInner: 'rgba(102, 118, 136, 0.24)',
   manholeTint: {
-    default: '#566270',
-    sewer: '#3d6f62',
-    drain: '#43698c',
-    water: '#2a7fa8',
-    gas: '#b7791f',
-    power: '#a87d0e',
-    telecom: '#5658b3',
-    heating: '#be533b',
+    default: 'rgba(92, 108, 126, 0.48)',
+    sewer: 'rgba(84, 112, 110, 0.50)',
+    drain: 'rgba(84, 106, 128, 0.50)',
+    water: 'rgba(78, 110, 132, 0.52)',
+    gas: 'rgba(122, 110, 94, 0.50)',
+    power: 'rgba(118, 110, 92, 0.50)',
+    telecom: 'rgba(102, 106, 132, 0.50)',
+    heating: 'rgba(124, 102, 98, 0.50)',
   },
   material: { stone: '#b8c0c9', wood: '#a97a52', terracotta: '#c67152', metal: '#6e7e8d' },
   materialEdge: { stone: '#8b95a1', wood: '#7b5536', terracotta: '#954f36', metal: '#4a5662' },
@@ -215,18 +215,18 @@ const lightColors: MicroColors = {
 
 const darkColors: MicroColors = {
   halo: 'rgba(20, 26, 34, 0.78)',
-  iron: '#4b5563',
-  ironFace: '#2d343e',
-  ironInner: '#38414e',
+  iron: 'rgba(124, 140, 160, 0.42)',
+  ironFace: 'rgba(26, 33, 42, 0.44)',
+  ironInner: 'rgba(124, 140, 160, 0.22)',
   manholeTint: {
-    default: '#8b98a8',
-    sewer: '#6e9b8f',
-    drain: '#6e93b3',
-    water: '#5eb5df',
-    gas: '#e2aa4f',
-    power: '#e7c655',
-    telecom: '#9a9cf2',
-    heating: '#ea8a74',
+    default: 'rgba(132, 146, 164, 0.44)',
+    sewer: 'rgba(120, 148, 144, 0.46)',
+    drain: 'rgba(120, 142, 166, 0.46)',
+    water: 'rgba(114, 148, 172, 0.48)',
+    gas: 'rgba(154, 142, 122, 0.46)',
+    power: 'rgba(152, 144, 120, 0.46)',
+    telecom: 'rgba(136, 138, 168, 0.46)',
+    heating: 'rgba(158, 134, 128, 0.46)',
   },
   material: { stone: '#7b8591', wood: '#8a6544', terracotta: '#b86e52', metal: '#5d6b78' },
   materialEdge: { stone: '#5a636e', wood: '#5e432c', terracotta: '#834a35', metal: '#3d4752' },
@@ -490,9 +490,9 @@ function manholeSymbolLayer(): LayerSpecification {
     layout: {
       ...commonSymbolLayout,
       'icon-image': ['concat', 'wayline-micro-manhole-', ['coalesce', ['get', 'kind'], 'default'], '-', ['coalesce', ['get', 'shape'], 'round']],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 18, 0.65, 19, 0.9, 20, 1.2],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 18.5, 0.5, 19.5, 0.72, 20.5, 0.95],
     },
-    paint: { 'icon-opacity': fade(microDetailZoom.manhole) },
+    paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], microDetailZoom.manhole, 0, microDetailZoom.manhole + 0.7, 0.9] },
   };
 }
 
@@ -659,107 +659,102 @@ function ring(ctx: MicroDrawing, cx: number, cy: number, r: number) {
 
 function drawManholeFrame(ctx: MicroDrawing, shape: ManholeShape, c: MicroColors) {
   const m = manholeSize / 2;
-  ctx.fillStyle = c.halo;
   if (shape === 'square') {
-    roundRect(ctx, 1, 1, manholeSize - 2, manholeSize - 2, 2.8);
-    ctx.fill();
     ctx.fillStyle = c.ironFace;
-    roundRect(ctx, 2, 2, manholeSize - 4, manholeSize - 4, 2);
+    roundRect(ctx, 2.6, 2.6, manholeSize - 5.2, manholeSize - 5.2, 1.4);
     ctx.fill();
     ctx.strokeStyle = c.iron;
-    ctx.lineWidth = 1.2;
-    roundRect(ctx, 2.4, 2.4, manholeSize - 4.8, manholeSize - 4.8, 1.8);
+    ctx.lineWidth = 0.85;
+    roundRect(ctx, 2.6, 2.6, manholeSize - 5.2, manholeSize - 5.2, 1.4);
     ctx.stroke();
-    ctx.fillStyle = c.iron;
-    for (const [rx, ry] of [[4.2, 4.2], [manholeSize - 4.2, 4.2], [4.2, manholeSize - 4.2], [manholeSize - 4.2, manholeSize - 4.2]]) {
-      disc(ctx, rx, ry, 0.55);
-    }
+    ctx.strokeStyle = c.ironInner;
+    ctx.lineWidth = 0.55;
+    roundRect(ctx, 4.0, 4.0, manholeSize - 8.0, manholeSize - 8.0, 0.8);
+    ctx.stroke();
     return;
   }
-  disc(ctx, m, m, 7);
   ctx.fillStyle = c.ironFace;
-  disc(ctx, m, m, 6);
+  disc(ctx, m, m, 5.4);
   ctx.strokeStyle = c.iron;
-  ctx.lineWidth = 1.2;
-  ring(ctx, m, m, 5.6);
+  ctx.lineWidth = 0.85;
+  ring(ctx, m, m, 5.4);
+  ctx.strokeStyle = c.ironInner;
+  ctx.lineWidth = 0.55;
+  ring(ctx, m, m, 3.8);
 }
 
 const manholeMotifs: Record<ManholeKind, (ctx: MicroDrawing, m: number) => void> = {
   default: (ctx, m) => {
     ctx.beginPath();
-    ctx.moveTo(m - 1.8, m);
-    ctx.lineTo(m + 1.8, m);
-    ctx.moveTo(m, m - 1.8);
-    ctx.lineTo(m, m + 1.8);
+    ctx.moveTo(m - 1.7, m);
+    ctx.lineTo(m + 1.7, m);
+    ctx.moveTo(m, m - 1.7);
+    ctx.lineTo(m, m + 1.7);
     ctx.stroke();
-    disc(ctx, m, m, 0.85);
   },
   sewer: (ctx, m) => {
-    for (const dy of [-1, 1]) {
+    for (const dy of [-0.9, 0.9]) {
       ctx.beginPath();
-      ctx.moveTo(m - 2.1, m + dy);
-      ctx.quadraticCurveTo(m - 1, m + dy - 0.8, m, m + dy);
-      ctx.quadraticCurveTo(m + 1, m + dy + 0.8, m + 2.1, m + dy);
+      ctx.moveTo(m - 1.9, m + dy);
+      ctx.quadraticCurveTo(m - 0.9, m + dy - 0.65, m, m + dy);
+      ctx.quadraticCurveTo(m + 0.9, m + dy + 0.65, m + 1.9, m + dy);
       ctx.stroke();
     }
   },
   drain: (ctx, m) => {
-    for (const dx of [-1.4, 0, 1.4]) {
+    for (const dx of [-1.3, 0, 1.3]) {
       ctx.beginPath();
-      ctx.moveTo(m + dx, m - 1.9);
-      ctx.lineTo(m + dx, m + 1.9);
+      ctx.moveTo(m + dx, m - 1.7);
+      ctx.lineTo(m + dx, m + 1.7);
       ctx.stroke();
     }
   },
   water: (ctx, m) => {
     ctx.beginPath();
-    ctx.moveTo(m, m - 2.3);
-    ctx.quadraticCurveTo(m + 2.7, m + 0.3, m, m + 2.2);
-    ctx.quadraticCurveTo(m - 2.7, m + 0.3, m, m - 2.3);
+    ctx.moveTo(m, m - 1.9);
+    ctx.quadraticCurveTo(m + 2.1, m + 0.3, m, m + 1.8);
+    ctx.quadraticCurveTo(m - 2.1, m + 0.3, m, m - 1.9);
     ctx.closePath();
-    ctx.fill();
+    ctx.stroke();
   },
   gas: (ctx, m) => {
     ctx.beginPath();
-    ctx.moveTo(m, m - 2.2);
-    ctx.lineTo(m + 1.9, m);
-    ctx.lineTo(m, m + 2.2);
-    ctx.lineTo(m - 1.9, m);
+    ctx.moveTo(m, m - 1.8);
+    ctx.lineTo(m + 1.6, m);
+    ctx.lineTo(m, m + 1.8);
+    ctx.lineTo(m - 1.6, m);
     ctx.closePath();
-    ctx.fill();
+    ctx.stroke();
   },
   power: (ctx, m) => {
     ctx.beginPath();
-    ctx.moveTo(m + 0.5, m - 2.3);
-    ctx.lineTo(m - 1.5, m + 0.2);
-    ctx.lineTo(m + 0.2, m + 0.2);
-    ctx.lineTo(m - 0.5, m + 2.3);
-    ctx.lineTo(m + 1.5, m - 0.2);
-    ctx.lineTo(m - 0.2, m - 0.2);
-    ctx.closePath();
-    ctx.fill();
+    ctx.moveTo(m + 0.5, m - 1.9);
+    ctx.lineTo(m - 0.9, m + 0.1);
+    ctx.lineTo(m + 0.9, m - 0.1);
+    ctx.lineTo(m - 0.5, m + 1.9);
+    ctx.stroke();
   },
   telecom: (ctx, m) => {
-    disc(ctx, m, m + 1.2, 0.7);
+    disc(ctx, m, m + 1.0, 0.45);
     ctx.beginPath();
-    ctx.arc(m, m + 1.2, 1.9, Math.PI * 1.18, Math.PI * 1.82);
+    ctx.arc(m, m + 1.0, 1.5, Math.PI * 1.18, Math.PI * 1.82);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(m, m + 1.2, 3.0, Math.PI * 1.22, Math.PI * 1.78);
+    ctx.arc(m, m + 1.0, 2.5, Math.PI * 1.22, Math.PI * 1.78);
     ctx.stroke();
   },
   heating: (ctx, m) => {
-    for (const dx of [-1.2, 0, 1.2]) {
+    for (const dx of [-0.9, 0.9]) {
       ctx.beginPath();
-      ctx.moveTo(m + dx, m + 1.9);
-      ctx.quadraticCurveTo(m + dx - 0.6, m + 0.5, m + dx, m - 0.5);
-      ctx.quadraticCurveTo(m + dx + 0.6, m - 1.3, m + dx, m - 2.1);
+      ctx.moveTo(m + dx, m + 1.7);
+      ctx.quadraticCurveTo(m + dx - 0.55, m + 0.4, m + dx, m - 0.4);
+      ctx.quadraticCurveTo(m + dx + 0.55, m - 1.1, m + dx, m - 1.8);
       ctx.stroke();
     }
   },
 };
 
-/** Cute cast-iron manhole cover with segmented ring ticks and a simple utility center motif. */
+/** Plain, flush manhole cover with subtle linework matching the pavement style. */
 export function drawManhole(ctx: MicroDrawing, kind: ManholeKind, shape: ManholeShape, theme: Theme) {
   const c = colors(theme);
   const m = manholeSize / 2;
@@ -768,23 +763,8 @@ export function drawManhole(ctx: MicroDrawing, kind: ManholeKind, shape: Manhole
   drawManholeFrame(ctx, shape, c);
 
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 0.9;
-  ctx.lineCap = 'round';
-  const tickR1 = shape === 'square' ? 3.5 : 3.9;
-  const tickR2 = shape === 'square' ? 4.4 : 4.9;
-  for (let i = 0; i < 8; i++) {
-    const a = (i * Math.PI) / 4;
-    ctx.beginPath();
-    ctx.moveTo(m + Math.cos(a) * tickR1, m + Math.sin(a) * tickR1);
-    ctx.lineTo(m + Math.cos(a) * tickR2, m + Math.sin(a) * tickR2);
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = c.ironInner;
-  disc(ctx, m, m, 3.1);
-  ctx.strokeStyle = accent;
   ctx.fillStyle = accent;
-  ctx.lineWidth = 0.95;
+  ctx.lineWidth = 0.75;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   manholeMotifs[kind](ctx, m);
