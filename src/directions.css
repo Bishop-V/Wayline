@@ -156,7 +156,9 @@
 .route-order .route-add-stop { margin-top: 0; }
 .route-order .route-add-stop[aria-disabled="true"] { cursor: progress; }
 /* Under the button's words. */
-.route-order-note { margin: 0; padding-block-start: 0.25rem; padding-inline-start: calc(32px + 0.7rem); color: var(--muted); font-size: 0.8125rem; }
+.route-order-note { margin: 0; padding-inline-start: calc(32px + 0.7rem); color: var(--muted); font-size: 0.8125rem; text-wrap: balance; }
+/* Room for the button's focus ring. */
+.route-order-note:has(> #route-order-status:not(:empty)) { margin-top: 0.4rem; }
 .route-order-note .text-button { padding-block: 0.25rem; font-size: inherit; }
 .route-stop-hint { margin-top: 0.25rem; font-size: 0.8125rem; }
 .route-field input::placeholder { color: var(--muted); opacity: 1; }

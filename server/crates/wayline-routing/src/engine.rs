@@ -168,7 +168,7 @@ fn engine_error(value: &Value) -> ApiProblem {
             ProblemKind::NoRoute,
             "One of the places is too far from any road or path to route from.",
         ),
-        (Some(170 | 442 | 443), _) | (_, Some("NoRoute")) => {
+        (Some(170 | 441 | 442 | 443), _) | (_, Some("NoRoute")) => {
             problem(ProblemKind::NoRoute, "No route connects these places.")
         }
         (Some(150..=158), _) => problem(
@@ -293,6 +293,11 @@ mod tests {
         let cases = [
             (
                 json!({ "error_code": 442, "error": "No path could be found for input" }),
+                ProblemKind::NoRoute,
+            ),
+            // `/optimized_route`'s, when a place can't be reached from the others.
+            (
+                json!({ "error_code": 441, "error": "Location is unreachable at index 1" }),
                 ProblemKind::NoRoute,
             ),
             (

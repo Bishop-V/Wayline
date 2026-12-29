@@ -24,6 +24,7 @@ use wayline_routing::{Config, Routing};
 const ROUTE: &str = include_str!("fixtures/route-lisbon.json");
 const ISOCHRONE: &str = include_str!("fixtures/isochrone-nairobi.json");
 const NO_PATH: &str = include_str!("fixtures/error-no-path.json");
+const UNREACHABLE: &str = include_str!("fixtures/error-unreachable.json");
 const NO_EDGES: &str = include_str!("fixtures/error-no-edges.json");
 
 /// What the fake Valhalla saw, and what it answers.
@@ -88,7 +89,9 @@ async fn optimized(
         let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
         (fake.order.clone(), fake.only_unpaved)
     };
-    if let Some(error) = error.or((only_unpaved && paved_only).then_some(NO_PATH)) {
+    // Valhalla 3.9.3 answers 442 for most places it can't get to, and 441 when its matrix finds
+    // one with no way to it at all.
+    if let Some(error) = error.or((only_unpaved && paved_only).then_some(UNREACHABLE)) {
         let json = [(header::CONTENT_TYPE, "application/json")];
         return (StatusCode::BAD_REQUEST, json, error).into_response();
     }
@@ -672,4 +675,16 @@ async fn an_order_takes_unpaved_roads_when_nothing_else_leads_there() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["order"], json!([0, 3, 2, 1, 4]));
     assert_eq!(calls(&fake), 2);
+}
+
+#[tokio::test]
+async fn an_order_to_a_place_with_no_way_to_it_is_no_route() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    for error in [UNREACHABLE, NO_PATH] {
+        fake.lock().unwrap_or_else(PoisonError::into_inner).error = Some(error);
+        let (status, _, body) = post_json(&app, "/routes/order", &round_trip()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["detail"], "No route connects these places.");
+    }
 }

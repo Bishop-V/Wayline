@@ -25,6 +25,8 @@ type Setup = {
 };
 
 async function setup({ stops = [0, 3, 1, 2, 4], order, available = true, mode = 'CAR', preference = 'recommended' }: Setup = {}) {
+  let revealed = 0;
+  let open = true;
   document.body.innerHTML = `<div id="route-order" hidden>
     <button id="route-order-button" type="button">Find quickest order</button>
     <p><span id="route-order-status" role="status"></span><button id="route-order-undo" type="button" hidden>Undo</button></p>
@@ -38,7 +40,9 @@ async function setup({ stops = [0, 3, 1, 2, 4], order, available = true, mode = 
     options: () => ({ preference }),
     available: async () => available,
     order: order ?? (async ({ points }) => points.map((_, index) => index).sort((a, b) => points[a][0] - points[b][0])),
-    measure: async ({ points }) => ({ duration: along(points) * 600, distance: along(points) * 1000 }),
+    measure: async ({ points }) => ({ duration: along(points) * 600 }),
+    open: () => open,
+    reveal: () => { revealed++; },
     reorder: (next) => {
       state.reorders.push([...next]);
       state.points = next.map((index) => state.points[index]);
@@ -52,7 +56,8 @@ async function setup({ stops = [0, 3, 1, 2, 4], order, available = true, mode = 
   const undo = box.querySelector<HTMLButtonElement>('#route-order-undo')!;
   const said = () => box.querySelector('#route-order-status')!.textContent;
   const press = async (target = button) => { target.click(); await settle(); };
-  return { box, state, stopOrder, button, undo, said, press, settle };
+  const close = () => { open = false; };
+  return { box, state, stopOrder, button, undo, said, press, settle, close, revealed: () => revealed };
 }
 
 test('is offered only with two stops to order, all of them chosen, and a server that can', async () => {
@@ -79,10 +84,64 @@ test('reorders the stops, says what it saves, and undoes it', async () => {
   assert.equal(document.activeElement?.id, 'route-order-button');
 });
 
-test('says the distance saved when the shortest route is asked for', async () => {
-  const { said, press } = await setup({ preference: 'shortest' });
+test('is not offered for the shortest distance, as stops are ordered by time', async () => {
+  assert.equal((await setup({ preference: 'shortest' })).box.hidden, true);
+});
+
+/** A server whose answer waits to be given. */
+function held() {
+  let answer!: () => void;
+  const order = () => new Promise<number[]>((resolve) => { answer = () => resolve([0, 2, 3, 1, 4]); });
+  return { order, answer: () => answer() };
+}
+
+test('moves nothing when the answer comes after it was cancelled or the form was left', async () => {
+  for (const leave of ['cancel', 'close'] as const) {
+    const server = held();
+    const late = await setup({ order: server.order });
+    await late.press();
+    if (leave === 'cancel') late.stopOrder.cancel();
+    else late.close();
+    server.answer();
+    await late.settle();
+    assert.deepEqual(late.state.reorders, [], leave);
+    assert.equal(late.said(), '', leave);
+    assert.equal(late.button.getAttribute('aria-disabled'), 'false', leave);
+  }
+});
+
+test('will not put two visits to one place side by side', async () => {
+  const { state, said, press } = await setup({ stops: [0, 3, 0, 4], order: async () => [0, 2, 1, 3] });
   await press();
-  assert.equal(said(), 'Stops reordered. The drive is 4.0 km shorter.');
+  assert.deepEqual(state.reorders, []);
+  assert.equal(said(), 'The quickest order would put two visits to one place next to each other, so your stops haven’t moved.');
+});
+
+test('stops naming a mode once a trip of another is picked, and keeps Undo', async () => {
+  const { stopOrder, said, undo, press } = await setup();
+  await press();
+  stopOrder.chose('CAR');
+  assert.equal(said(), 'Stops reordered. Driving is 40 min quicker.');
+  stopOrder.chose('WALK');
+  assert.equal(said(), 'Stops reordered.');
+  assert.equal(undo.hidden, false);
+  const kept = await setup({ stops: [0, 1, 2, 4] });
+  await kept.press();
+  kept.stopOrder.chose('BIKE');
+  assert.equal(kept.said(), '');
+});
+
+test('brings the stops back into view once their new order is planned, and no other time', async () => {
+  const { stopOrder, undo, press, revealed } = await setup();
+  stopOrder.planned();
+  assert.equal(revealed(), 0);
+  await press();
+  stopOrder.planned();
+  stopOrder.planned();
+  assert.equal(revealed(), 1);
+  await press(undo);
+  stopOrder.planned();
+  assert.equal(revealed(), 2);
 });
 
 test('leaves the order alone when it is already the quickest, or the other saves under a minute', async () => {

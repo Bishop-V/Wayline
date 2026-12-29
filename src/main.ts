@@ -491,6 +491,7 @@ function switchView(next: View, openPanel = true) {
     cancelPlaceSelection();
     clearAreaTrail();
     pendingRouteOrigin = undefined;
+    if (view === 'route') directions.cancelStopOrder();
     if (view === 'route' && directions.planning) {
       directions.reset();
       routeStatus.textContent = '';

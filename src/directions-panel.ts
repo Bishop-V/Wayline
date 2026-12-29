@@ -101,6 +101,8 @@ export type DirectionsPanel = {
   readonly cyclingElevation: boolean;
   choose(journey: Journey, details?: boolean): void;
   returnToList(): void;
+  /** Gives up a quickest order still being looked for. */
+  cancelStopOrder(): void;
   reset(): void;
   planSelectedEndpoints(): boolean;
   run(): Promise<void>;
@@ -161,6 +163,12 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     options: (travelMode) => routeOptionsFor(travelMode,
       (new FormData(form).get('route-preference') ?? 'recommended') as RouteOptions['preference']),
     reorder: host.reorderStops,
+    open: () => host.isRouteView() && !form.hidden,
+    reveal: (box) => {
+      // From the top, so the stops are read by name in their new order, and no further down than the text needs.
+      host.scrollContainer.scrollTop = 0;
+      box.scrollIntoView?.({ block: 'nearest' });
+    },
   }) : undefined;
 
   /** Identifies the trip on the mode tabs: its stops, its time and the options every mode shares. */
@@ -188,6 +196,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   }
 
   function beginNavigation(journey: Journey) {
+    stopOrder?.cancel();
     startNavigation(journey, {
       map: host.map,
       time: host.time,
@@ -299,6 +308,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     const showDetails = (journey: Journey) => {
       if (detail.hidden) resultsScroll = host.scrollContainer.scrollTop;
       host.closeSuggestions();
+      stopOrder?.cancel();
       form.hidden = results.hidden = along.hidden = true;
       detail.hidden = false;
       renderJourneyDetail(detail, journey, {
@@ -339,13 +349,17 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     journeys.forEach((journey, index) => {
       const { card, button, preview } = createJourneyCard(journey, {
         currentMode: modeOf(journey), best, name: names[index], scheduled, number: index + 1, routeTime: host.routeTime,
-        choose: (showDetails) => chooseJourney?.(journey, showDetails),
+        choose: (showDetails) => {
+          stopOrder?.chose(modeOf(journey));
+          chooseJourney?.(journey, showDetails);
+        },
         start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
       });
       cards.set(journey, { card, button, preview });
       list.append(card);
     });
     chooseJourney(journeys[0], false);
+    stopOrder?.planned();
   }
 
   function reset() {
@@ -446,7 +460,12 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     get planning() { return Boolean(currentRoute); },
     get alternatives() { return routeAlternatives; },
     get cyclingElevation() { return cyclingElevation; },
-    choose: (journey, details) => chooseJourney?.(journey, details),
+    choose: (journey, details) => {
+      // A route picked on the map.
+      stopOrder?.chose(host.best?.() ? journeyMode(journey) : host.mode());
+      chooseJourney?.(journey, details);
+    },
+    cancelStopOrder: () => stopOrder?.cancel(),
     returnToList: () => returnToJourneys?.(),
     reset,
     planSelectedEndpoints,
