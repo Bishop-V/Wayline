@@ -91,15 +91,9 @@ abstract class AppCheck {
     private fun roots(): List<SemanticsNode> =
         compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
 
-    fun allNodes(): List<SemanticsNode> {
-        val found = mutableListOf<SemanticsNode>()
-        fun add(node: SemanticsNode) {
-            found += node
-            node.children.forEach(::add)
-        }
-        roots().forEach(::add)
-        return found
-    }
+    private fun tree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap { tree(it) }
+
+    fun allNodes(): List<SemanticsNode> = roots().flatMap { tree(it) }
 
     private fun words(node: SemanticsNode): List<String> =
         node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
@@ -251,41 +245,45 @@ abstract class AppCheck {
     /** Text and named controls that are cut short, clipped by their panel, or drawn over each other. */
     fun layoutProblems(screen: String): List<String> {
         compose.waitForIdle()
-        val problems = mutableListOf<String>()
-        for (root in roots()) {
-            val inRoot = mutableListOf<SemanticsNode>()
-            fun add(node: SemanticsNode) {
-                inRoot += node
-                node.children.forEach(::add)
-            }
-            add(root)
-            val shown = inRoot.filter { visible(it) && words(it).any(String::isNotBlank) }
-            for (node in shown) {
-                val editable = node.config.getOrNull(SemanticsProperties.EditableText) != null
-                val layout = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
-                if (layout != null && !editable) {
-                    val results = mutableListOf<TextLayoutResult>()
-                    compose.runOnUiThread { layout(results) }
-                    if (results.any { it.hasVisualOverflow }) problems += "$screen: text ${label(node)} is cut short"
-                }
-                val (across, down) = scrolls(node)
-                val bounds = node.boundsInRoot
-                if (!across && node.size.width - bounds.width > 2) problems += "$screen: ${label(node)} is clipped at the side"
-                if (!down && node.size.height - bounds.height > 2) problems += "$screen: ${label(node)} is clipped top or bottom"
-            }
-            val leaves = shown.filter { node -> shown.none { it.id != node.id && isAbove(node, it) } }
-            for ((index, one) in leaves.withIndex()) {
-                for (two in leaves.drop(index + 1)) {
-                    if (isAbove(one, two) || isAbove(two, one)) continue
-                    val a = one.boundsInRoot
-                    val b = two.boundsInRoot
-                    val width = minOf(a.right, b.right) - maxOf(a.left, b.left)
-                    val height = minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
-                    if (width > 4 && height > 4) problems += "$screen: ${label(one)} overlaps ${label(two)}"
-                }
-            }
+        return roots().flatMap { rootProblems(it) }.distinct().map { "$screen: $it" }
+    }
+
+    private fun rootProblems(root: SemanticsNode): List<String> {
+        val shown = tree(root).filter { visible(it) && words(it).any(String::isNotBlank) }
+        return shown.flatMap { cutShort(it) + clipped(it) } + overlaps(shown)
+    }
+
+    private fun cutShort(node: SemanticsNode): List<String> {
+        // A text field scrolls its own words.
+        if (node.config.getOrNull(SemanticsProperties.EditableText) != null) return emptyList()
+        val layout = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return emptyList()
+        val results = mutableListOf<TextLayoutResult>()
+        compose.runOnUiThread { layout(results) }
+        return if (results.any { it.hasVisualOverflow }) listOf("text ${label(node)} is cut short") else emptyList()
+    }
+
+    /** Smaller on screen than it is, other than what's scrolled out of a list or row. */
+    private fun clipped(node: SemanticsNode): List<String> {
+        val (across, down) = scrolls(node)
+        val bounds = node.boundsInRoot
+        return listOfNotNull(
+            "${label(node)} is clipped at the side".takeIf { !across && node.size.width - bounds.width > 2 },
+            "${label(node)} is clipped top or bottom".takeIf { !down && node.size.height - bounds.height > 2 },
+        )
+    }
+
+    private fun overlaps(shown: List<SemanticsNode>): List<String> {
+        val leaves = shown.filter { node -> shown.none { it.id != node.id && isAbove(node, it) } }
+        return leaves.flatMapIndexed { index, one ->
+            leaves.drop(index + 1).filter { covers(one, it) }.map { "${label(one)} overlaps ${label(it)}" }
         }
-        return problems.distinct()
+    }
+
+    private fun covers(one: SemanticsNode, two: SemanticsNode): Boolean {
+        if (isAbove(one, two) || isAbove(two, one)) return false
+        val a = one.boundsInRoot
+        val b = two.boundsInRoot
+        return minOf(a.right, b.right) - maxOf(a.left, b.left) > 4 && minOf(a.bottom, b.bottom) - maxOf(a.top, b.top) > 4
     }
 
     val largestText: Float get() = if (Build.VERSION.SDK_INT >= 34) 2.0f else 1.3f
