@@ -28,6 +28,8 @@ const LANDING: f64 = 45.0;
 const HALVES: f64 = 2.5;
 /// An edge fades in from the ground over this many metres.
 const FADE: f64 = 14.0;
+/// A street that runs this far inside an outline makes it a bridge of streets.
+const CARRIES: f64 = 10.0;
 /// On a shorter bridge it takes no more than this share of the edge. Together with `FADE` that
 /// keeps within what a tile sees of the ground around it, so the fade is the same in every tile.
 const SHARE: f64 = 1.0 / 3.0;
@@ -74,6 +76,8 @@ pub struct Bridge {
 pub struct Span {
     /// Whether it carries only paths and passes under one with streets.
     pub low: bool,
+    /// Whether no street runs along it, so its shadow is thin.
+    pub narrow: bool,
     /// Its outline, filled.
     pub shape: Vec<Shape>,
     /// Its edges.
@@ -460,17 +464,44 @@ fn lap(street: &Street) -> Option<Shape> {
 
 /// The edges round a whole bridge, fading out where it is `open`, though not at the gap for a path
 /// that `joins` it.
-fn around(ring: &Line, open: &Cutter, joins: &Cutter) -> Vec<Edge> {
+fn around(ring: &Line, open: &Cutter, joins: &Cutter, most: f64) -> Vec<Edge> {
     let parts = open.clip_ring(ring, false).into_iter();
     let edge = |line: Line| {
         let whole = length(sub(line[0], line[line.len() - 1])) < 0.01;
-        let fade = FADE.min(line_length(&line) * SHARE);
+        let fade = most.min(line_length(&line) * SHARE);
         Edge {
             fades: ends(&line).map(|p| if whole || joins.holds(p) { 0.0 } else { fade }),
             line,
         }
     };
     parts.map(edge).collect()
+}
+
+/// Whether a street runs along this outline, not merely across it.
+fn has_streets(shape: &Shape, decks: &[Deck]) -> bool {
+    let inside = Cutter::new(std::slice::from_ref(shape));
+    decks.iter().any(|deck| {
+        let parts = inside.clip(&deck.street.line, true);
+        parts.iter().map(|part| line_length(part)).sum::<f64>() > CARRIES
+    })
+}
+
+/// Where the paths on a bridge of only paths run off its end, so no edge goes across them.
+fn path_ends(shape: &Shape, ways: &Ways) -> Vec<Shape> {
+    let inside = Cutter::new(std::slice::from_ref(shape));
+    let near = Cutter::new(&grow(&vec![shape.clone()], 0.5));
+    let paths = ways.walkways.iter().filter(|path| path.of.len() >= 2);
+    let ends = paths.flat_map(|path| {
+        let line = &path.of;
+        let n = line.len();
+        [(line[0], line[1]), (line[n - 1], line[n - 2])]
+    });
+    ends.filter_map(|(end, before)| {
+        let out = unit(sub(end, before))?;
+        let off = near.holds(end) && !inside.holds(along(end, out, 2.0));
+        off.then(|| boxed(end, out, [-0.5, 3.0], [-2.5, 2.5]))
+    })
+    .collect()
 }
 
 /// How much of `line` is inside.
@@ -636,8 +667,9 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     let covered = closed(&high);
     let carried = Cutter::new(&grow(&covered, 0.2));
     let (joins, walkway) = paths(ways, &low, &covered);
-    let mut open = landings.clone();
-    open.extend(down.iter().filter_map(|street| foot(&street.line, FOOT)));
+    let mut ramps = landings.clone();
+    ramps.extend(down.iter().filter_map(|street| foot(&street.line, FOOT)));
+    let mut open = ramps.clone();
     open.extend(walkways_down(ways, &decks));
     // The outlines of two that touch can leave a speck of ground between them.
     let mut lower = low.clone();
@@ -652,14 +684,27 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     let spans = |low: bool, shapes: &[Shape], other: &[Shape]| -> Vec<Span> {
         let met = intersection(&joins, &grow(&union(&other.to_vec()), TOUCH));
         let open: Vec<Shape> = open.iter().chain(&met).cloned().collect();
-        let (open, met) = (Cutter::new(&union(&open)), Cutter::new(&grow(&met, 0.1)));
-        let span = |shape: &Shape| Span {
-            low,
-            edge: shape
-                .iter()
-                .flat_map(|ring| around(ring, &open, &met))
-                .collect(),
-            shape: vec![shape.clone()],
+        let ramps: Vec<Shape> = ramps.iter().chain(&met).cloned().collect();
+        let (all_open, met) = (Cutter::new(&union(&open)), Cutter::new(&grow(&met, 0.1)));
+        let span = |shape: &Shape| {
+            // A footbridge comes down where its paths leave it, and nowhere short of that.
+            let narrow = !has_streets(shape, &decks);
+            // Its edges run right to its ends, evenly, where those of a street's bridge fade out.
+            let (open, most) = if narrow {
+                let mut ends = ramps.clone();
+                ends.extend(path_ends(shape, ways));
+                (Some(Cutter::new(&union(&ends))), 0.0)
+            } else {
+                (None, FADE)
+            };
+            let open = open.as_ref();
+            let edge = |ring| around(ring, open.unwrap_or(&all_open), &met, most);
+            Span {
+                low,
+                narrow,
+                edge: shape.iter().flat_map(edge).collect(),
+                shape: vec![shape.clone()],
+            }
         };
         shapes.iter().map(span).collect()
     };

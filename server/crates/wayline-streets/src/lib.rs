@@ -544,6 +544,10 @@ pub fn shapes(ways: &Ways) -> Shapes {
         ..ways.clone()
     };
     let ways = &bends::curved(ways);
+    let ways = &Ways {
+        walkways: under::stopped(ways),
+        ..ways.clone()
+    };
     let roadbed::Roadbed {
         road,
         solid,
@@ -579,7 +583,6 @@ pub fn shapes(ways: &Ways) -> Shapes {
         mut walkway,
         bridge,
     } = deck::bridges(ways, &road);
-    under::stop_at_decks(&mut walkway, &ways.decks);
     let under = under::under(ways, &bridge);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {

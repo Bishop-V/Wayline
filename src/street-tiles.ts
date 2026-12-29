@@ -207,13 +207,17 @@ function surface(palette: Palette, shade: 0 | 1, usual: string) {
  */
 export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecification['paint']): LayerSpecification[] {
   // A line along a side is half under the deck, so the shadow is drawn twice as wide as it shows.
-  const wide = (shadow!['line-width'] as unknown[]).map((part, i) => (i > 2 && i % 2 === 0 ? (part as number) * 2 : part));
+  // A footbridge's is thinner: it has no lanes to stand off the ground.
+  const sized = (property: unknown, street: number, narrow: number) => (property as unknown[]).map((part, i) =>
+    (i > 2 && i % 2 === 0 ? ['case', ['has', 'narrow'], (part as number) * narrow, (part as number) * street] : part));
+  const wide = sized(shadow!['line-width'], 2, 1.6);
+  const soft = sized(shadow!['line-blur'], 1, 0.6);
   // The server fades it in sixteen steps, none of which shows. It starts and ends gently.
   const faded = ['interpolate', ['cubic-bezier', 0.4, 0, 0.6, 1], ['to-number', ['get', 'faded']], 0, 1, 17, 0];
   return ['low', '0', '1', '2', '3', '4'].flatMap((level) => {
     const only = { filter: ['==', ['get', 'level'], level], layout: { 'line-join': 'round', 'line-cap': 'butt' } };
     return [
-      line(`street_bridge_shadow_${level}`, 'deck_shade', { ...shadow, 'line-width': wide, 'line-opacity': faded }, { ...only, layout: { ...only.layout, 'line-join': 'bevel' } }),
+      line(`street_bridge_shadow_${level}`, 'deck_shade', { ...shadow, 'line-width': wide, 'line-blur': soft, 'line-opacity': faded }, { ...only, layout: { ...only.layout, 'line-join': 'bevel' } }),
       // A whole bridge, where its outline is mapped, lies under all the streets on it. A low one has only paths, and goes under those.
       ...(level === 'low' || level === '0' ? [{ ...area(`street_span_${level}`, 'span', palette.pedestrian), filter: only.filter } as LayerSpecification] : []),
       ...(level === 'low' ? lowPathLayers(palette) : [{ ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification]),

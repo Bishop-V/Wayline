@@ -406,27 +406,30 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.line(layer, &path.line, &said);
         }
     });
-    let spans = shapes.span.iter().map(|span| (span.level(), &span.edge));
+    let spans = shapes.span.iter();
+    let spans = spans.map(|span| (span.level(), span.narrow, &span.edge));
     let decks = shapes
         .bridge
         .iter()
-        .map(|deck| (numeral(deck.level), &deck.edge));
+        .map(|deck| (numeral(deck.level), false, &deck.edge));
     let sides: Vec<_> = spans.chain(decks).collect();
-    let edges = |tile: &Writer, layer: &mut LayerOut, level: &'static str, edge: &Edge| {
+    let edges = |tile: &Writer, layer: &mut LayerOut, level, narrow: bool, edge: &Edge| {
         for (line, faded) in edge.pieces(tile.frame.size / EXTENT) {
-            let said = [("level", level), ("faded", numeral(faded))];
+            let mut said = vec![("level", level), ("faded", numeral(faded))];
+            said.extend(narrow.then_some(("narrow", "1")));
             tile.line(layer, &line, &said);
         }
     };
     tile.layer("deck_edge", |tile, layer| {
-        for (level, side) in &sides {
-            side.iter().for_each(|edge| edges(tile, layer, level, edge));
+        for (level, _, side) in &sides {
+            side.iter()
+                .for_each(|edge| edges(tile, layer, *level, false, edge));
         }
     });
     tile.layer("deck_shade", |tile, layer| {
-        for (level, side) in &sides {
+        for (level, narrow, side) in &sides {
             let shaded = side.iter().flat_map(shaded);
-            shaded.for_each(|edge| edges(tile, layer, level, &edge));
+            shaded.for_each(|edge| edges(tile, layer, *level, *narrow, &edge));
         }
     });
     tile.out

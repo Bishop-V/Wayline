@@ -99,3 +99,28 @@ fn a_path_that_crosses_a_bridge_road_runs_on() {
     ]);
     assert!(nearest_to(&drawn, [0.0, 0.0]) < 0.1);
 }
+
+#[test]
+fn a_footbridge_has_one_even_edge_down_each_side_and_none_across_its_ends() {
+    let drawn = shapes(&Ways {
+        walkways: vec![path(&[[-12.0, 0.0], [12.0, 0.0]])],
+        ..Ways::default()
+    });
+    let edges: Vec<_> = drawn.span.iter().flat_map(|span| &span.edge).collect();
+    assert_eq!(edges.len(), 2);
+    assert!(edges.iter().all(|edge| edge.fades == [0.0, 0.0]));
+    let points = || edges.iter().flat_map(|edge| &edge.line);
+    // Down both sides, nearly end to end, and never across the middle of an end.
+    assert!(points().any(|p| p[0] < -11.0) && points().any(|p| p[0] > 11.0));
+    assert!(points().all(|p| p[1].abs() > 1.0));
+}
+
+#[test]
+fn a_footbridge_path_that_ends_on_a_lane_stops_at_its_edge() {
+    let drawn = shapes(&Ways {
+        lanes: vec![lane(&[[0.0, -30.0], [0.0, 30.0]])],
+        walkways: vec![path(&[[0.0, 0.0], [20.0, 0.0]])],
+        ..Ways::default()
+    });
+    assert!(nearest_to(&drawn, [0.0, 0.0]) > 2.0);
+}

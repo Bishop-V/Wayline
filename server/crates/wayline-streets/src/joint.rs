@@ -4,7 +4,7 @@
 use crate::{
     Deck, Line, Point, Ways,
     deck::{Bridge, Edge},
-    plane::{Measured, dot, length, nearest, sub, unit},
+    plane::{Measured, along, cross, dot, length, nearest, sub, unit},
 };
 
 /// Ends this near to each other are one place.
@@ -176,9 +176,11 @@ pub(crate) fn one_surface(a: &Deck, b: &Deck) -> bool {
 
 /// Edge lines that stop this near to each other are one line there.
 const STITCH: f64 = 0.5;
+/// Two that stop this near short of the corner where they would meet are carried on to it.
+const CORNER: f64 = 1.5;
 
-/// Puts two edges' ends together when they stop beside each other, unfaded and running on, so
-/// that their shadows have no nick between them.
+/// Puts two edges' ends together when they stop beside each other or just short of a corner,
+/// unfaded, so that neither they nor their shadows have a nick between them.
 pub(crate) fn stitch(bridges: &mut [Bridge]) {
     let places: Vec<(usize, usize)> = bridges
         .iter()
@@ -209,6 +211,22 @@ fn runs_on(one: &[Point], two: &[Point]) -> bool {
     length(sub(end, start)) < STITCH && way.is_some_and(|(a, b)| dot(a, b) > ALIKE)
 }
 
+/// Where the first line, carried on from its end, meets the second carried back from its start,
+/// when both are only just short of it.
+fn corner(one: &[Point], two: &[Point]) -> Option<Point> {
+    let (end, start) = (one[one.len() - 1], two[0]);
+    let out = unit(sub(end, one[one.len() - 2]))?;
+    let on = unit(sub(two[1], start))?;
+    let turn = cross(out, on);
+    if turn.abs() < 0.5 {
+        return None;
+    }
+    let gap = sub(start, end);
+    let short = [cross(gap, on) / turn, cross(out, gap) / turn];
+    let near = short.iter().all(|by| (0.0..=CORNER).contains(by));
+    near.then(|| along(end, out, short[0]))
+}
+
 /// The two edges as one, when an end of each is a place where the other carries on.
 fn joined(one: &Edge, two: &Edge) -> Option<Edge> {
     if one.line.len() < 2 || two.line.len() < 2 {
@@ -220,15 +238,20 @@ fn joined(one: &Edge, two: &Edge) -> Option<Edge> {
     };
     [one.clone(), turned(one)].into_iter().find_map(|one| {
         [two.clone(), turned(two)].into_iter().find_map(|two| {
-            let (n, end, start) = (one.line.len(), *one.line.last()?, *two.line.first()?);
-            let faded = one.fades[1].max(two.fades[0]) > 0.0;
-            if faded || !runs_on(&one.line, &two.line) {
+            if one.fades[1].max(two.fades[0]) > 0.0 {
                 return None;
             }
-            let middle = [(end[0] + start[0]) / 2.0, (end[1] + start[1]) / 2.0];
-            let mut line = one.line[..n - 1].to_vec();
-            line.push(middle);
-            line.extend_from_slice(&two.line[1..]);
+            let line = if runs_on(&one.line, &two.line) {
+                let (end, start) = (one.line[one.line.len() - 1], two.line[0]);
+                let middle = [(end[0] + start[0]) / 2.0, (end[1] + start[1]) / 2.0];
+                let mut line = one.line[..one.line.len() - 1].to_vec();
+                line.push(middle);
+                line.extend_from_slice(&two.line[1..]);
+                line
+            } else {
+                let at = corner(&one.line, &two.line)?;
+                [&one.line[..], &[at], &two.line[..]].concat()
+            };
             Some(Edge {
                 line,
                 fades: [one.fades[0], two.fades[1]],
@@ -250,4 +273,30 @@ pub(crate) fn merged(ways: &Ways, decks: Vec<Deck>) -> Vec<Deck> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Edge, joined};
+
+    fn edge(line: &[[f64; 2]]) -> Edge {
+        Edge {
+            line: line.to_vec(),
+            fades: [0.0, 0.0],
+        }
+    }
+
+    #[test]
+    fn edges_that_stop_short_of_a_corner_are_carried_on_to_it() {
+        let up = edge(&[[0.0, -10.0], [0.0, -0.6]]);
+        let away = edge(&[[0.4, 0.4], [10.0, 10.0]]);
+        let both = joined(&up, &away).expect("one edge");
+        assert!(
+            both.line
+                .iter()
+                .any(|p| p[0].abs() < 0.01 && p[1].abs() < 0.01)
+        );
+        // Too far short of it.
+        assert!(joined(&up, &edge(&[[3.0, 3.0], [10.0, 10.0]])).is_none());
+    }
 }
