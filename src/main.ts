@@ -15,6 +15,7 @@ import { setupVehicleTrips } from './vehicle-trips';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
 import { syncZoomButtons } from './map-detail';
+import { readMapLink } from './map-links';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
 import { setupMapMenu } from './map-menu';
 import { setupMapLayers } from './map-layers-ui';
@@ -2109,6 +2110,10 @@ byId('search-form').addEventListener('submit', (event) => {
   searchBeforePlace = undefined;
   droppedPin.dismiss();
   clearAreaTrail();
+  // A pasted link is read here and becomes the spot or the words it holds, so it is never sent or remembered.
+  const link = readMapLink(searchInput.value);
+  if (link && 'search' in link) searchInput.value = link.search;
+  if (link && 'point' in link) searchInput.value = link.point[1].toFixed(6) + ', ' + link.point[0].toFixed(6);
   // A new search lets go of the place selected before it: its pin, its name and any outline.
   selected = undefined;
   selectedArea = undefined;
@@ -2118,9 +2123,17 @@ byId('search-form').addEventListener('submit', (event) => {
   byId('place-detail').hidden = true;
   searchPanel.syncSelection();
   syncSearchPanelToggle();
+  if (link && 'problem' in link) {
+    searchPanel.showProblem(link.problem);
+    return;
+  }
   const query = searchInput.value.trim();
   if (query) recentSearches.remember({ query });
-  void searchPanel.run(true, hasFullResults(), false, true);
+  const searched = searchPanel.run(true, hasFullResults(), false, true);
+  if (link && 'point' in link && link.zoom && onMap(link.point)) {
+    const { point, zoom } = link;
+    void searched.then(() => mapView?.showAt?.(point, zoom));
+  }
 });
 routeForm.addEventListener('submit', (event) => { event.preventDefault(); void directions.run(); });
 routeForm.addEventListener('change', (event) => {

@@ -1,4 +1,5 @@
 // The places offered under the Directions fields: recent and saved ones, then what the typed words find.
+import { readMapLink } from './map-links';
 import { normalize, parseCoordinates, pin, samePlace } from './places';
 import type { Place, Point } from './places';
 import { searchPlaces } from './place-search';
@@ -108,7 +109,18 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
       return;
     }
     showPlaces([], true);
-    const coordinates = parseCoordinates(query);
+    // A pasted link is read here and sent nowhere.
+    const link = readMapLink(query);
+    if (link && 'problem' in link) {
+      routeSuggestionStatus.textContent = link.problem;
+      return;
+    }
+    if (link && 'search' in link) {
+      routeInputs[side].value = link.search;
+      routeInputs[side].dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    const coordinates = link ? pin(link.point) : parseCoordinates(query);
     if (coordinates) {
       showPlaces([coordinates]);
       return;
