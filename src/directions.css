@@ -371,6 +371,7 @@
 }
 .journey-overview > :not(.journey-total, .journey-tools) { grid-column: 1 / -1; }
 .journey-overview .journey-export { justify-self: start; margin: 0.35rem 0 0; }
+.journey-reminder-note { margin: 0.3rem 0 0; font-size: 0.8125rem; }
 .journey-total { font-size: 1.25rem; line-height: 1.2; }
 .journey-total .muted { font-size: 1rem; }
 .journey-tools { display: flex; }

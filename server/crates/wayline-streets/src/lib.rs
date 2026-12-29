@@ -173,6 +173,10 @@ pub struct Ways {
     pub areas: Vec<Area>,
     /// Squares that say what they are paved with.
     pub squares: Vec<Styled<Shape>>,
+    /// Paths with a name, tunnels aside.
+    pub named: Vec<Named>,
+    /// Footpaths that say what they are made of.
+    pub surfaced_paths: Vec<Styled<Line>>,
     /// Streets in tunnels.
     pub tunnels: Vec<Street>,
     /// Lanes and other service roads in tunnels: only a passage through a building is drawn.
@@ -202,6 +206,17 @@ pub struct Styled<T> {
     pub style: Option<String>,
 }
 
+/// A path with a name, and what the map says of it, for writing the name along it.
+#[derive(Debug, Clone, Default)]
+pub struct Named {
+    /// Where it goes.
+    pub line: Line,
+    /// Whether it is on a bridge, and so over any square.
+    pub bridge: bool,
+    /// What the map says of it.
+    pub said: Vec<(String, String)>,
+}
+
 /// The shapes to draw. No two of the areas on the ground overlap.
 #[derive(Debug, Clone, Default)]
 pub struct Shapes {
@@ -221,6 +236,10 @@ pub struct Shapes {
     pub arrow_clear: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
+    /// The stretches of paths across squares that are made of something else than the square.
+    pub square_path: Vec<Styled<Line>>,
+    /// Where the names of paths may be written: not along a stretch that a square hides.
+    pub path_name: Vec<Named>,
     /// Squares, by what they are paved with.
     pub square: Vec<Styled<Vec<Shape>>>,
     /// Lowered kerbs, where a lane crosses a sidewalk or people cross a road.
@@ -371,13 +390,21 @@ fn middles(lines: &[Line]) -> Vec<Line> {
     out
 }
 
-/// The paths outside the roadbed.
-fn footpaths(ways: &Ways, curbs: &Curbs, walks: &Walks, bed: &Cutter) -> Vec<Path> {
+/// The paths outside the roadbed and off the paved squares.
+fn footpaths(
+    ways: &Ways,
+    curbs: &Curbs,
+    walks: &Walks,
+    bed: &Cutter,
+    squared: &Squared,
+    hidden: &Cutter,
+) -> Vec<Path> {
     ways.paths
         .iter()
         .flat_map(|path| {
             bed.clip(&curbs.joined(&path.line, &walks.near), false)
                 .into_iter()
+                .flat_map(|line| squared.showing(&line, hidden))
                 .map(|line| Path {
                     line,
                     footing: path.footing,
@@ -385,6 +412,99 @@ fn footpaths(ways: &Ways, curbs: &Curbs, walks: &Walks, bed: &Cutter) -> Vec<Pat
         })
         .filter(|path| line_length(&path.line) > 0.5)
         .collect()
+}
+
+/// What is left of a path beside a square is left out when less than this of it shows.
+const STUB: f64 = 1.5;
+
+/// The paved squares, over which paths are only for routing.
+struct Squared {
+    /// All of them, and half a path around, so that a path's round end stops at the edge.
+    around: Option<Cutter>,
+    /// Each one with what it is paved with.
+    each: Vec<(Cutter, Option<String>)>,
+}
+
+impl Squared {
+    /// `areas` are the paved areas that aren't bridges, under which paths still show.
+    fn new(ways: &Ways, areas: &[Shape]) -> Self {
+        let mapped = ways.squares.iter().map(|square| square.of.clone());
+        let areas = areas.iter().cloned();
+        let all = union(&mapped.chain(areas).collect());
+        let around = (!all.is_empty()).then(|| Cutter::new(&grow(&all, walkway::WALKWAY / 2.0)));
+        let each = ways
+            .squares
+            .iter()
+            .map(|square| {
+                let cutter = Cutter::new(std::slice::from_ref(&square.of));
+                (cutter, square.style.clone())
+            })
+            .collect();
+        Self { around, each }
+    }
+
+    /// The parts of a path that are off the squares.
+    fn outside(&self, line: &Line) -> Vec<Line> {
+        let Some(around) = &self.around else {
+            return vec![line.clone()];
+        };
+        let mut parts = around.clip(line, false);
+        // A path that no square touches stays whole, however short it is.
+        if parts
+            .first()
+            .is_none_or(|part| line_length(part) < line_length(line) - 0.01)
+        {
+            parts.retain(|part| line_length(part) >= STUB);
+        }
+        parts
+    }
+
+    /// The parts of a path that are off the squares, without the nubs that a square leaves
+    /// beside what is drawn over them: `hidden`, the sidewalks and roads.
+    fn showing(&self, line: &Line, hidden: &Cutter) -> Vec<Line> {
+        let mut parts = self.outside(line);
+        if parts
+            .first()
+            .is_some_and(|part| line_length(part) < line_length(line) - 0.01)
+        {
+            let shown = |part: &Line| hidden.clip(part, false);
+            parts.retain(|part| shown(part).iter().map(|l| line_length(l)).sum::<f64>() >= STUB);
+        }
+        parts
+    }
+
+    /// The names, each along what is left of its path.
+    fn names(&self, named: &[Named]) -> Vec<Named> {
+        let cut = |path: &Named| {
+            let parts = if path.bridge {
+                vec![path.line.clone()]
+            } else {
+                self.outside(&path.line)
+            };
+            let (bridge, said) = (path.bridge, path.said.clone());
+            parts.into_iter().map(move |line| Named {
+                line,
+                bridge,
+                said: said.clone(),
+            })
+        };
+        named.iter().flat_map(cut).collect()
+    }
+
+    /// The parts of surfaced paths on a square of something else.
+    fn inlaid(&self, paths: &[Styled<Line>]) -> Vec<Styled<Line>> {
+        let mut out = Vec::new();
+        for path in paths {
+            let others = self.each.iter().filter(|(_, paved)| *paved != path.style);
+            for (square, _) in others {
+                out.extend(square.clip(&path.of, true).into_iter().map(|of| Styled {
+                    of,
+                    style: path.style.clone(),
+                }));
+            }
+        }
+        out
+    }
 }
 
 /// A path from a bridge that ends this near to a sidewalk leads on to it.
@@ -583,6 +703,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         span,
         mut walkway,
         bridge,
+        open,
     } = deck::bridges(ways, &road);
     let under = under::under(ways, &bridge);
     let slabs = Cutter::new(&paved);
@@ -600,11 +721,15 @@ pub fn shapes(ways: &Ways) -> Shapes {
             .filter(|path| path.covered == covered && path.is_cycleway());
         middles(&run_on(paths.map(|path| path.line.clone())))
     });
-    let path = footpaths(ways, &curbs, &walks, &bed);
+    let squared = Squared::new(ways, &open);
+    let hidden = Cutter::new(&union(&paved.iter().chain(&solid).cloned().collect()));
+    let path = footpaths(ways, &curbs, &walks, &bed, &squared, &hidden);
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
     Shapes {
-        cycle: middles(&run_on(cycle.map(|path| path.line.clone()))),
+        cycle: middles(&run_on(cycle.flat_map(|path| squared.outside(&path.line)))),
+        square_path: squared.inlaid(&ways.surfaced_paths),
+        path_name: squared.names(&ways.named),
         bridge_cycle: on_bridges,
         span,
         walkway,

@@ -2,7 +2,6 @@ import { kindLabel } from './places';
 import type { Place } from './places';
 import { glyphIcon, poiIcon } from './poi-symbols';
 import { resultRow } from './place-results';
-import { fileErrors, maxImportBytes, maxImportPlaces, readPlacesFile } from './saved-import';
 import type { Imported } from './saved-import';
 import {
   allSavedPlaces, createList, deleteList, editList, emojiIcon, importList, inList, listById, listFileName, listGeoJSON, listGlyph, listIcons,
@@ -10,6 +9,9 @@ import {
 } from './saved-lists';
 import type { SavedList, SavedLists } from './saved-lists';
 import { action, element, iconAction, setControlLabel } from './ui';
+
+/** A read file waiting to be saved, with how many places one file may give. */
+type Found = Imported & { most: number };
 
 type Options = {
   /** The lists kept in this browser, and the places saved before lists existed. */
@@ -49,7 +51,7 @@ export function savedListsView(options: Options) {
   let openList: string | undefined;
   let editing = false;
   /** What a chosen file held, shown until it is saved as a list or turned down. */
-  let importing: Imported | undefined;
+  let importing: Found | undefined;
   const saveButtons = new Set<{ place: Place; connected(): boolean; update(): void }>();
   let picker: { close(focus?: boolean): void; update(): void } | undefined;
 
@@ -249,19 +251,26 @@ export function savedListsView(options: Options) {
   }
 
   async function chooseFile(file: File) {
+    // The file readers load when a file is first chosen, so they aren't part of starting up.
+    const files = await import('./saved-import').catch(() => undefined);
+    if (!files) {
+      options.status.textContent = 'Importing couldn’t be loaded. Check your connection and try again.';
+      return;
+    }
+    const { fileErrors, maxImportBytes, readPlacesFile } = files;
     const read = file.size > maxImportBytes ? { error: fileErrors.large }
       : await file.text().then((text) => readPlacesFile(text), () => ({ error: fileErrors.broken }));
     if ('error' in read) {
       options.status.textContent = read.error;
       return;
     }
-    importing = { ...read, name: read.name || file.name.replace(/\.[^.]*$/, '').slice(0, maxListName) };
+    importing = { ...read, most: files.maxImportPlaces, name: read.name || file.name.replace(/\.[^.]*$/, '').slice(0, maxListName) };
     editing = false;
     render();
     options.panel.querySelector<HTMLElement>('.saved-import-preview input')?.focus();
   }
 
-  function importPreview(found: Imported) {
+  function importPreview(found: Found) {
     const form = element('form', 'saved-list-editor saved-import-preview');
     form.setAttribute('aria-label', 'Import places');
     const count = found.entries.length;
@@ -269,7 +278,7 @@ export function savedListsView(options: Options) {
       placeCount(count) + ' found.',
       found.unplaced && placeCount(found.unplaced) + ' with no position in the file will be skipped; they aren’t looked up.',
       found.repeats && placeCount(found.repeats) + ' listed twice will be saved once.',
-      found.dropped && 'Only the first ' + maxImportPlaces + ' are taken; ' + found.dropped + ' more are left out.',
+      found.dropped && 'Only the first ' + found.most + ' are taken; ' + found.dropped + ' more are left out.',
     ].filter(Boolean).join(' ');
     const name = element('input');
     name.type = 'text';
@@ -394,7 +403,6 @@ export function savedListsView(options: Options) {
       action('Edit', 'pencil', () => { editing = true; render(); options.panel.querySelector<HTMLElement>('input')?.focus(); }),
       shownToggle(list),
       action('Export', 'download', () => exportList(list)),
-      ...importControl(),
     );
     if (!list.starter) {
       tools.append(action('Delete', 'trash-2', () => {

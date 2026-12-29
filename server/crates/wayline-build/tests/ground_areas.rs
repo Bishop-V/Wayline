@@ -144,3 +144,83 @@ fn entrances_to_parking_garages_say_which_way_the_lane_goes() {
     assert_eq!(garages[1]["properties"]["lane"], serde_json::json!([]));
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn clipped_corner_parking_spots_draw_only_their_long_sides() {
+    let folder = std::env::temp_dir().join(format!("wayline-clipped-spots-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("clipped.osm.pbf");
+    // Slanted 5-corner accessible spot next to a normal 4-corner slanted spot sharing side 2-3.
+    let objects = [
+        node(1, -114.085433, 51.055968, &[]),
+        node(2, -114.085403, 51.055932, &[]),
+        node(3, -114.085361, 51.055932, &[]),
+        node(4, -114.085402, 51.055980, &[]),
+        node(5, -114.085433, 51.055980, &[]),
+        // Neighbouring 4-corner slanted spot sharing edge 3-4.
+        node(6, -114.085362, 51.055980, &[]),
+        node(7, -114.085316, 51.055932, &[]),
+        // 6-corner spot with two short curved segments on the north end.
+        node(10, -114.085200, 51.055900, &[]),
+        node(11, -114.085200, 51.055945, &[]),
+        node(12, -114.085188, 51.055952, &[]),
+        node(13, -114.085175, 51.055952, &[]),
+        node(14, -114.085163, 51.055945, &[]),
+        node(15, -114.085163, 51.055900, &[]),
+        // 3-corner fallback spot (should not panic and keeps all 3 sides).
+        node(20, -114.085100, 51.055900, &[]),
+        node(21, -114.085060, 51.055900, &[]),
+        node(22, -114.085080, 51.055940, &[]),
+        way(
+            1,
+            &[1, 2, 3, 4, 5, 1],
+            &[("amenity", "parking_space"), ("parking_space", "disabled")],
+        ),
+        way(2, &[4, 6, 7, 3, 4], &[("amenity", "parking_space")]),
+        way(
+            3,
+            &[10, 11, 12, 13, 14, 15, 10],
+            &[("amenity", "parking_space")],
+        ),
+        way(4, &[20, 21, 22, 20], &[("amenity", "parking_space")]),
+    ];
+    support::write(&extract, &objects);
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let cell = context
+        .work_file(STREET_MARKINGS_FOLDER)
+        .join("-2282_1021.json");
+    let cell: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(cell).expect("a cell")).expect("GeoJSON");
+    let of = |kind: &str| -> Vec<&serde_json::Value> {
+        cell["features"]
+            .as_array()
+            .expect("features")
+            .iter()
+            .filter(|feature| feature["properties"]["marking"] == kind)
+            .collect()
+    };
+    assert_eq!(of("spot").len(), 4);
+    let lines: Vec<&serde_json::Value> = of("spot_lines")
+        .iter()
+        .flat_map(|feature| {
+            feature["geometry"]["coordinates"]
+                .as_array()
+                .expect("lines")
+                .iter()
+        })
+        .collect();
+    // 5-corner + 4-corner pair: 3 slanted lines (shared edge 3-4 drawn once).
+    // 6-corner spot: 2 long vertical sides.
+    // 3-corner fallback spot: 3 sides.
+    assert_eq!(lines.len(), 8);
+    let signs = of("spot_accessible");
+    assert_eq!(signs.len(), 1);
+    let turn = signs[0]["properties"]["turn"].as_i64().expect("turn");
+    assert!(turn.abs() > 15, "expected slanted sign turn, got {turn}");
+    let _ = fs::remove_dir_all(&folder);
+}

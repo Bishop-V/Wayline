@@ -495,6 +495,10 @@ The `micro-details` stage now gathers speed bumps (`traffic_calming=*`) with sty
 1. **Rebuild the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `micro-details` stage reruns automatically.
 2. **Check:** the sync's log line `wrote micro detail cells` includes a `speed_bumps` count.
 
+## Clipped-corner parking spot lines
+
+The `street-markings` stage now detects the two opposite-facing long sides on parking spots with five or more corners, so spots with a clipped corner stop drawing painted lines across their open ends and clipped edges and orient their wheelchair sign along the stall. The stage version bumped from `8` to `9`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the `street-markings` stage reruns automatically.
+
 ## Explicit pedestrian kerbs in the street markings
 
 The `street-markings` stage now writes explicitly mapped lowered and flush pedestrian kerbs (`barrier=kerb` or `highway=crossing` with `kerb=lowered` or `kerb=flush`), along with `tactile_paving=yes`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself. Until then, no pedestrian curb ramps are drawn on crosswalks.

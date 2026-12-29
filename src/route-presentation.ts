@@ -185,10 +185,12 @@ type JourneyDetailOptions = {
   download: () => void;
   share?: (button: HTMLButtonElement) => void;
   start?: () => void;
+  /** Saves a calendar file saying when to leave, for a trip planned to arrive by a time. */
+  remind?: () => Promise<string | undefined>;
 };
 
 export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
-  currentMode, name, scheduled, origin, destination, routeTime, back, download, share, start,
+  currentMode, name, scheduled, origin, destination, routeTime, back, download, share, start, remind,
 }: JourneyDetailOptions) {
   const title = element('header', 'journey-detail-header');
   const backButton = iconAction('arrow-left', 'Back to route choices', back, 'icon-button');
@@ -210,6 +212,15 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
   tools.append(iconAction('download', 'Download GPX', download, 'icon-button'));
   overview.append(total, tools, routeSummary(journey, currentMode, name, scheduled, routeTime));
   if (start) overview.append(action('Start', 'navigation', start, 'journey-export journey-start'));
+  if (remind) {
+    const about = 'A calendar file that reminds you 10 minutes before you need to leave, or at once if that is sooner. It doesn’t adjust for traffic or delays.';
+    const note = element('p', 'muted journey-reminder-note', about);
+    note.setAttribute('aria-live', 'polite');
+    // A problem is said under the button, so a late one can't replace what a newer route says. A retry that works
+    // takes it away again.
+    const save = () => { void remind().then((problem) => { note.textContent = problem ?? about; }); };
+    overview.append(action('Leave-by reminder', 'calendar-plus', save, 'journey-export'), note);
+  }
   const list = element('ol', street ? 'route-legs route-legs-street' : 'route-legs');
   const addPoint = (label: string, datetime: string, kind = '', zone?: string) => {
     const point = element('li', 'route-timeline-point ' + kind);

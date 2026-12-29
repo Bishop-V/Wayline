@@ -1,8 +1,8 @@
 //! Reads the streets out of the basemap's vector tiles and writes the shapes as one.
 
 use crate::{
-    Area, Crossing, Deck, Edge, Footing, Line, Path, Point, Shape, Shapes, Street, Styled, Walk,
-    Ways,
+    Area, Crossing, Deck, Edge, Footing, Line, Named, Path, Point, Shape, Shapes, Street, Styled,
+    Walk, Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
     plane::{Cutter, Measured, dot, intersection, ring_area, sub, union, unit},
     shade::shaded,
@@ -206,6 +206,16 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
     if tunnel || feature.text("kind") != "path" {
         return;
     }
+    if feature.has("name") {
+        ways.named.push(Named {
+            line: line.clone(),
+            bridge,
+            said: feature
+                .texts()
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .collect(),
+        });
+    }
     if bridge {
         ways.walkways.push(Styled {
             of: line,
@@ -398,6 +408,22 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     tile.layer("square", |tile, layer| {
         for square in &shapes.square {
             tile.areas(layer, &square.of, &style(square.style.as_deref()));
+        }
+    });
+    tile.layer("square_path", |tile, layer| {
+        for path in &shapes.square_path {
+            let surface = path.style.as_deref().unwrap_or_default();
+            tile.line(layer, &path.of, &[("surface", surface)]);
+        }
+    });
+    tile.layer("path_name", |tile, layer| {
+        for path in &shapes.path_name {
+            let said: Vec<(&str, &str)> = path
+                .said
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str()))
+                .collect();
+            tile.line(layer, &path.line, &said);
         }
     });
     tile.layer("edge", |tile, layer| {
