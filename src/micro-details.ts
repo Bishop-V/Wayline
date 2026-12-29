@@ -272,6 +272,14 @@ const isLine: ExpressionSpecification = ['==', ['geometry-type'], 'LineString'];
 const isArea: ExpressionSpecification = ['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]];
 const fade = (start: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], start, 0, start + 0.5, 1];
 
+/** Bike parking layers show only when the Biking display layer is enabled. */
+export const bikeParkingLayerIds = [
+  'micro_bike_parking_area',
+  'micro_bike_parking_area_edge',
+  'micro_bike_parking_line',
+  'micro_bike_parking',
+] as const;
+
 function bikeParkingGroundLayers(palette: MicroColors): LayerSpecification[] {
   return [
     {
@@ -280,6 +288,7 @@ function bikeParkingGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.bikeParkingArea,
       filter: ['all', isMicro('bicycle_parking'), isArea],
+      layout: { visibility: 'none' },
       paint: { 'fill-color': palette.bikePad, 'fill-opacity': fade(microDetailZoom.bikeParkingArea) },
     },
     {
@@ -288,7 +297,7 @@ function bikeParkingGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.bikeParkingArea,
       filter: ['all', isMicro('bicycle_parking'), isArea],
-      layout: { 'line-join': 'round' },
+      layout: { 'line-join': 'round', visibility: 'none' },
       paint: {
         'line-color': palette.bikeEdge,
         'line-width': ['interpolate', ['linear'], ['zoom'], 17, 1, 20, 2],
@@ -301,7 +310,7 @@ function bikeParkingGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.bikeParking,
       filter: ['all', isMicro('bicycle_parking'), isLine],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' },
       paint: {
         'line-color': palette.bikeEdge,
         'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 2.2, 19, 5, 20, 9],
@@ -574,6 +583,7 @@ function bikeParkingSymbolLayer(): LayerSpecification {
     filter: ['all', isMicro('bicycle_parking'), ['any', isPoint, isArea]],
     layout: {
       ...commonSymbolLayout,
+      visibility: 'none',
       'icon-image': bikeIcon,
       'icon-size': ['interpolate', ['linear'], ['zoom'], 17.5, bikeSizeAt(0.68), 18.5, bikeSizeAt(0.92), 20, bikeSizeAt(1.18)],
     },
