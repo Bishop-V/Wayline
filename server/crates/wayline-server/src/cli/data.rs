@@ -338,9 +338,9 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
                 if !service.is_empty() {
                     // The server reads its coverage when it starts, so a new one needs that.
                     say(&if coverage(&folder) == covered {
-                        reload(service)
+                        reload("systemctl", service)
                     } else {
-                        restart_for_coverage(service)
+                        restart_for_coverage("systemctl", service)
                     });
                 }
                 for unit in &data.restart {
@@ -387,7 +387,7 @@ fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
             say(&remote_summary(&report));
             if report.published && !args.no_reload {
                 if !service.is_empty() {
-                    say(&reload(service));
+                    say(&reload("systemctl", service));
                 }
                 for unit in &data.restart {
                     say(&restart(unit));
@@ -416,18 +416,27 @@ fn remote_summary(report: &DownloadReport) -> String {
     }
 }
 
+/// What to say where there is no systemd to ask, as in a container.
+fn no_systemd(to: &str) -> String {
+    format!(
+        "restart the server, if one is running, {to} (with Docker Compose, `docker compose restart`)"
+    )
+}
+
 /// Asks systemd to reload `service` when it is running, and says what happened.
-fn reload(service: &str) -> String {
-    let running = std::process::Command::new("systemctl")
+fn reload(systemctl: &str, service: &str) -> String {
+    let running = std::process::Command::new(systemctl)
         .args(["is-active", "--quiet", service])
-        .status()
-        .is_ok_and(|status| status.success());
-    if !running {
+        .status();
+    if matches!(&running, Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
+        return no_systemd("to load the new release");
+    }
+    if !running.is_ok_and(|status| status.success()) {
         return format!(
             "{service} isn't running under systemd, so it will load the new release when it starts"
         );
     }
-    match std::process::Command::new("systemctl")
+    match std::process::Command::new(systemctl)
         .args(["reload", service])
         .status()
     {
@@ -439,12 +448,14 @@ fn reload(service: &str) -> String {
 }
 
 /// Asks systemd to restart `service` when it is running, so it states the new coverage.
-fn restart_for_coverage(service: &str) -> String {
-    let done = std::process::Command::new("systemctl")
+fn restart_for_coverage(systemctl: &str, service: &str) -> String {
+    let done = std::process::Command::new(systemctl)
         .args(["try-restart", service])
-        .status()
-        .is_ok_and(|status| status.success());
-    if done {
+        .status();
+    if matches!(&done, Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
+        return no_systemd("so it states the new coverage");
+    }
+    if done.is_ok_and(|status| status.success()) {
         format!("restarted {service}, if it was running, so it states the new coverage")
     } else {
         format!(
@@ -493,6 +504,17 @@ mod tests {
     use wayline_kit::{DataSettings, Settings};
 
     use super::{chosen_stages, coverage_from_areas, plan, runnable_stages};
+
+    #[test]
+    fn without_systemd_it_says_to_restart_the_server() {
+        for said in [
+            super::reload("wayline-no-such-program", "wayline"),
+            super::restart_for_coverage("wayline-no-such-program", "wayline"),
+        ] {
+            assert!(said.starts_with("restart the server"), "{said}");
+            assert!(!said.contains("systemctl"), "{said}");
+        }
+    }
 
     #[test]
     fn needs_a_folder_and_an_extract() {
