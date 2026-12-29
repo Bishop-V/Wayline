@@ -202,6 +202,13 @@ pub(crate) fn stitch(bridges: &mut [Bridge]) {
     }
 }
 
+/// Whether the second line starts beside the first one's end and heads the same way.
+fn runs_on(one: &[Point], two: &[Point]) -> bool {
+    let (n, end, start) = (one.len(), one[one.len() - 1], two[0]);
+    let way = unit(sub(end, one[n - 2])).zip(unit(sub(two[1], start)));
+    length(sub(end, start)) < STITCH && way.is_some_and(|(a, b)| dot(a, b) > ALIKE)
+}
+
 /// The two edges as one, when an end of each is a place where the other carries on.
 fn joined(one: &Edge, two: &Edge) -> Option<Edge> {
     if one.line.len() < 2 || two.line.len() < 2 {
@@ -214,11 +221,8 @@ fn joined(one: &Edge, two: &Edge) -> Option<Edge> {
     [one.clone(), turned(one)].into_iter().find_map(|one| {
         [two.clone(), turned(two)].into_iter().find_map(|two| {
             let (n, end, start) = (one.line.len(), *one.line.last()?, *two.line.first()?);
-            let near = length(sub(end, start)) < STITCH;
-            let on = unit(sub(end, one.line[n - 2]))
-                .zip(unit(sub(two.line[1], start)))
-                .is_some_and(|(a, b)| dot(a, b) > ALIKE);
-            if !near || !on || one.fades[1] > 0.0 || two.fades[0] > 0.0 {
+            let faded = one.fades[1].max(two.fades[0]) > 0.0;
+            if faded || !runs_on(&one.line, &two.line) {
                 return None;
             }
             let middle = [(end[0] + start[0]) / 2.0, (end[1] + start[1]) / 2.0];
