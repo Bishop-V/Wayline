@@ -49,12 +49,13 @@ export function reminderCalendar({ start, end, destination, arrival, link }: Lea
     'UID:' + stamp(from) + '-' + Math.random().toString(36).slice(2, 10) + '@wayline',
     'DTSTAMP:' + stamp(now),
     'DTSTART:' + stamp(from),
-    'DTEND:' + stamp(Math.max(to, from)),
+    'DTEND:' + stamp(Math.max(to, from + 1000)),
     'SUMMARY:' + escape(title),
     'LOCATION:' + escape(destination),
     'DESCRIPTION:' + escape(description),
     ...(link ? ['URL:' + link.replace(/[\r\n]/g, '')] : []),
-    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + escape(title), 'TRIGGER:-PT' + reminderMinutes + 'M', 'END:VALARM',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + escape(title), // An alert whose time has already passed stays silent in many calendars, so a near trip is told at the start.
+    'TRIGGER:-PT' + (from - now > reminderMinutes * 60_000 ? reminderMinutes : 0) + 'M', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR', '',
   ].map(fold).join('\r\n');
 }

@@ -88,7 +88,7 @@ export type DirectionsPanelHost = {
   searchNear?: (place: Place, search: BrowseQuery) => void;
   /** Opens the share dialog for the current directions. */
   share: (button: HTMLButtonElement) => void;
-  /** The address of the trip being looked at. */
+  /** A link to the trip being looked at, with every stop as a spot, so that it reads the same later. */
   tripLink?: () => string | undefined;
 };
 
@@ -238,6 +238,23 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     return near;
   }
 
+  /** Saves the calendar file, unless the time to leave has passed since the trip was drawn. */
+  function remindToLeave(journey: Journey) {
+    if (Date.parse(journey.startTime) <= Date.now()) return false;
+    const side = host.destination();
+    const end = host.endpoints[side];
+    saveReminder({
+      start: journey.startTime,
+      end: journey.endTime,
+      // "Your location" says nothing in a calendar, read later and somewhere else.
+      destination: end && host.inputs[side].value === 'Your location'
+        ? end.point[1].toFixed(5) + ', ' + end.point[0].toFixed(5) : host.inputs[side].value,
+      arrival: host.routeTime(journey.endTime, undefined, '', [journey.legs.at(-1)?.to.timeZone]).textContent ?? '',
+      link: host.tripLink?.(),
+    });
+    return true;
+  }
+
   function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean, best = false) {
     results.replaceChildren();
     if (!journeys.length) {
@@ -289,13 +306,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
         share: (button) => void host.share(button),
         start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
         // Once it is time to leave, there is nothing left to be reminded of.
-        remind: arriveBy && Date.parse(journey.startTime) > Date.now() ? () => saveReminder({
-          start: journey.startTime,
-          end: journey.endTime,
-          destination: host.inputs[host.destination()].value,
-          arrival: host.routeTime(journey.endTime, undefined, '', [journey.legs.at(-1)?.to.timeZone]).textContent ?? '',
-          link: host.tripLink?.(),
-        }) : undefined,
+        remind: arriveBy && Date.parse(journey.startTime) > Date.now() ? () => remindToLeave(journey) : undefined,
       });
       host.scrollContainer.scrollTop = 0;
       detail.querySelector('button')?.focus({ preventScroll: true });

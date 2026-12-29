@@ -38,4 +38,5 @@ test('a destination cannot add lines to the file, and unreadable times make none
   const text = reminder.reminderCalendar({ ...trip, destination: 'A\r\nBEGIN:VEVENT' })!;
   assert.equal(text.split('\r\n').filter((line) => line === 'BEGIN:VEVENT').length, 1);
   assert.equal(reminder.reminderCalendar({ ...trip, start: '' }), undefined);
+  assert.match(reminder.reminderCalendar(trip, Date.parse(trip.start) - 300_000)!, /TRIGGER:-PT0M/);
 });

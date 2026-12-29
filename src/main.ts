@@ -599,12 +599,13 @@ const { copyToClipboard, releaseCopyConfirmation, openShareDialog, shareView, sh
 });
 
 /** A link that opens these directions again: the same stops, mode, trip time and route options. */
-function directionsLink() {
+/** With `fixed`, a stop where the person is now is written as that spot, for a link opened later or elsewhere. */
+function directionsLink(fixed = false) {
   const sides = routeStops.sides();
   if (!sides.every((side) => endpoints[side])) return;
   const stops: LinkStop[] = sides.map((side) => {
     const place = endpoints[side]!;
-    if (isDeviceEndpoint(place)) return { here: true };
+    if (!fixed && isDeviceEndpoint(place)) return { here: true };
     const name = place.kind === 'Coordinates' && place.name === 'Dropped pin' ? undefined : place.name;
     return { point: place.point, reference: placeReference(place), name };
   });
@@ -1648,7 +1649,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   saveJourney: (journey, currentMode) => saveJourney(journey, currentMode, transitCredit),
   searchNear: (place, search) => searchNearPlace(place, search, destinationReach),
   share: (button) => void shareDirections(button),
-  tripLink: () => directionsLink(),
+  tripLink: () => directionsLink(true),
 });
 
 /** With room beside the panel, the search along the route is a bar over the map. */
