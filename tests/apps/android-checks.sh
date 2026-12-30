@@ -10,6 +10,8 @@ cd "$(dirname "$0")/../.."
 app=io.github.bishop_v.wayline
 runner=$app.test/androidx.test.runner.AndroidJUnitRunner
 only=${1:-}
+# No call to the emulator may hang the job: one that stops answering would otherwise hold it to its time limit.
+adb() { timeout -k 10 120 adb "$@"; }
 read -r lon lat < <(node -e 'const r = require("./config/region.json"); console.log(r.center[0], r.center[1])')
 
 adb install -r -t android/app/build/outputs/apk/debug/app-debug.apk >/dev/null || exit 1
@@ -41,6 +43,12 @@ printf '| Check | Result |\n| --- | --- |\n' >$summary
 failed=0
 
 for check in $checks; do
+  if ! adb shell true; then
+    echo '::error::The emulator stopped answering, so the checks after this one did not run.'
+    echo "| The rest | **Not run:** the emulator stopped answering |" >>$summary
+    failed=$((failed + 1))
+    break
+  fi
   name=${check#"$app".checks.}
   name=${name/\#/.}
   folder=$results/$name
@@ -53,11 +61,11 @@ for check in $checks; do
   curl -fsS 'http://localhost:8787/stub/faults?down=false' >/dev/null || echo 'The stand-in server is not answering.'
   adb shell rm -f /data/local/tmp/wayline-check.png /data/local/tmp/wayline-check.mp4
   adb logcat -c
-  adb shell screenrecord --bit-rate 1500000 --size 540x1200 /data/local/tmp/wayline-check.mp4 >/dev/null 2>&1 &
+  timeout -k 10 450 adb shell screenrecord --bit-rate 1500000 --size 540x1200 /data/local/tmp/wayline-check.mp4 >/dev/null 2>&1 &
   recording=$!
 
   echo "::group::$name"
-  timeout 420 adb shell am instrument -w -e class "$check" $runner >"$folder/output.txt" 2>&1
+  timeout -k 10 420 adb shell am instrument -w -e class "$check" $runner >"$folder/output.txt" 2>&1
   adb logcat -d >"$folder/logcat.txt"
   adb shell pkill -INT screenrecord >/dev/null 2>&1
   wait $recording 2>/dev/null

@@ -22,7 +22,7 @@ class DisplayTest : AppCheck() {
 
     private fun placePageIsWhole() {
         see("Northside Coffee")
-        see(hasText("Directions") and hasClickAction(), "the Directions button")
+        present(hasText("Directions") and hasClickAction(), "the Directions button")
         present(hasText("Save") and hasClickAction(), "the Save button")
         present(hasText("Share") and hasClickAction(), "the Share button")
         see(hasContentDescription("Close"), "the place page's Close button")

@@ -259,7 +259,18 @@ abstract class AppCheck {
         val layout = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return emptyList()
         val results = mutableListOf<TextLayoutResult>()
         compose.runOnUiThread { layout(results) }
-        return if (results.any { it.hasVisualOverflow }) listOf("text ${label(node)} is cut short") else emptyList()
+        return if (results.any(::losesWords)) listOf("text ${label(node)} is cut short") else emptyList()
+    }
+
+    /**
+     * Whether some of a text can't be read: an ellipsis, a line past the last one allowed, or lines that don't fit
+     * the room. [TextLayoutResult.hasVisualOverflow] is also set for text that shows in full.
+     */
+    private fun losesWords(text: TextLayoutResult): Boolean {
+        val lines = 0 until text.lineCount
+        return text.multiParagraph.didExceedMaxLines ||
+            lines.any { text.isLineEllipsized(it) || text.getLineRight(it) - text.getLineLeft(it) > text.size.width + 1 } ||
+            lines.lastOrNull()?.let { text.getLineBottom(it) > text.size.height + 1 } == true
     }
 
     /** Smaller on screen than it is, other than what's scrolled out of a list or row. */
