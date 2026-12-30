@@ -9,7 +9,10 @@ import type { ViteDevServer } from 'vite';
 let server: ViteDevServer;
 let win: Window;
 let arrives = false;
-const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
+/** Waits for the panel to get there, however busy the machine is. */
+async function until(done: () => unknown) {
+  for (let tries = 0; tries < 600 && !done(); tries++) await new Promise((resolve) => setTimeout(resolve, 50));
+}
 
 before(async () => {
   win = new Window({ url: 'https://wayline.test/wayline/' });
@@ -45,17 +48,17 @@ test('settings that didn’t load take “Loading…” away and load on a secon
     + '<div class="account-body"></div><p class="account-status"></p></dialog>';
   const dialog = document.querySelector('dialog')!;
   const { toggle } = setupAccount(dialog, document.querySelector<HTMLButtonElement>('#top')!);
-  await settle();
+  await until(() => !document.querySelector<HTMLElement>('#top')!.hidden && document.querySelector('#top')!.classList.contains('signed-in'));
   toggle();
   dialog.querySelector<HTMLButtonElement>('.account-manage')!.click();
-  await settle();
+  await until(() => dialog.querySelector('.account-status')!.textContent);
   const body = dialog.querySelector('.account-body')!;
   const status = dialog.querySelector('.account-status')!;
   assert.equal(status.textContent, 'Account settings didn’t load. Check your connection and try again.');
   assert.equal(body.textContent, 'Try again');
   arrives = true;
   body.querySelector('button')!.click();
-  await settle();
+  await until(() => body.querySelector('.account-settings-section'));
   assert.equal(status.textContent, '');
   assert.ok(body.querySelector('.account-settings-section'), body.textContent ?? '');
 });
