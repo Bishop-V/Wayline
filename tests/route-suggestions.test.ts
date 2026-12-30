@@ -91,3 +91,37 @@ test('Enter goes to the next empty stop, then plans, and moving on to another co
   assert.equal(list.side(), undefined);
   assert.equal(byId('route-suggestions').hidden, true);
 });
+
+test('a list whose field takes the focus back during a press elsewhere stays open', async () => {
+  document.body.innerHTML = `<section id="view-route"><div id="route-endpoints"><div id="from-row"><button class="route-search"></button><input id="from"></div></div>
+    <div id="route-suggestions" hidden><button id="route-location"></button><ul id="route-place-list"></ul><p id="route-suggestion-status"></p></div>
+    <button id="options"></button></section>`;
+  const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const input = byId<HTMLInputElement>('from');
+  suggestions.createRouteSuggestions({
+    inputs: { from: input }, endpoints: {}, recent: [], storeRecent: () => {}, recentSearches: () => [], savedPlaces: () => [],
+    routeStops: () => ({ list: { length: 1 }, sides: () => ['from'], row: () => byId('from-row') }),
+    biasPoint: () => [0, 0], geocodeEverywhere: () => ({ local: Promise.resolve([]), all: Promise.resolve([]) }),
+    renderSuggestions: () => {}, deviceLocation: async () => undefined, deviceLocationLabel: 'Your location',
+    isDeviceEndpoint: () => false, setEndpoint: () => {}, setStatus: () => {}, resetRoute: () => {},
+    plan: () => {}, mark: () => {},
+  } as unknown as Parameters<typeof suggestions.createRouteSuggestions>[0]).bind('from');
+  const pointer = (type: string) => byId('options').dispatchEvent(new win.Event(type, { bubbles: true }) as unknown as Event);
+  const open = () => !byId('route-suggestions').hidden;
+  const later = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+  input.focus();
+  assert.ok(open());
+  pointer('pointerdown');
+  byId('options').focus();
+  input.focus();
+  pointer('pointerup');
+  await later();
+  assert.ok(open());
+
+  pointer('pointerdown');
+  byId('options').focus();
+  pointer('pointerup');
+  await later();
+  assert.ok(!open());
+});
