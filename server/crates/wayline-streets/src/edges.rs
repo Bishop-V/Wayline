@@ -188,6 +188,11 @@ fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<Hit> {
         .min_by(|a, b| a.far.total_cmp(&b.far))
 }
 
+/// Whether two finds this many looks apart, this much further out, are one edge with a gap.
+fn bridges(apart: usize, further: f64) -> bool {
+    (2..=GAP + 1).contains(&apart) && further.abs() <= EVEN * 2.0
+}
+
 /// Fills the short gaps in what was found, such as where an edge has a notch, along a straight
 /// line from one side to the other. Never over a junction.
 fn bridge(found: &mut [Option<f64>], clear: &[bool]) {
@@ -195,8 +200,7 @@ fn bridge(found: &mut [Option<f64>], clear: &[bool]) {
     for at in 0..found.len() {
         let Some(next) = found[at] else { continue };
         if let Some((from, was)) = last
-            && (2..=GAP + 1).contains(&(at - from))
-            && (next - was).abs() <= EVEN * 2.0
+            && bridges(at - from, next - was)
             && clear[from..at].iter().all(|clear| *clear)
         {
             #[allow(clippy::cast_precision_loss, reason = "a few looks")]
@@ -209,76 +213,116 @@ fn bridge(found: &mut [Option<f64>], clear: &[bool]) {
     }
 }
 
-/// How far the road's edge moves out from `half` at each look: nothing where no edge counts.
-fn moves(found: &[Option<Hit>], clear: &[bool], half: f64) -> Vec<f64> {
+/// How far out an edge may be and still be this road's: nothing for one that isn't.
+fn counted(hit: Hit, half: f64) -> Option<f64> {
     let widest = (half + OUT.0).min(half * (1.0 + OUT.1));
-    let mut found: Vec<Option<f64>> = found
-        .iter()
-        .map(|hit| {
-            let hit = (*hit)?;
-            let range = if hit.walk {
-                (half - IN.0).max(half * (1.0 - IN.1))..=widest.min(half + SLIVER)
-            } else {
-                half * GRASS_IN..=widest
-            };
-            range.contains(&hit.far).then_some(hit.far)
-        })
-        .collect();
-    bridge(&mut found, clear);
+    let range = if hit.walk {
+        (half - IN.0).max(half * (1.0 - IN.1))..=widest.min(half + SLIVER)
+    } else {
+        half * GRASS_IN..=widest
+    };
+    range.contains(&hit.far).then_some(hit.far)
+}
+
+/// Whether what was found at two looks in a row is one edge.
+fn goes_on(last: Option<f64>, next: Option<f64>) -> bool {
+    last.zip(next)
+        .is_some_and(|(last, next)| (next - last).abs() <= EVEN)
+}
+
+/// What was found, as moves out from `half`, where an edge runs for [`GOOD`] looks or more.
+fn long_runs(found: &[Option<f64>], half: f64) -> Vec<f64> {
     let mut out = vec![0.0; found.len()];
     let mut first = 0;
     for at in 1..=found.len() {
-        let goes_on = found
-            .get(at)
-            .copied()
-            .flatten()
-            .is_some_and(|next| found[at - 1].is_some_and(|last| (next - last).abs() <= EVEN));
-        if goes_on {
+        if goes_on(found[at - 1], found.get(at).copied().flatten()) {
             continue;
         }
         if at - first >= GOOD {
-            for i in first..at {
-                out[i] = found[i].map_or(0.0, |d| d - half);
+            for (by, d) in out[first..at].iter_mut().zip(&found[first..at]) {
+                *by = d.map_or(0.0, |d| d - half);
             }
         }
         first = at;
     }
-    // Smoothed within the edges found only: nothing moves where there is none.
-    let counted: Vec<bool> = out.iter().map(|by| *by != 0.0).collect();
+    out
+}
+
+/// Smooths the moves within the edges found only: nothing moves where there is none.
+fn smooth(out: &mut [f64]) {
+    let still: Vec<bool> = out.iter().map(|by| *by == 0.0).collect();
     for _ in 0..SMOOTHED {
-        let rough = out.clone();
+        let rough = out.to_vec();
         for (i, three) in rough.windows(3).enumerate() {
             out[i + 1] = (three[0] + three[1] * 2.0 + three[2]) / 4.0;
         }
     }
-    for (by, counted) in out.iter_mut().zip(counted) {
-        if !counted {
+    for (by, still) in out.iter_mut().zip(still) {
+        if still {
             *by = 0.0;
         }
     }
-    // Eased both ways, so that an edge starts and stops counting along a slant, never past it.
-    let ease = EASE * STEP;
-    for i in (1..out.len()).chain((1..out.len()).rev().map(|i| i - 1)) {
-        let before = i.checked_sub(1).map(|i| out[i]);
-        for next in [before, out.get(i + 1).copied()].into_iter().flatten() {
-            let most = next.abs() + ease;
-            out[i] = out[i].clamp(-most, most);
-        }
+}
+
+/// Holds each move to little more than the last one's, going through the looks in `order`.
+fn ease(out: &mut [f64], order: impl Iterator<Item = (usize, usize)>) {
+    for (last, at) in order {
+        let most = out[last].abs() + EASE * STEP;
+        out[at] = out[at].clamp(-most, most);
     }
+}
+
+/// How far the road's edge moves out from `half` at each look: nothing where no edge counts.
+fn moves(found: &[Option<Hit>], clear: &[bool], half: f64) -> Vec<f64> {
+    let mut found: Vec<Option<f64>> = found
+        .iter()
+        .map(|hit| hit.and_then(|hit| counted(hit, half)))
+        .collect();
+    bridge(&mut found, clear);
+    let mut out = long_runs(&found, half);
+    smooth(&mut out);
+    // Both ways, so that an edge starts and stops counting along a slant, never past it.
+    let after = 1..out.len();
+    ease(&mut out, after.clone().map(|i| (i - 1, i)));
+    ease(&mut out, after.rev().map(|i| (i, i - 1)));
     out
 }
 
-/// Whether another street crosses or leaves at `look`, so near that the road there is both's.
-fn junction(ways: &Ways, streets: &Grid, at: usize, look: Look, half: f64, widest: f64) -> bool {
-    let forward = [look.left[1], -look.left[0]];
-    streets
-        .around(look.at, widest / 2.0 + half + 1.0)
-        .filter(|step| step.of != at)
-        .any(|step| {
-            let reach = ways.streets[step.of].width / 2.0 + half + 1.0;
-            unit(sub(step.to, step.from)).is_some_and(|way| dot(way, forward).abs() < PARALLEL)
-                && nearest(look.at, step.from, step.to).1 < reach
-        })
+/// The streets, to tell where they meet.
+struct Junctions<'a> {
+    ways: &'a Ways,
+    steps: Grid,
+    widest: f64,
+}
+
+impl<'a> Junctions<'a> {
+    fn new(ways: &'a Ways) -> Self {
+        let mut steps = Grid::default();
+        for (at, street) in ways.streets.iter().enumerate() {
+            steps.add(&street.line, 0.0, at);
+        }
+        let widest = ways.streets.iter().map(|s| s.width).fold(0.0, f64::max);
+        Self {
+            ways,
+            steps,
+            widest,
+        }
+    }
+
+    /// Whether another street than `of` crosses or leaves at `look`, so near that the road there
+    /// is both's.
+    fn at(&self, of: usize, look: Look) -> bool {
+        let forward = [look.left[1], -look.left[0]];
+        let half = self.ways.streets[of].width / 2.0;
+        self.steps
+            .around(look.at, self.widest / 2.0 + half + 1.0)
+            .filter(|step| step.of != of)
+            .any(|step| {
+                let reach = self.ways.streets[step.of].width / 2.0 + half + 1.0;
+                unit(sub(step.to, step.from)).is_some_and(|way| dot(way, forward).abs() < PARALLEL)
+                    && nearest(look.at, step.from, step.to).1 < reach
+            })
+    }
 }
 
 /// The ground along one side, from `near` out to where each look's edge is, as one ring for each
@@ -323,19 +367,12 @@ pub(crate) fn mapped(ways: &Ways) -> Edges {
     if walls.steps.is_empty() {
         return edges;
     }
-    let mut streets = Grid::default();
-    for (at, street) in ways.streets.iter().enumerate() {
-        streets.add(&street.line, 0.0, at);
-    }
-    let widest = ways.streets.iter().map(|s| s.width).fold(0.0, f64::max);
+    let junctions = Junctions::new(ways);
     let all = ways.streets.iter().enumerate();
     for (at, street) in all.filter(|(_, street)| street.line.len() >= 2) {
         let looks = looks(&street.line);
         let half = street.width / 2.0;
-        let clear: Vec<bool> = looks
-            .iter()
-            .map(|look| !junction(ways, &streets, at, *look, half, widest))
-            .collect();
+        let clear: Vec<bool> = looks.iter().map(|look| !junctions.at(at, *look)).collect();
         for side in [1.0, -1.0] {
             let found: Vec<Option<Hit>> = looks
                 .iter()
