@@ -127,6 +127,8 @@ pub struct Path {
     pub line: Line,
     /// What it is for.
     pub footing: Footing,
+    /// What it is made of, when the map says.
+    pub surface: Option<String>,
 }
 /// A mapped crossing.
 #[derive(Debug, Clone)]
@@ -413,10 +415,112 @@ fn footpaths(
                 .map(|line| Path {
                     line,
                     footing: path.footing,
+                    surface: None,
                 })
         })
         .filter(|path| line_length(&path.line) > 0.5)
         .collect()
+}
+
+/// The paths, each saying what it's made of: cut where that changes, so the surface is drawn on
+/// the path's own shape and not as a second line beside it.
+fn surfaced(paths: Vec<Path>, mapped: &[Styled<Line>]) -> Vec<Path> {
+    let mut near = Near::default();
+    for (at, path) in mapped.iter().enumerate() {
+        near.add_line(&path.of, at);
+    }
+    let made = |path: Path| match path.footing {
+        Footing::Foot | Footing::Trail => by_material(&path, &near, mapped),
+        Footing::Steps | Footing::Cycle => vec![path],
+    };
+    paths.into_iter().flat_map(made).collect()
+}
+
+/// How far the basemap's line of a path can be from the one that says its surface.
+const BESIDE: f64 = 2.5;
+/// A change of surface shorter than this is a slip of the map's lines.
+const PATCH: f64 = 4.0;
+
+/// The surface of the mapped path that runs along at `p`, going the way of `way`. One that only
+/// crosses doesn't count.
+fn running_along<'a>(
+    p: Point,
+    way: Point,
+    near: &Near,
+    mapped: &'a [Styled<Line>],
+) -> Option<&'a str> {
+    let beside = near.around(p, BESIDE).filter_map(|(a, b, at)| {
+        let other = unit(sub(*b, *a))?;
+        let parallel = (other[0] * way[0] + other[1] * way[1]).abs() > 0.8;
+        let distance = plane::nearest(p, *a, *b).1;
+        (parallel && distance <= BESIDE).then_some((distance, *at))
+    });
+    let (_, at) = beside.min_by(|a, b| a.0.total_cmp(&b.0))?;
+    mapped[at].style.as_deref()
+}
+
+/// A path in the parts that are each of one surface.
+fn by_material(path: &Path, near: &Near, mapped: &[Styled<Line>]) -> Vec<Path> {
+    // The path in pieces of a metre or less, with what each is made of.
+    let mut pieces: Vec<(Point, Point, Option<&str>)> = Vec::new();
+    for ends in path.line.windows(2) {
+        let (a, b) = (ends[0], ends[1]);
+        let (step, length) = (sub(b, a), line_length(ends));
+        let Some(way) = unit(step) else {
+            continue;
+        };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let count = (length.ceil() as u32).max(1);
+        let at = |i: u32| {
+            let t = f64::from(i) / f64::from(count);
+            [a[0] + step[0] * t, a[1] + step[1] * t]
+        };
+        for i in 0..count {
+            let middle = along(at(i), way, length / f64::from(count) / 2.0);
+            let surface = running_along(middle, way, near, mapped);
+            pieces.push((at(i), at(i + 1), surface));
+        }
+    }
+    let mut runs: Vec<(Line, Option<&str>)> = Vec::new();
+    for part in pieces.chunk_by(|a, b| a.2 == b.2) {
+        let points: Line = part.iter().map(|piece| piece.1).collect();
+        let long = part.iter().map(|p| line_length(&[p.0, p.1])).sum::<f64>() >= PATCH;
+        match runs.last_mut() {
+            Some((line, surface)) if !long || *surface == part[0].2 => line.extend(points),
+            _ => {
+                let mut line = vec![part[0].0];
+                line.extend(points);
+                runs.push((line, part[0].2));
+            }
+        }
+    }
+    // A short piece at the start takes what follows it.
+    if runs.len() > 1 && line_length(&runs[0].0) < PATCH {
+        let (first, _) = runs.remove(0);
+        let rest = std::mem::replace(&mut runs[0].0, first);
+        runs[0].0.extend(rest.into_iter().skip(1));
+    }
+    runs.into_iter()
+        .map(|(line, surface)| Path {
+            line: straightened(&line),
+            footing: path.footing,
+            surface: surface.map(str::to_owned),
+        })
+        .collect()
+}
+
+/// A line without the points that lie on the way between their neighbours.
+fn straightened(line: &[Point]) -> Line {
+    let mut out: Line = Vec::new();
+    for &p in line {
+        if let [.., a, b] = out[..]
+            && plane::nearest(b, a, p).1 < 0.01
+        {
+            out.pop();
+        }
+        out.push(p);
+    }
+    out
 }
 
 /// What is left of a path beside a square is left out when less than this of it shows.
@@ -729,6 +833,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let squared = Squared::new(ways, &open);
     let hidden = Cutter::new(&union(&paved.iter().chain(&solid).cloned().collect()));
     let path = footpaths(ways, &curbs, &walks, &bed, &squared, &hidden);
+    let path = surfaced(path, &ways.surfaced_paths);
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
     Shapes {

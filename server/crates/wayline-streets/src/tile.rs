@@ -244,7 +244,11 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
                 "path" | "bridleway" => Footing::Trail,
                 _ => return,
             };
-            ways.paths.push(Path { line, footing });
+            ways.paths.push(Path {
+                line,
+                footing,
+                surface: None,
+            });
         }
     }
 }
@@ -448,7 +452,11 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     });
     tile.layer("path", |tile, layer| {
         for path in &shapes.path {
-            tile.line(layer, &path.line, &style(path.footing.style()));
+            let mut said = style(path.footing.style());
+            if let Some(surface) = &path.surface {
+                said.push(("surface", surface));
+            }
+            tile.line(layer, &path.line, &said);
         }
     });
     tile.layer("path_treads", |tile, layer| {

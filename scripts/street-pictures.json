@@ -46,6 +46,7 @@
   {"name":"calgary-princes-island-footbridge","map":"18.6/51.05590/-114.07027"},
   { "name": "vancouver-stanley-park-footbridge", "map": "18.6/49.29695/-123.13535" },
   { "name": "vancouver-stanley-park-footbridge-dark", "map": "18.6/49.29695/-123.13535", "dark": true },
+  { "name": "vancouver-richards-smithe-rainbow-park", "map": "19.3/49.27905/-123.11930" },
   { "name": "vancouver-viaducts-split", "map": "17.3/49.27745/-123.10100" },
   { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true }
 ]
