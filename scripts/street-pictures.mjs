@@ -7,12 +7,11 @@
 //
 // Needs Playwright's Chromium (`npx playwright install chromium`), or CHROMIUM_PATH. With both builds, each picture has
 // the build before on the left and the one after on the right.
-import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { extname, join, normalize, resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
+import { serveBuild } from './serve-build.mjs';
 
 const { values: options } = parseArgs({ options: {
   before: { type: 'string' }, after: { type: 'string' }, out: { type: 'string', default: 'street-pictures' },
@@ -21,44 +20,6 @@ const { values: options } = parseArgs({ options: {
 } });
 if (!options.after) throw new Error('Name the build to look at with --after.');
 const site = new URL(options.site);
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm', '.pbf': 'application/x-protobuf' };
-
-/** Answers with what the site has at this address. */
-async function passOn(request, url, response) {
-  try {
-    // Set part by part, so no path can lead to another host.
-    const target = new URL(site);
-    target.pathname = url.pathname;
-    target.search = url.search;
-    const { range } = request.headers;
-    const answer = await fetch(target, { headers: range ? { range } : {}, signal: AbortSignal.timeout(30_000) });
-    const headers = Object.fromEntries(['content-type', 'content-range', 'accept-ranges', 'etag'].flatMap((name) =>
-      (answer.headers.has(name) ? [[name, answer.headers.get(name)]] : [])));
-    response.writeHead(answer.status, headers);
-    if (answer.body) Readable.fromWeb(answer.body).on('error', () => response.destroy()).pipe(response); else response.end();
-  } catch { response.headersSent ? response.destroy() : response.writeHead(502).end(); }
-}
-
-/** Serves a build under the site's own path, and the site's answer for whatever the build doesn't have. */
-async function serve(folder) {
-  const root = resolve(folder);
-  const server = createServer(async (request, response) => {
-    const url = new URL(request.url, 'http://localhost');
-    if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405).end(); return; }
-    if (url.pathname.startsWith(site.pathname)) {
-      const path = resolve(root, '.' + sep + normalize(decodeURIComponent(url.pathname.slice(site.pathname.length)) || 'index.html'));
-      const file = path.startsWith(root + sep) ? await readFile(path).catch(() => undefined) : undefined;
-      if (file) { response.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' }).end(file); return; }
-    }
-    // The site's own street tiles would hide what the build does, so the build works streets out itself.
-    if (url.pathname.startsWith(site.pathname + 'maps/streets/')) { response.writeHead(404).end(); return; }
-    await passOn(request, url, response);
-  });
-  await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });
-  return { server, address: `http://127.0.0.1:${server.address().port}${site.pathname}` };
-}
-
 const size = { width: 900, height: 700 };
 const onlyMap = 'body * { visibility: hidden !important } canvas.maplibregl-canvas { visibility: visible !important }';
 
@@ -84,7 +45,7 @@ const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 const builds = [];
-for (const [name, folder] of [['before', options.before], ['after', options.after]]) if (folder) builds.push({ name, ...await serve(folder) });
+for (const [name, folder] of [['before', options.before], ['after', options.after]]) if (folder) builds.push({ name, ...await serveBuild(folder, site) });
 try {
   for (const { name, map, dark } of places) {
     const pictures = [];

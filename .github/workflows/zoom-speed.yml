@@ -1,0 +1,58 @@
+name: Zoom speed
+
+# Times zooming into the same real places with the web app before and after a pull request, on one runner. A slower
+# zoom shows as a warning on the run and in its summary; it does not fail yet. The map data comes from the live demo site.
+on:
+  pull_request:
+    paths:
+      - src/**
+      - server/crates/wayline-streets/**
+      - server/crates/wayline-streets-wasm/**
+      - scripts/zoom-speed.*
+      - scripts/zoom-times.mjs
+      - scripts/serve-build.mjs
+      - .github/workflows/zoom-speed.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zoom-speed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zoom:
+    name: Zoom speed
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      WAYLINE_DATA: server
+      WAYLINE_BASEMAP: north-america
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the pinned Rust toolchain
+        working-directory: server
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: street-pictures
+      - run: npm ci
+      - name: Build the web app after the change
+        run: npx vite build --outDir "$RUNNER_TEMP/after"
+      - name: Build the web app before the change
+        # A pull request is checked out merged into its target branch, so the first parent is that branch.
+        run: |
+          git worktree add "$RUNNER_TEMP/target" HEAD^1
+          cd "$RUNNER_TEMP/target"
+          npm ci
+          npx vite build --outDir "$RUNNER_TEMP/before"
+      - run: npx playwright install --with-deps chromium
+      - name: Time the zooms
+        run: node scripts/zoom-speed.mjs --before "$RUNNER_TEMP/before" --after "$RUNNER_TEMP/after"
