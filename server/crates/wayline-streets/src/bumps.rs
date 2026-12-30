@@ -38,11 +38,12 @@ fn road_at<'a>(at: Point, roads: impl Iterator<Item = &'a Street>) -> Option<(Po
     (distance < ON_IT && length(way) > 0.0).then_some((on, way, width))
 }
 
-/// The bumps' shapes, cut to `ground`, the roads and lanes as drawn.
+/// The bumps' shapes, cut to `ground`, the roads and lanes as drawn. The ground is only gathered
+/// where there is a bump: most tiles have none.
 pub(crate) fn shapes<'a>(
     bumps: &[Bump],
     roads: impl Iterator<Item = &'a Street> + Clone,
-    ground: &Vec<Shape>,
+    ground: [&Vec<Shape>; 2],
 ) -> Vec<Shape> {
     let mut out = Vec::new();
     for bump in bumps {
@@ -73,5 +74,9 @@ pub(crate) fn shapes<'a>(
             }
         }
     }
-    intersection(&union(&out), ground)
+    if out.is_empty() {
+        return out;
+    }
+    let ground = ground.into_iter().flatten().cloned().collect();
+    intersection(&union(&out), &ground)
 }

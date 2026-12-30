@@ -288,15 +288,16 @@ fn a_square_is_paved_up_to_the_sidewalk_beside_it() {
 }
 
 #[test]
-fn an_unmarked_crossing_paints_nothing() {
+fn an_unmarked_crossing_is_shown_and_nothing_is_built_for_it() {
     let mut ways = crossroads(2.0);
-    let line = vec![[20.0, -7.0], [20.0, 7.0]];
-    let before = shapes(&ways).crossing.len();
+    let before = shapes(&ways);
     ways.crossings.push(Crossing {
-        line,
+        line: vec![[20.0, -7.0], [20.0, 7.0]],
         style: Some("none".into()),
     });
-    assert_eq!(shapes(&ways).crossing.len(), before);
+    let after = shapes(&ways);
+    assert_eq!(after.crossing.len(), before.crossing.len() + 1);
+    assert_eq!(total(&after.kerb), total(&before.kerb));
 }
 
 #[test]
@@ -1148,4 +1149,31 @@ fn a_speed_bump_is_a_band_from_curb_to_curb() {
     // Two pieces, and strips that are thin.
     assert_eq!(bumped("cushion").0, 2);
     assert_eq!(bumped("rumble_strip").0, 5);
+}
+
+#[test]
+fn a_footbridge_has_railings_and_a_shadow_only_over_something() {
+    let flags = |ways: Ways| {
+        let drawn = shapes(&ways);
+        assert!(!drawn.walkway.is_empty());
+        let railed = drawn.walkway.iter().all(|path| path.railed);
+        let over = drawn.walkway.iter().any(|path| path.over);
+        (railed, over)
+    };
+    let footbridge = || Ways {
+        walkways: vec![walkway(&[[-20.0, 0.0], [20.0, 0.0]])],
+        ..Ways::default()
+    };
+    assert_eq!(flags(footbridge()), (true, false));
+    // Over a road, and over rails or a shore.
+    let road = Ways {
+        streets: vec![street(&[[0.0, -50.0], [0.0, 50.0]])],
+        ..footbridge()
+    };
+    assert_eq!(flags(road), (true, true));
+    let rails = Ways {
+        below: vec![vec![[0.0, -50.0], [0.0, 50.0]]],
+        ..footbridge()
+    };
+    assert_eq!(flags(rails), (true, true));
 }

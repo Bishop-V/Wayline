@@ -210,7 +210,6 @@ pub(crate) fn crossings(ways: &Ways, road: &Cutter) -> Vec<Crossing> {
     }
     join(kept, road)
         .into_iter()
-        .filter(|crossing| crossing.style.as_deref() != Some("none"))
         .map(|crossing| Crossing {
             line: crossing.ends.to_vec(),
             style: crossing.style,
