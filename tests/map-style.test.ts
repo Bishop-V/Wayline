@@ -398,7 +398,7 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
   }
 });
 
-test('crosswalks are painted as their style says, and unmarked ones not at all', () => {
+test('crosswalks are painted as their style says, and unmarked ones only hinted at', () => {
   const layers = mapStyle('light').layers;
   const drawn = (style?: string, kind = 'crossing') => layers.filter((layer) => {
     if (!layer.id.startsWith('street_crossings') || layer.type !== 'line') return false;
@@ -415,7 +415,7 @@ test('crosswalks are painted as their style says, and unmarked ones not at all',
   assert.deepEqual(drawn('unknown'), ['_plain']);
   // Cells built before styles existed still show their crossings.
   assert.deepEqual(drawn(), ['_plain']);
-  assert.deepEqual(drawn('none', 'crossing_unmarked'), []);
+  assert.deepEqual(drawn('none', 'crossing_unmarked'), ['_unmarked_1', '_unmarked_2']);
 });
 
 test('lane lines, turn arrows and crosswalks draw on the road surface, under bridges and names', async () => {
@@ -770,6 +770,20 @@ test('the web map fills paved squares over the zoomed-out paths, and the phones 
   assert.equal(at(false, 'roads_labels_minor_trail_close'), -1);
   assert.equal(at(false, 'square_paths'), -1);
   assert.ok(at(false, 'landuse_pedestrian') < at(false, 'buildings'));
+});
+
+test('a crossing with no paint is marked faintly, close in', () => {
+  for (const lazyDetails of [true, false]) {
+    const layers = mapStyle('light', { lazyDetails }).layers;
+    const painted = layers.find((layer) => layer.id === 'street_crossings');
+    const unmarked = layers.filter((layer) => layer.id.startsWith('street_crossings_unmarked'));
+    assert.equal(unmarked.length, 2);
+    for (const layer of unmarked) {
+      assert.ok(layer.type === 'line' && painted?.type === 'line');
+      assert.ok((layer.minzoom ?? 0) > (painted.minzoom ?? 0));
+      assert.ok(Number(layer.paint?.['line-opacity']) < Number(painted.paint?.['line-opacity']) / 2);
+    }
+  }
 });
 
 test('a path with a surface is drawn once, on the shape the street tiles give it', () => {

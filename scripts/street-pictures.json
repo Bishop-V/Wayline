@@ -45,5 +45,6 @@
   { "name": "calgary-10th-st-planters", "map": "19.8/51.05451/-114.08572" },
   { "name": "vancouver-richards-smithe-rainbow-park", "map": "19.3/49.27905/-123.11930" },
   { "name": "vancouver-viaducts-split", "map": "17.3/49.27745/-123.10100" },
-  { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true }
+  { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true },
+  { "name": "calgary-3rd-ave-unmarked", "map": "19.6/51.055410/-114.086070" }
 ]

@@ -288,17 +288,17 @@ fn a_square_is_paved_up_to_the_sidewalk_beside_it() {
 }
 
 #[test]
-fn an_unmarked_crossing_paints_nothing() {
+fn an_unmarked_crossing_is_shown_and_nothing_is_built_for_it() {
     let mut ways = crossroads(2.0);
-    let line = vec![[20.0, -7.0], [20.0, 7.0]];
-    let before = shapes(&ways).crossing.len();
+    let before = shapes(&ways);
     ways.crossings.push(Crossing {
-        line,
+        line: vec![[20.0, -7.0], [20.0, 7.0]],
         style: Some("none".into()),
     });
-    assert_eq!(shapes(&ways).crossing.len(), before);
+    let after = shapes(&ways);
+    assert_eq!(after.crossing.len(), before.crossing.len() + 1);
+    assert_eq!(total(&after.kerb), total(&before.kerb));
 }
-
 #[test]
 fn a_street_without_a_sidewalk_gets_none() {
     let mut ways = crossroads(2.0);
