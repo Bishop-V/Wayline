@@ -93,6 +93,19 @@ fn under(part: &Line, at: Point, inside: &Cutter) -> Option<Line> {
         .min_by(|a, b| from_door(a).total_cmp(&from_door(b)))
 }
 
+/// Adds the slices of a driveway `width` wide along `part`, one for each step of the fade.
+#[allow(clippy::cast_precision_loss, reason = "a few steps")]
+fn slice(part: &Line, width: f64, drawn: &mut [Vec<Shape>; STEPS]) {
+    let measured = Measured::new(part);
+    let at = |step: usize| step as f64 * FADE / STEPS as f64;
+    for (step, slices) in drawn.iter_mut().enumerate() {
+        let line = measured.between(at(step), at(step + 1));
+        if line.len() >= 2 {
+            slices.extend(stroke(&line, width));
+        }
+    }
+}
+
 pub(crate) fn entrances(ways: &Ways) -> Entrances {
     let mut out = Entrances::default();
     if ways.garages.is_empty() {
@@ -115,15 +128,7 @@ pub(crate) fn entrances(ways: &Ways) -> Entrances {
         let Some(part) = under(&part, garage.at, &inside) else {
             continue;
         };
-        let measured = Measured::new(&part);
-        #[allow(clippy::cast_precision_loss, reason = "a few steps")]
-        for (step, slices) in drawn.iter_mut().enumerate() {
-            let (from, to) = (step as f64, step as f64 + 1.0);
-            let slice = measured.between(from * FADE / STEPS as f64, to * FADE / STEPS as f64);
-            if slice.len() >= 2 {
-                slices.extend(stroke(&slice, width));
-            }
-        }
+        slice(&part, width, &mut drawn);
     }
     out.fade = drawn.map(|slices| intersection(&union(&slices), &walls));
     out
