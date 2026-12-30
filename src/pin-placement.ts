@@ -124,26 +124,43 @@ function translatedBounds(rect: Rect, x: number, y: number): Rect {
   return { left: rect.left + x, top: rect.top + y, right: rect.right + x, bottom: rect.bottom + y };
 }
 function screenSpace() {
-  const buckets = new Map<string, Rect[]>();
+  const buckets = new Map<number, Rect[]>();
   const size = 48;
-  function cells(rect: Rect) {
-    const keys = [];
-    for (let x = Math.floor(rect.left / size); x <= Math.floor(rect.right / size); x++) {
-      for (let y = Math.floor(rect.top / size); y <= Math.floor(rect.bottom / size); y++) keys.push(x + ':' + y);
-    }
-    return keys;
-  }
   return {
     add(rect: Rect) {
-      for (const key of cells(rect)) {
-        const bucket = buckets.get(key);
-        if (bucket) bucket.push(rect);
-        else buckets.set(key, [rect]);
+      const x0 = Math.floor(rect.left / size);
+      const x1 = Math.floor(rect.right / size);
+      const y0 = Math.floor(rect.top / size);
+      const y1 = Math.floor(rect.bottom / size);
+      for (let x = x0; x <= x1; x++) {
+        const rowOffset = (x + 32768) * 65536;
+        for (let y = y0; y <= y1; y++) {
+          const key = rowOffset + (y + 32768);
+          const bucket = buckets.get(key);
+          if (bucket) bucket.push(rect);
+          else buckets.set(key, [rect]);
+        }
       }
     },
     fits(rect: Rect) {
-      return cells(rect).every((key) => !buckets.get(key)?.some((other) =>
-        rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top));
+      const x0 = Math.floor(rect.left / size);
+      const x1 = Math.floor(rect.right / size);
+      const y0 = Math.floor(rect.top / size);
+      const y1 = Math.floor(rect.bottom / size);
+      for (let x = x0; x <= x1; x++) {
+        const rowOffset = (x + 32768) * 65536;
+        for (let y = y0; y <= y1; y++) {
+          const bucket = buckets.get(rowOffset + (y + 32768));
+          if (!bucket) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const other = bucket[i];
+            if (rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top) {
+              return false;
+            }
+          }
+        }
+      }
+      return true;
     },
   };
 }
@@ -372,11 +389,17 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const scale = centered && innerAreaKinds.has(place.kind) ? innerAreaLabelScale : 1;
       const layoutKey = campus ? 'campus:' + place.name : scale !== 1 ? `${scale}:${place.name}` : place.name;
       let layouts = measuredLabels.get(layoutKey);
-      if (!layouts) {
+      if (layouts) {
+        measuredLabels.delete(layoutKey);
+        measuredLabels.set(layoutKey, layouts);
+      } else {
         layouts = labelLayouts(place.name, (text) => textWidth(text) * scale, rem * scale, campus);
         const shortName = campus ? place.name.match(/\(([A-Z][A-Z0-9&]{1,9})\)$/)?.[1] : undefined;
         if (shortName) layouts.push({ text: shortName, width: textWidth(shortName), lines: 1 });
-        if (measuredLabels.size >= 512) measuredLabels.clear();
+        if (measuredLabels.size >= 512) {
+          const oldest = measuredLabels.keys().next().value;
+          if (oldest !== undefined) measuredLabels.delete(oldest);
+        }
         measuredLabels.set(layoutKey, layouts);
       }
       const detail = zoom >= mapDetail.placeCategory && !campus && !centered ? placeDetail(place) : undefined;
@@ -746,11 +769,19 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       // Pins already on screen keep their place before newcomers are fitted around them, so a pan or a
       // finished tile load never swaps one pin for its neighbour or moves a name to the other side.
       // Newcomers go by how much they matter, not by which tile of the view they are in.
-      const shown = (pin: PlacedPoi) => markers.has(pin.id) ? 0 : 1;
-      const rank = ({ place }: PlacedPoi) => poiPriority(place, poiMinZoom(place));
-      pendingPins.sort((a, b) => shown(a) - shown(b) || rank(a) - rank(b)
-        || poiMinZoom(a.place) - poiMinZoom(b.place) || Number(!!b.place.wikidata) - Number(!!a.place.wikidata));
-      foreground.placeSettledPins(pendingPins, sameZoom && previousFont === labelFont);
+      const ranked = pendingPins.map((pin) => {
+        const minZoom = poiMinZoom(pin.place);
+        return {
+          pin,
+          shown: markers.has(pin.id) ? 0 : 1,
+          rank: poiPriority(pin.place, minZoom),
+          minZoom,
+          wikidata: pin.place.wikidata ? 1 : 0,
+        };
+      });
+      ranked.sort((a, b) => a.shown - b.shown || a.rank - b.rank
+        || a.minZoom - b.minZoom || b.wikidata - a.wikidata);
+      foreground.placeSettledPins(ranked.map((entry) => entry.pin), sameZoom && previousFont === labelFont);
     }
     const pins: PlacedPoi[] = [];
     const drawn = new Map<string, DrawnPin>();

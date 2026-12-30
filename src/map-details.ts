@@ -218,12 +218,12 @@ export function drawRestroom(context: Drawing, theme: Theme) {
 
 /** The signal, hatching and restroom sign as images for the WebGL map, drawn at the map's pixel density. */
 export function mapDetailImages(theme: Theme, pixelRatio = 2) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('Canvas 2D is unavailable.');
   const image = (width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) => {
-    const canvas = document.createElement('canvas');
     canvas.width = Math.round(width * pixelRatio);
     canvas.height = Math.round(height * pixelRatio);
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas 2D is unavailable.');
     context.scale(pixelRatio, pixelRatio);
     draw(context);
     return context.getImageData(0, 0, canvas.width, canvas.height);

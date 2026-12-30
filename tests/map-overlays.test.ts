@@ -120,3 +120,46 @@ test('the transit layer colours running metro and tram track only', async () => 
     }
   }
 });
+
+test('toggling biking or transit does not rewrite basemap symbol paint properties or clone style repeatedly', () => {
+  const layers = [
+    { id: 'background', type: 'background' },
+    { id: 'water', type: 'fill', source: 'basemap', 'source-layer': 'water' },
+    { id: 'roads', type: 'line', source: 'basemap', 'source-layer': 'roads' },
+    { id: 'names', type: 'symbol', source: 'basemap', 'source-layer': 'places', layout: { 'text-field': 'name' } },
+  ] as LayerSpecification[];
+  const sources = new Map<string, object>();
+  const find = (id: string) => layers.find((layer) => layer.id === id);
+  let styleCalls = 0;
+  let paintWrites = 0;
+  const map = {
+    style: {}, on() {}, isStyleLoaded: () => true,
+    getStyle: () => { styleCalls += 1; return { layers }; },
+    getLayer: find,
+    addLayer(layer: LayerSpecification, before?: string) {
+      const at = layers.findIndex(({ id }) => id === before);
+      layers.splice(at < 0 ? layers.length : at, 0, { ...layer });
+    },
+    removeLayer(id: string) { layers.splice(layers.findIndex((layer) => layer.id === id), 1); },
+    getSource: (id: string) => sources.get(id),
+    addSource: (id: string, source: object) => sources.set(id, source),
+    removeSource: (id: string) => sources.delete(id),
+    getPaintProperty: () => undefined,
+    setPaintProperty() { paintWrites += 1; },
+    getProjection: () => undefined,
+    setProjection() {},
+    getLayoutProperty: (id: string, name: string) => (find(id) as any)?.layout?.[name],
+    setLayoutProperty(id: string, name: string, value: unknown) {
+      const layer = find(id) as any;
+      layer.layout = { ...layer.layout, [name]: value };
+    },
+  };
+  const overlays = createMapOverlays(map as unknown as MapLibreMap, () => 'light');
+  overlays.set({ ...defaultLayers });
+  const initialPaintWrites = paintWrites;
+  styleCalls = 0;
+  overlays.set({ ...defaultLayers, biking: true });
+  overlays.set({ ...defaultLayers, biking: true, transit: true });
+  assert.equal(paintWrites, initialPaintWrites);
+  assert.equal(styleCalls, 2);
+});

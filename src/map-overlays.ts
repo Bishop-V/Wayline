@@ -34,26 +34,27 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
   // Paint values of any shape go straight back in, so they are kept untyped.
   let originalText = new Map<string, { color: any; halo: any; haloWidth: any }>();
   let airRequest: AbortController | undefined;
+  let appliedSatellite: boolean | undefined;
+  let appliedLabels: boolean | undefined;
+  let appliedAirQuality = false;
 
-  const layers = () => map.getStyle()?.layers ?? [];
   const isBasemap = (layer: LayerSpecification) => 'source' in layer && !isOverlay(layer.id)
     && (layer.source === 'basemap' || layer.source === 'map-details' || layer.source === mainRoadsSource
       || layer.source === sideStreetsSource || layer.source === streetTilesSource || layer.source === microDetailsSource);
-  const basemapSymbols = () => layers().filter((layer) => layer.type === 'symbol' && isBasemap(layer));
-  const basemapShapes = () => layers().filter((layer) => layer.type !== 'symbol' && layer.type !== 'background' && isBasemap(layer));
+  const basemapSymbols = (list: LayerSpecification[]) => list.filter((layer) => layer.type === 'symbol' && isBasemap(layer));
+  const basemapShapes = (list: LayerSpecification[]) => list.filter((layer) => layer.type !== 'symbol' && layer.type !== 'background' && isBasemap(layer));
   /**
    * The layer just above the basemap's shapes and the satellite pictures over them: anything drawn under it sits below
    * Wayline's own drawings and every label.
    */
-  function aboveGround() {
-    const list = layers();
+  function aboveGround(list: LayerSpecification[]) {
     let last = -1;
     list.forEach((layer, index) => {
       if (layer.type !== 'symbol' && (isBasemap(layer) || layer.type === 'background' || layer.id === id('satellite'))) last = index;
     });
     return list[last + 1]?.id;
   }
-  const firstWater = () => layers().find((layer) => layer.id.startsWith('water'))?.id;
+  const firstWater = (list: LayerSpecification[]) => list.find((layer) => layer.id.startsWith('water'))?.id;
 
   function setVisible(layer: string, visible: boolean) {
     if (!map.getLayer(layer)) return;
@@ -65,7 +66,7 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     if (map.getSource(id(name))) map.removeSource(id(name));
   }
   /** Adds what a choice in the Layers menu draws, or takes it away. */
-  function show(name: OverlayName, on: boolean) {
+  function show(name: OverlayName, on: boolean, styleLayers: LayerSpecification[]) {
     const drawn = overlay(name, theme());
     if (!drawn) return;
     if (!on) {
@@ -75,36 +76,54 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     }
     if (map.getLayer(drawn.layers[0].spec.id)) return;
     if (drawn.source) map.addSource(drawn.source.id, drawn.source.spec);
-    const before = { land: firstWater() ?? aboveGround(), ground: aboveGround(), top: undefined };
-    for (const { place, spec } of drawn.layers) map.addLayer(spec, before[place]);
+    let cachedAbove: string | undefined | null = null;
+    let cachedWater: string | undefined | null = null;
+    const getAbove = () => (cachedAbove === null ? (cachedAbove = aboveGround(styleLayers)) : cachedAbove);
+    const getWater = () => (cachedWater === null ? (cachedWater = firstWater(styleLayers)) : cachedWater);
+    for (const { place, spec } of drawn.layers) {
+      const before = place === 'land' ? getWater() ?? getAbove() : place === 'ground' ? getAbove() : undefined;
+      map.addLayer(spec, before);
+    }
   }
 
-  function applySatellite() {
+  function applySatellite(styleLayers: LayerSpecification[]) {
     const on = state.type === 'satellite' && !!layerSources.satellite;
-    for (const layer of basemapShapes()) setVisible(layer.id, !on);
-    show('satellite', on);
-    // On imagery, names are white with a dark halo, as on Google's satellite map.
-    for (const layer of basemapSymbols()) {
-      if (layer.type !== 'symbol' || !layer.layout?.['text-field']) continue;
-      if (!originalText.has(layer.id)) originalText.set(layer.id, {
-        color: map.getPaintProperty(layer.id, 'text-color'),
-        halo: map.getPaintProperty(layer.id, 'text-halo-color'),
-        haloWidth: map.getPaintProperty(layer.id, 'text-halo-width'),
-      });
-      const original = originalText.get(layer.id)!;
-      map.setPaintProperty(layer.id, 'text-color', on ? '#ffffff' : original.color);
-      map.setPaintProperty(layer.id, 'text-halo-color', on ? 'rgba(0, 0, 0, 0.8)' : original.halo);
-      map.setPaintProperty(layer.id, 'text-halo-width', on ? 1.4 : original.haloWidth);
+    const labels = !on || state.labels;
+    if (appliedSatellite !== on) {
+      appliedSatellite = on;
+      for (const layer of basemapShapes(styleLayers)) setVisible(layer.id, !on);
+      show('satellite', on, styleLayers);
+      // On imagery, names are white with a dark halo, as on Google's satellite map.
+      for (const layer of basemapSymbols(styleLayers)) {
+        if (layer.type !== 'symbol' || !layer.layout?.['text-field']) continue;
+        if (!originalText.has(layer.id)) originalText.set(layer.id, {
+          color: map.getPaintProperty(layer.id, 'text-color'),
+          halo: map.getPaintProperty(layer.id, 'text-halo-color'),
+          haloWidth: map.getPaintProperty(layer.id, 'text-halo-width'),
+        });
+        const original = originalText.get(layer.id)!;
+        map.setPaintProperty(layer.id, 'text-color', on ? '#ffffff' : original.color);
+        map.setPaintProperty(layer.id, 'text-halo-color', on ? 'rgba(0, 0, 0, 0.8)' : original.halo);
+        map.setPaintProperty(layer.id, 'text-halo-width', on ? 1.4 : original.haloWidth);
+      }
     }
     // The Labels box only applies to satellite, as on Google Maps.
-    const labels = !on || state.labels;
-    for (const layer of basemapSymbols()) setVisible(layer.id, labels);
-    for (const layer of extraLabelLayers) setVisible(layer, labels);
+    if (appliedLabels !== labels) {
+      appliedLabels = labels;
+      for (const layer of basemapSymbols(styleLayers)) setVisible(layer.id, labels);
+      for (const layer of extraLabelLayers) setVisible(layer, labels);
+    }
   }
 
-  function applyAirQuality() {
-    show('airQuality', state.airQuality);
-    if (!state.airQuality) { airRequest?.abort(); return; }
+  function applyAirQuality(styleLayers: LayerSpecification[]) {
+    show('airQuality', state.airQuality, styleLayers);
+    if (!state.airQuality) {
+      appliedAirQuality = false;
+      airRequest?.abort();
+      return;
+    }
+    if (appliedAirQuality) return;
+    appliedAirQuality = true;
     // The last readings, until the new ones arrive.
     (map.getSource(id('air')) as GeoJSONSource | undefined)?.setData(air);
     void loadAirQuality();
@@ -135,16 +154,17 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
   }
   map.on('moveend', () => { if (state.airQuality) void loadAirQuality(); });
 
-  function applyTravelTime() {
+  function applyTravelTime(styleLayers: LayerSpecification[]) {
     if (!travel) { remove('travel', ['travel-fill', 'travel-outline']); return; }
     const source = map.getSource(id('travel')) as GeoJSONSource | undefined;
     if (source) { source.setData(travel); return; }
+    const before = aboveGround(styleLayers);
     map.addSource(id('travel'), { type: 'geojson', data: travel });
-    map.addLayer({ id: id('travel-fill'), type: 'fill', source: id('travel'), paint: { 'fill-color': '#4f7ee8', 'fill-opacity': 0.16 } }, aboveGround());
+    map.addLayer({ id: id('travel-fill'), type: 'fill', source: id('travel'), paint: { 'fill-color': '#4f7ee8', 'fill-opacity': 0.16 } }, before);
     map.addLayer({
       id: id('travel-outline'), type: 'line', source: id('travel'), layout: { 'line-join': 'round' },
       paint: { 'line-color': '#3367d6', 'line-width': 1.6, 'line-dasharray': [1.5, 2] },
-    }, aboveGround());
+    }, before);
   }
 
   function applyProjection() {
@@ -152,25 +172,38 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     if (map.getProjection()?.type !== type) map.setProjection({ type });
   }
 
-  function applyBiking() {
-    show('biking', state.biking);
-    if (!state.biking) for (const layer of bikeParkingLayerIds) setVisible(layer, false);
+  function applyBiking(styleLayers: LayerSpecification[]) {
+    show('biking', state.biking, styleLayers);
+    const satelliteOn = state.type === 'satellite' && !!layerSources.satellite;
+    const labels = !satelliteOn || state.labels;
+    for (const layerId of bikeParkingLayerIds) {
+      if (!state.biking) {
+        setVisible(layerId, false);
+        continue;
+      }
+      const spec = styleLayers.find((layer) => layer.id === layerId);
+      setVisible(layerId, spec?.type === 'symbol' ? labels : !satelliteOn);
+    }
   }
 
-  function apply() {
-    if (!map.isStyleLoaded() && !map.getStyle()) return;
-    show('terrain', state.terrain);
-    applySatellite();
-    show('transit', state.transit);
-    applyBiking();
-    show('streetPhotos', state.streetPhotos);
-    show('wildfires', state.wildfires);
-    applyAirQuality();
-    applyTravelTime();
+  function apply(styleLayers = map.getStyle()?.layers) {
+    if (!map.isStyleLoaded() && !styleLayers) return;
+    const list = styleLayers ?? [];
+    show('terrain', state.terrain, list);
+    applySatellite(list);
+    show('transit', state.transit, list);
+    applyBiking(list);
+    show('streetPhotos', state.streetPhotos, list);
+    show('wildfires', state.wildfires, list);
+    applyAirQuality(list);
+    applyTravelTime(list);
     applyProjection();
   }
   map.on('style.load', () => {
     originalText = new Map();
+    appliedSatellite = undefined;
+    appliedLabels = undefined;
+    appliedAirQuality = false;
     apply();
   });
   // The pin layer comes back whenever its text size changes, so keep the Labels choice on it.
@@ -181,11 +214,13 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
   return {
     set(next) {
       state = next;
-      if (map.style && map.getStyle()) apply();
+      const style = map.style ? map.getStyle() : undefined;
+      if (style) apply(style.layers);
     },
     setTravelTime(area) {
       travel = area;
-      if (map.getStyle()) applyTravelTime();
+      const style = map.getStyle();
+      if (style) applyTravelTime(style.layers ?? []);
     },
     click(point) {
       if (!state.streetPhotos) return false;

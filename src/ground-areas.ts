@@ -146,12 +146,12 @@ function drawGarageSign(context: CanvasRenderingContext2D, theme: Theme) {
 
 /** The images those layers use, drawn at the map's pixel density. */
 export function groundAreaImages(theme: Theme, pixelRatio: number) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('Canvas 2D is unavailable.');
   const image = (id: string, width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) => {
-    const canvas = document.createElement('canvas');
     canvas.width = Math.round(width * pixelRatio);
     canvas.height = Math.round(height * pixelRatio);
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas 2D is unavailable.');
     context.scale(canvas.width / width, canvas.height / height);
     draw(context);
     return { id, image: context.getImageData(0, 0, canvas.width, canvas.height) };

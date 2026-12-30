@@ -217,3 +217,74 @@ test('Indigenous lands are a name on the map, never a pin', () => {
   assert.equal(placement.isParkArea({ kind: 'aboriginal_lands', osm: 'relation/1' }), true);
   assert.equal(placement.isParkArea({ kind: 'aboriginal_lands', osm: 'node/1' }), true);
 });
+
+test('binary-search label truncation handles single long words, punctuation stripping, and exact fits', () => {
+  const width = (text: string) => text.length * 7;
+  const singleWord = labels.labelLayouts('Supercalifragilisticexpialidocious', width, 16, false);
+  assert.equal(singleWord.length, 1);
+  assert.equal(singleWord[0].lines, 1);
+  assert.ok(singleWord[0].text.endsWith('…'));
+  assert.ok(width(singleWord[0].text) <= 16 * labels.placeLineLimit);
+
+  // Trailing punctuation before the cut is stripped cleanly.
+  const punctuated = labels.labelLayouts('Alpha Beta Gamma Delta – Epsilon Zeta Eta', width, 16, false);
+  const clipped = punctuated.at(-1)!;
+  assert.ok(clipped.text.endsWith('…'));
+  assert.ok(!/[\s|,;:·–-]+…$/u.test(clipped.text), clipped.text);
+
+  // Exact-fit two-line name stays whole without appending an ellipsis.
+  const exact = labels.labelLayouts('ABCDEFGHIJKLMNOPQRSTU ABCDEFGHIJKLMNOPQRSTU', width, 16, false);
+  assert.ok(exact.every((layout) => !layout.text.includes('…')));
+});
+
+test('tilePoiImages deduplicates kinds sharing the same glyph and color while preserving wayline-poi-default', async () => {
+  const savedImage = (globalThis as { Image?: unknown }).Image;
+  const savedDocument = (globalThis as { document?: unknown }).document;
+  const savedSerializer = (globalThis as { XMLSerializer?: unknown }).XMLSerializer;
+  let decoded = 0;
+  class FakeImage {
+    src = '';
+    width: number;
+    height: number;
+    constructor(width: number, height: number) {
+      this.width = width;
+      this.height = height;
+    }
+    async decode() { decoded += 1; }
+  }
+  const makeEl = (tag: string): any => {
+    const attrs: Record<string, string> = {};
+    const children: any[] = [];
+    return {
+      tagName: tag,
+      attrs,
+      children,
+      setAttribute(name: string, value: string) { attrs[name] = String(value); },
+      append(...nodes: any[]) { children.push(...nodes); },
+      appendChild(node: any) { children.push(node); return node; },
+      querySelector(selector: string) {
+        if (selector === '.map-pin-outline') {
+          return children.find((c) => c.attrs?.class === 'map-pin-outline');
+        }
+        return undefined;
+      },
+    };
+  };
+  (globalThis as { Image?: unknown }).Image = FakeImage;
+  (globalThis as { document?: unknown }).document = { createElementNS: (_ns: string, tag: string) => makeEl(tag) };
+  (globalThis as { XMLSerializer?: unknown }).XMLSerializer = class {
+    serializeToString(node: any) { return `<${node.tagName}/>`; }
+  };
+  try {
+    const images = await symbols.tilePoiImages(2);
+    const byKind = new Map(images.map((entry) => [entry.kind, entry]));
+    assert.equal(byKind.get('')?.id, 'wayline-poi-default');
+    assert.ok(decoded < images.length, `expected fewer decoded SVGs (${decoded}) than kinds (${images.length})`);
+    assert.equal(byKind.get('butcher')?.id, byKind.get('spices')?.id);
+    assert.equal(byKind.get('butcher')?.image, byKind.get('spices')?.image);
+  } finally {
+    (globalThis as { Image?: unknown }).Image = savedImage;
+    (globalThis as { document?: unknown }).document = savedDocument;
+    (globalThis as { XMLSerializer?: unknown }).XMLSerializer = savedSerializer;
+  }
+});

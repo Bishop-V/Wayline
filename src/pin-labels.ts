@@ -36,17 +36,24 @@ export function labelLayouts(name: string, width: (text: string) => number, rem:
   const fitting = layouts.filter((layout): layout is LabelLayout => !!layout && layout.width <= lineLimit);
   if (campus) return fitting.slice(0, 1);
   // A longer name is cut short at the end of its second line with an ellipsis rather than left out.
-  const short = truncatedLayout(words, width, rem * placeLineLimit);
-  if (short && !fitting.some((layout) => layout.lines === 2 && layout.width <= rem * 9.5)) fitting.push(short);
+  if (!fitting.some((layout) => layout.lines === 2 && layout.width <= rem * placeLineLimit)) {
+    const short = truncatedLayout(words, width, rem * placeLineLimit);
+    if (short) fitting.push(short);
+  }
   return fitting;
 }
 
 /** The name filled into two lines of at most `limit` pixels, the second ending in an ellipsis. */
 function truncatedLayout(words: string[], width: (text: string) => number, limit: number): LabelLayout | undefined {
   const clip = (text: string) => {
-    let cut = text;
-    while (cut && width(cut.trimEnd() + '…') > limit) cut = cut.slice(0, -1);
-    return cut.trimEnd().replace(/[\s|,;:·–-]+$/u, '') + '…';
+    let low = 0;
+    let high = text.length;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (width(text.slice(0, mid).trimEnd() + '…') <= limit) low = mid;
+      else high = mid - 1;
+    }
+    return text.slice(0, low).trimEnd().replace(/[\s|,;:·–-]+$/u, '') + '…';
   };
   let first = '';
   let index = 0;
