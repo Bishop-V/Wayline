@@ -115,7 +115,7 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
       properties: {
         icon: title && !mark ? '' : pinImageId(place, theme, selected, dot, red, mark, small),
         name: label.side ? label.text : '',
-        detail: label.side && label.detail ? '\n' + label.detail : '',
+        detail: label.side && label.text && label.detail ? '\n' + label.detail : '',
         scale: title ? label.scale ?? 1 : 1,
         // The pin layer hangs icons above the point, so a round badge is moved down to sit centred on it.
         anchor, offset, iconOffset: [0, !selected && !dot && !red && !mark && isRoundBadgeKind(place.kind) ? facilityBadgeSize / 2 : drop],

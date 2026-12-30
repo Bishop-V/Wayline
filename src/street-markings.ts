@@ -93,9 +93,8 @@ export function streetMarkingLayers(
 }
 
 /**
- * Keeps one-way arrows out of junctions and off crosswalks: an unseen letter about as wide as a side street at each,
- * which takes its space in the label placement before the arrows do. Names and pins are placed before it, and keep the
- * arrows off that space themselves where they take it.
+ * Keeps street names off painted crosswalks and one-way arrows out of junctions: an unseen letter about as wide as a
+ * side street at each, which takes its space in the label placement before the labels that must avoid it.
  */
 export function arrowClearLayers(closeTiles = false): LayerSpecification[] {
   const layer = (id: string, marked: string, placement: 'point' | 'line-center') => ({
@@ -108,11 +107,18 @@ export function arrowClearLayers(closeTiles = false): LayerSpecification[] {
       'text-padding': 0,
     },
     paint: { 'text-opacity': 0 },
-  }) as LayerSpecification;
-  const marked = [layer('arrows_clear_junctions', 'junction', 'point'), layer('arrows_clear_crossings', 'crossing', 'line-center')];
+  }) as SymbolLayerSpecification;
+  const crossings = layer('arrows_clear_crossings', 'crossing', 'line-center');
+  const clearCrossings: SymbolLayerSpecification = {
+    ...crossings,
+    minzoom: streetMarkingZoom.crossing,
+    ...(closeTiles ? { source: streetTilesSource, 'source-layer': 'crossing', filter: ['!=', ['get', 'style'], 'none'] } : {}),
+    layout: { ...crossings.layout, 'text-allow-overlap': true },
+  };
+  const marked: LayerSpecification[] = [layer('arrows_clear_junctions', 'junction', 'point'), clearCrossings];
   if (!closeTiles) return marked;
   // Over a building or a bridge that the arrow's road runs under. These are close together, so each is kept.
-  const under = layer('arrows_clear_under', 'junction', 'point') as SymbolLayerSpecification;
+  const under = layer('arrows_clear_under', 'junction', 'point');
   delete under.filter;
   const tiles = { source: streetTilesSource, 'source-layer': 'arrow_clear', minzoom: streetTilesZoom };
   return [...marked, { ...under, ...tiles, layout: { ...under.layout, 'text-allow-overlap': true } }];

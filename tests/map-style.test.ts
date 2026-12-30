@@ -35,8 +35,8 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
     // Every map label takes part in collisions, so two names never draw on top of each other.
     for (const layer of style.layers) {
-      // The wheelchair sign is painted on its spot, so names go over it. What holds arrows off draws nothing.
-      if (layer.type !== 'symbol' || ['parking_spot_signs', 'arrows_clear_under'].includes(layer.id)) continue;
+      // The wheelchair sign is painted on its spot, so names go over it. What holds names and arrows off draws nothing.
+      if (layer.type !== 'symbol' || ['parking_spot_signs', 'arrows_clear_crossings', 'arrows_clear_under'].includes(layer.id)) continue;
       for (const key of ['text-allow-overlap', 'text-ignore-placement', 'icon-ignore-placement', 'text-overlap'] as const) {
         assert.ok(!layer.layout?.[key], `${layer.id} sets ${key}`);
       }
@@ -805,4 +805,17 @@ test('the web map draws its own one-way arrows, and the native apps keep the bas
     .map((layer) => layer.type === 'symbol' ? layer.layout?.['icon-image'] : undefined);
   assert.deepEqual([...new Set(arrows(true))], ['wayline-oneway-arrow']);
   assert.deepEqual([...new Set(arrows(false))], ['arrow']);
+});
+
+test('painted crosswalk blockers read street tiles and place ahead of street names', () => {
+  const layers = mapStyle('light').layers;
+  const index = (id: string) => layers.findIndex((layer) => layer.id === id);
+  const blocker = layers[index('arrows_clear_crossings')];
+  assert.ok(blocker?.type === 'symbol');
+  assert.equal(blocker.source, 'streets');
+  assert.equal(blocker['source-layer'], 'crossing');
+  assert.equal(blocker.minzoom, 17);
+  assert.ok(index('arrows_clear_crossings') > index('roads_labels_major'));
+  assert.ok(index('arrows_clear_crossings') > index('roads_labels_minor'));
+  assert.ok(index('arrows_clear_crossings') < index('traffic_signals'));
 });

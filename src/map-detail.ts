@@ -106,6 +106,8 @@ export const labelPriority = {
   locality: 0,
   highway: 1,
   neighbourhood: 2,
+  // Invisible boxes over painted crosswalks, placed before street names and arrows so neither lands on the bars.
+  crosswalkClear: 2.5,
   arterial: 3,
   water: 4,
   landmark: 5,
@@ -113,7 +115,7 @@ export const labelPriority = {
   trail: 7,
   access: 8,
   address: 9,
-  // Invisible boxes over junctions and crosswalks, placed just before the arrows so no arrow lands there.
+  // Invisible boxes over junctions and covered lanes, placed just before the arrows so no arrow lands there.
   arrowClear: 9.5,
   arrow: 10,
   // Ground-level micro-details placed last so they never displace street names, pins or arrows.
