@@ -53,5 +53,7 @@
   { "name": "vancouver-viaducts-split", "map": "17.3/49.27745/-123.10100" },
   { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true },
   { "name": "calgary-3rd-ave-unmarked", "map": "19.6/51.055410/-114.086070" },
-  { "name": "vancouver-robson-square-stairs", "map": "20/49.282560/-123.121340" }
+  { "name": "vancouver-robson-square-stairs", "map": "20/49.282560/-123.121340" },
+  { "name": "vancouver-robson-seymour-crosswalks", "map": "19.2/49.28072/-123.11883" },
+  { "name": "vancouver-nelson-expo-corner", "map": "19/49.27487/-123.11596" }
 ]

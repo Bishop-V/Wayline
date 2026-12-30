@@ -224,3 +224,55 @@ fn pieces_just_short_of_each_other_are_painted_as_one() {
     };
     assert_eq!(shapes(&ways).crossing.len(), 1);
 }
+
+#[test]
+fn crosswalks_that_would_touch_at_a_corner_step_apart() {
+    let mapped = |line: [Point; 2]| crate::Crossing {
+        line: line.to_vec(),
+        style: Some("lines".to_owned()),
+    };
+    let ways = Ways {
+        streets: vec![
+            crate::Street {
+                line: vec![[-30.0, 0.0], [30.0, 0.0]],
+                width: 12.0,
+            },
+            crate::Street {
+                line: vec![[0.0, -30.0], [0.0, 30.0]],
+                width: 12.0,
+            },
+        ],
+        // Both come to the same corner.
+        crossings: vec![
+            mapped([[-6.0, -6.0], [6.0, -6.0]]),
+            mapped([[-6.0, -6.0], [-6.0, 6.0]]),
+        ],
+        ..Ways::default()
+    };
+    let drawn = shapes(&ways);
+    let road = Cutter::new(&drawn.road);
+    for crossing in &drawn.crossing {
+        let (from, to) = (crossing.line[0], crossing.line[crossing.line.len() - 1]);
+        for step in 1..10 {
+            let part = f64::from(step) / 10.0;
+            let at = [
+                from[0] + (to[0] - from[0]) * part,
+                from[1] + (to[1] - from[1]) * part,
+            ];
+            assert!(road.holds(at), "a curb on the paint at {at:?}");
+        }
+    }
+    let ends: Vec<Vec<Point>> = drawn
+        .crossing
+        .iter()
+        .map(|crossing| vec![crossing.line[0], crossing.line[crossing.line.len() - 1]])
+        .collect();
+    let [first, second] = &ends[..] else {
+        panic!("two crosswalks, not {ends:?}");
+    };
+    let gap = first
+        .iter()
+        .flat_map(|p| second.iter().map(move |q| (p[0] - q[0]).hypot(p[1] - q[1])))
+        .fold(f64::MAX, f64::min);
+    assert!(gap > 2.0, "{ends:?}");
+}
