@@ -32,6 +32,8 @@ Measured on Vancouver to New Westminster, 624 tiles over some 100 square kilomet
 
 The basemap says that a street is on a bridge, but not how high. What it keeps is where lines meet: two bridges that cross without a shared point are over each other. The one on top is the one with the higher `layer`, where that is known, and otherwise a ramp, then the higher class of road. Each bridge has an edge down both sides, open where another bridge joins it and fading out where it comes down to the ground. A footbridge the map has no outline for gets one as wide as its paths.
 
+What the data leaves uneven on a bridge is mended (`mend.rs`): jogs where two tiles cut an outline differently are smoothed, a change of width eases along the narrower road, the ground between two forking roads is paved, and an arm of an outline that only a sidewalk shows had a road is left off, with the sidewalk drawn as a footbridge. The road itself is never made up.
+
 ### Paved squares
 
 Paths across a paved square are for routing only, so none is drawn on it: they are cut at its edge, with any piece shorter than 1.5 m left beside it. A footpath that the markings say is made of something else than the square is written in `square_path`, and drawn over it. Each path's name is written only along what is drawn, from the `path_name` layer. Below zoom 17 the paths come from the basemap, which is not cut: the squares are filled over its paths, but the dashes of a bike path still cross them, as they lie over the roads.
@@ -58,6 +60,7 @@ The map marks a way through a building as a tunnel. A tunnel of at most 60 metre
 - `kerb.rs`: kerbs lowered for lanes, and for people where that is mapped
 - `crossing.rs`: crosswalks
 - `deck.rs`: bridges
+- `mend.rs`: what the data leaves uneven on bridges
 - `passage.rs`: lanes and streets through buildings
 - `walkway.rs`: the paths on bridges
 - `plane.rs`: polygons and lines in metres, on `i_overlay`
