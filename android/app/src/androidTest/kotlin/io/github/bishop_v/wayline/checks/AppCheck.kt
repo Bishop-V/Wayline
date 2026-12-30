@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -106,6 +107,8 @@ abstract class AppCheck {
 
     /** Waits for [what] to become true, and says what was on screen when it didn't. */
     fun waitFor(what: String, seconds: Long = 30, condition: () -> Boolean) {
+        // Kept in the log, to show how far a check that never finishes got.
+        Log.i("WaylineCheck", "waiting for $what")
         val end = SystemClock.uptimeMillis() + seconds * 1000
         while (true) {
             compose.waitForIdle()
@@ -259,7 +262,9 @@ abstract class AppCheck {
         val layout = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return emptyList()
         val results = mutableListOf<TextLayoutResult>()
         compose.runOnUiThread { layout(results) }
-        return if (results.any(::losesWords)) listOf("text ${label(node)} is cut short") else emptyList()
+        val lost = results.firstOrNull(::losesWords) ?: return emptyList()
+        return listOf("text ${label(node)} is cut short: ${lost.lineCount} lines in ${lost.size}, the last ending at " +
+            lost.getLineBottom(lost.lineCount - 1))
     }
 
     /**

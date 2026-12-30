@@ -33,7 +33,8 @@ class DirectionsTest : AppCheck() {
         gone("Start")
         tap(mode("Walk"), "the Walk chip")
         routeFor("Walk", "25 min", "#77539C")
-        tap(mode("Bike"), "the Bike chip")
+        // A chip is named for its mode alone until its time has come.
+        tap(hasContentDescription("Bike", substring = true) and hasClickAction(), "the Bike chip")
         routeFor("Bike", "14 min", "#17765D")
 
         back()
