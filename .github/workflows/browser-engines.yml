@@ -1,0 +1,68 @@
+name: Browser engines
+
+# The browser checks again in Safari's engine (WebKit) and in Firefox. Not a required check yet.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-engines-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Browser checks (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: webkit
+            projects: --project=webkit-desktop --project=webkit-phone
+          - engine: firefox
+            projects: --project=firefox
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the pinned Rust toolchain
+        working-directory: server
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: browser-checks
+          # The required browser checks save this cache; these only read it.
+          save-if: false
+      - name: Build the server program
+        working-directory: server
+        run: cargo build -p wayline-server
+      - run: npm ci
+      - name: Build the web app for a server with its own map data
+        run: npm run build
+        env:
+          WAYLINE_DATA: server
+          WAYLINE_BASEMAP: world
+      - name: Install the test browser
+        run: npx playwright install --with-deps ${{ matrix.engine }}
+      - name: Check the web app against a made-up town
+        run: xvfb-run -a npm run test:browser -- ${{ matrix.projects }} --trace off
+        env:
+          WAYLINE_ENGINES: other
+      - name: Keep the report of failed checks
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-engines-${{ matrix.engine }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
