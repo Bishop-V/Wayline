@@ -142,9 +142,19 @@ function lowPathLayers(palette: Palette): LayerSpecification[] {
   ];
 }
 
+/** Ground-level separated bike lanes, drawn above streets and sidewalks so fixed road widths never hide them. */
+export function streetCyclePathLayers(palette: Palette): LayerSpecification[] {
+  const cycle: ExpressionSpecification = ['==', ['get', 'style'], 'cycle'];
+  const layout = { 'line-join': 'round', 'line-cap': 'butt' } as const;
+  return [
+    line('street_cycle_paths_edge', 'path', { 'line-color': palette.bikeLaneEdge, 'line-width': pathWidth((value) => value + 1.4) }, { layout, filter: cycle }),
+    line('street_cycle_paths', 'path', { 'line-color': palette.bikeLaneBand, 'line-width': pathWidth((value) => value) }, { layout, filter: cycle }),
+  ];
+}
+
 /** Paths, which lie under the streets and sidewalks they lead to. */
 export function streetPathLayers(palette: Palette): LayerSpecification[] {
-  return pathLayers('street_paths', 'path', palette, ['literal', true], { cycle: ['cycle'], trail: ['trail'], steps: ['steps'] });
+  return pathLayers('street_paths', 'path', palette, ['!=', ['get', 'style'], 'cycle'], { cycle: ['cycle'], trail: ['trail'], steps: ['steps'] });
 }
 
 const joint = (id: string, color: string | ExpressionSpecification, filter: ExpressionSpecification) =>

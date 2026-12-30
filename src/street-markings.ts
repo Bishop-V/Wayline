@@ -1,7 +1,6 @@
 // Lane lines, lane arrows and crosswalks for the closest zooms, built from OpenStreetMap lane and crossing tags by
 // scripts/prepare-street-markings.mjs, in small grid cells and as one regional file.
 import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification, SymbolLayerSpecification } from 'maplibre-gl';
-import { mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 import { asset } from './region';
 import { onStreetBikeLaneWidth, roadWidth, widthAt, widthGrowth } from './map-detail';
@@ -24,8 +23,14 @@ export const maxMarkedLanes = 8;
 function streetMarkingColors(theme: Theme) {
   // A shade off each road's own fill, so the markings read without competing with names and routes.
   return theme === 'dark'
-    ? { zebra: '#8b97a8', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac' }
-    : { zebra: '#e4ebf2', surface: '#bfccd9', lane: '#cfd9e4', localLane: '#c6d1dd', highwayLane: '#c4d0e0', arrow: '#6f8096', highwayArrow: '#c4d0e0' };
+    ? {
+      zebra: '#8b97a8', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac',
+      bikeLane: '#4ba67c', bikeLaneBand: '#254237', bikeLaneEdge: '#3e725c', bikeLaneCrossing: '#2a5241',
+    }
+    : {
+      zebra: '#e4ebf2', surface: '#bfccd9', lane: '#cfd9e4', localLane: '#c6d1dd', highwayLane: '#c4d0e0', arrow: '#6f8096', highwayArrow: '#c4d0e0',
+      bikeLane: '#3a8f68', bikeLaneBand: '#d6efe2', bikeLaneEdge: '#8bc4a8', bikeLaneCrossing: '#b5e4cc',
+    };
 }
 
 /** Markings around a view. Each one is in every grid cell it touches, so the loader needs no margin. */
@@ -50,7 +55,7 @@ const laneStops = [17, 18, 20];
  * the road edge from zoom 17.
  */
 function bikeLaneMarkingLayers(theme: Theme): LayerSpecification[] {
-  const palette = mapPalette(theme);
+  const colors = streetMarkingColors(theme);
   const sideSign: ExpressionSpecification = ['match', ['get', 'side'], 'left', -1, 1];
   const offsetAt = (zoom: number): ExpressionSpecification => {
     const laneHalf = widthAt(onStreetBikeLaneWidth, zoom) / 2;
@@ -76,13 +81,13 @@ function bikeLaneMarkingLayers(theme: Theme): LayerSpecification[] {
     layout: { 'line-join': 'round', 'line-cap': 'butt' },
   } as const;
   return [
-    { ...base, id: 'street_bike_lanes_edge', paint: { 'line-color': palette.bikeLaneEdge, 'line-width': bandWidth(1.4), 'line-offset': offset } },
-    { ...base, id: 'street_bike_lanes', paint: { 'line-color': palette.bikeLaneBand, 'line-width': bandWidth(0), 'line-offset': offset } },
+    { ...base, id: 'street_bike_lanes_edge', paint: { 'line-color': colors.bikeLaneEdge, 'line-width': bandWidth(1.4), 'line-offset': offset } },
+    { ...base, id: 'street_bike_lanes', paint: { 'line-color': colors.bikeLaneBand, 'line-width': bandWidth(0), 'line-offset': offset } },
     {
       ...base,
       id: 'street_bike_lanes_line',
       paint: {
-        'line-color': palette.bikeLane,
+        'line-color': colors.bikeLane,
         'line-width': ['interpolate', widthGrowth, ['zoom'], 17, 0.8, 18, 1.2, 20, 3.2],
         'line-dasharray': [4, 3],
         'line-opacity': 0.7,
@@ -183,7 +188,6 @@ const crossingDepth: [number, number][] = [[17, 5.5], [18, 10], [20, 38]];
  */
 function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionSpecification }, fromTiles: boolean): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
-  const palette = mapPalette(theme);
   const depth = (size: (width: number) => number): ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'],
     ...crossingDepth.flatMap(([zoom, width]) => [zoom, size(width)])] as ExpressionSpecification;
   const source = fromTiles ? { source: streetTilesSource, 'source-layer': 'crossing' } : { source: streetMarkingsSource };
@@ -202,7 +206,7 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
   return [
     layer('street_crossings_surface', styles('surface'), { 'line-color': colors.surface, 'line-width': depth((width) => width) }),
     layer('street_crossings_cycle', styles('cycle'),
-      { 'line-color': palette.bikeLaneCrossing, 'line-width': depth((width) => width * 0.85), 'line-opacity': 0.92 }),
+      { 'line-color': colors.bikeLaneCrossing, 'line-width': depth((width) => width * 0.85), 'line-opacity': 0.92 }),
     ...[-0.5, 0.5].map((side, i) => layer(`street_crossings_cycle_edge_${i + 1}`, styles('cycle'), {
       'line-color': colors.zebra,
       'line-width': depth((width) => width / 6),

@@ -544,24 +544,25 @@ test('every kind of path is the same pale band at every zoom, told apart by its 
     const draws = (id: string, zoom: number, properties: Record<string, unknown>) =>
       featureFilter(find(id).filter, 'filter').filter({ zoom } as never, { type: 2, properties } as never);
     for (const id of ['far_paths', 'far_bridge_paths', 'street_paths', 'bridge_paths', 'low_paths']) {
-      const close = id === 'street_paths' || id === 'bridge_paths' || id === 'low_paths';
       const railed = id === 'bridge_paths' || id === 'low_paths';
-      const cycle = ['in', ['get', 'style'], ['literal', [railed ? 'cycleway' : 'cycle']]];
-      assert.deepEqual(find(id).paint['line-color'], close ? ['case', cycle, bikeLaneBand, footpathBand] : footpathBand, id);
+      const cycle = ['in', ['get', 'style'], ['literal', ['cycleway']]];
+      assert.deepEqual(find(id).paint['line-color'], railed ? ['case', cycle, bikeLaneBand, footpathBand] : id === 'street_paths' ? ['case', ['in', ['get', 'style'], ['literal', ['cycle']]], bikeLaneBand, footpathBand] : footpathBand, id);
       // A footbridge's edge is its railing; only the streets' tiles say which paths are on one.
       assert.deepEqual(
         find(id + '_edge').paint['line-color'],
         railed ? ['case', ['has', 'rail'], footbridgeRail, cycle, bikeLaneEdge, sidewalkEdge]
-          : close ? ['case', cycle, bikeLaneEdge, sidewalkEdge]
+          : id === 'street_paths' ? ['case', ['in', ['get', 'style'], ['literal', ['cycle']]], bikeLaneEdge, sidewalkEdge]
             : sidewalkEdge,
         id,
       );
     }
+    assert.equal(find('street_cycle_paths').paint['line-color'], bikeLaneBand);
+    assert.equal(find('street_cycle_paths_edge').paint['line-color'], bikeLaneEdge);
     // No step where the lines give way to the streets' own tiles.
     for (const [kind_detail, style] of [['footway', 'footway'], ['cycleway', 'cycle'], ['path', 'trail']]) {
-      assert.ok(Math.abs(width('far_paths', 17, { kind_detail }) - width('street_paths', 17, { style })) < 0.01, kind_detail);
+      assert.ok(Math.abs(width('far_paths', 17, { kind_detail }) - width(style === 'cycle' ? 'street_cycle_paths' : 'street_paths', 17, { style })) < 0.01, kind_detail);
     }
-    assert.ok(width('street_paths', 18, { style: 'trail' }) < width('street_paths', 18, { style: 'cycle' }));
+    assert.ok(width('street_paths', 18, { style: 'trail' }) < width('street_cycle_paths', 18, { style: 'cycle' }));
     // Dots are for walking: not on bike paths, nor on steps, which have treads.
     assert.deepEqual(['footway', 'trail', 'cycle', 'steps'].map((style) => draws('street_paths_dots', 18, { style })), [true, true, false, false]);
     assert.equal(draws('street_paths_treads', 18, { style: 'steps' }), true);
@@ -690,11 +691,18 @@ test('close in, buildings are solid, bike paths have a dashed line, and street s
   assert.equal(bikeLayer.minzoom, 17);
   // Dedicated green-tinted bike lane bands with crisp edges for separated cycleways (z17+) and on-street bike lanes (z17+).
   const palette = mapPalette('light');
-  for (const [fillId, edgeId] of [['street_paths', 'street_paths_edge'], ['bridge_paths', 'bridge_paths_edge']]) {
+  for (const [fillId, edgeId] of [['street_cycle_paths', 'street_cycle_paths_edge'], ['bridge_paths', 'bridge_paths_edge']]) {
     const fill = layers.find((item) => item.id === fillId)!;
     const edge = layers.find((item) => item.id === edgeId)!;
     assert.ok(fill.type === 'line' && JSON.stringify(fill.paint?.['line-color']).includes(palette.bikeLaneBand), fillId);
     assert.ok(edge.type === 'line' && JSON.stringify(edge.paint?.['line-color']).includes(palette.bikeLaneEdge), edgeId);
+  }
+  for (const id of ['street_cycle_paths_edge', 'street_cycle_paths']) {
+    assert.ok(ids.indexOf(id) > ids.indexOf('street_road'), id);
+    assert.ok(ids.indexOf(id) > ids.indexOf('street_sidewalk'), id);
+    assert.ok(ids.indexOf(id) < ids.indexOf('street_cycle_line'), id);
+    assert.ok(ids.indexOf(id) < ids.indexOf('street_crossings'), id);
+    assert.ok(ids.indexOf(id) < ids.indexOf('buildings'), id);
   }
   const farPaths = layers.find((item) => item.id === 'far_paths')!;
   assert.ok(farPaths.type === 'line' && farPaths.paint?.['line-color'] === palette.footpathBand);
