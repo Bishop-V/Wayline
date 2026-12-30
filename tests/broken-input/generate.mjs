@@ -23,21 +23,26 @@ export function words(most = 12) {
   return random(20) === 0 ? out + pick(pieces).repeat(1000 + random(4000)) : out;
 }
 
+const plain = [
+  () => null,
+  () => random(2) === 0,
+  () => pick([0, -1, 1, 91, -181, 1e308, -1e308, 0.1, 2 ** 53, random(1000)]),
+  () => words(4),
+  () => pick([[], {}]),
+];
+
+function object(depth, keys) {
+  const out = {};
+  for (let count = random(6); count >= 0; count--) out[keys.length && random(5) ? pick(keys) : words(2)] = value(depth + 1, keys);
+  return out;
+}
+
+const nested = [(depth, keys) => Array.from({ length: random(30) }, () => value(depth + 1, keys)), object];
+
 /** Any JSON value, nested a few deep. */
 export function value(depth = 0, keys = []) {
-  switch (random(depth < 4 ? 8 : 5)) {
-    case 0: return null;
-    case 1: return random(2) === 0;
-    case 2: return pick([0, -1, 1, 91, -181, 1e308, -1e308, 0.1, 2 ** 53, random(1000)]);
-    case 3: return words(4);
-    case 4: return pick([[], {}]);
-    case 5: return Array.from({ length: random(30) }, () => value(depth + 1, keys));
-    default: {
-      const out = {};
-      for (let count = random(6); count >= 0; count--) out[keys.length && random(5) ? pick(keys) : words(2)] = value(depth + 1, keys);
-      return out;
-    }
-  }
+  const kind = random(plain.length + (depth < 4 ? nested.length + 1 : 0));
+  return kind < plain.length ? plain[kind]() : (nested[kind - plain.length] ?? object)(depth, keys);
 }
 
 /** A well-formed text with a few things wrong with it. */
