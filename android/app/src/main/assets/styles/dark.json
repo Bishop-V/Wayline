@@ -10563,6 +10563,349 @@
    }
   },
   {
+   "id": "wayline-layer-satellite",
+   "type": "raster",
+   "source": "wayline-layer-satellite",
+   "paint": {
+    "raster-fade-duration": 150
+   },
+   "layout": {
+    "visibility": "none"
+   }
+  },
+  {
+   "id": "wayline-layer-air-glow",
+   "type": "circle",
+   "source": "wayline-layer-air",
+   "paint": {
+    "circle-color": [
+     "get",
+     "color"
+    ],
+    "circle-opacity": 0.35,
+    "circle-blur": 0.9,
+    "circle-radius": [
+     "get",
+     "radius"
+    ]
+   },
+   "layout": {
+    "visibility": "none"
+   }
+  },
+  {
+   "id": "wayline-layer-transit-metro",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 10,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "kind"
+     ],
+     "rail"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "kind_detail"
+     ],
+     [
+      "literal",
+      [
+       "subway",
+       "light_rail",
+       "tram",
+       "monorail",
+       "funicular"
+      ]
+     ]
+    ],
+    [
+     "!",
+     [
+      "has",
+      "service"
+     ]
+    ]
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round",
+    "visibility": "none"
+   },
+   "paint": {
+    "line-color": [
+     "match",
+     [
+      "get",
+      "kind_detail"
+     ],
+     "subway",
+     "#3c6bd8",
+     "light_rail",
+     "#d13f52",
+     "tram",
+     "#1d9a6c",
+     "monorail",
+     "#8e56c2",
+     "#c06a1d"
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1.5,
+     13,
+     4,
+     16,
+     5.5
+    ]
+   }
+  },
+  {
+   "id": "wayline-layer-biking",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 10,
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind_detail"
+    ],
+    "cycleway"
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round",
+    "visibility": "none"
+   },
+   "paint": {
+    "line-color": "#1e7b34",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     1,
+     16,
+     3.5,
+     19,
+     7
+    ]
+   }
+  },
+  {
+   "id": "wayline-layer-street-photos-lines",
+   "type": "line",
+   "source": "wayline-layer-street-photos",
+   "source-layer": "sequences",
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round",
+    "visibility": "none"
+   },
+   "paint": {
+    "line-color": "#4aa3f0",
+    "line-opacity": 0.8,
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     6,
+     1.5,
+     14,
+     3,
+     18,
+     6
+    ]
+   }
+  },
+  {
+   "id": "wayline-layer-street-photos-points",
+   "type": "circle",
+   "source": "wayline-layer-street-photos",
+   "source-layer": "pictures",
+   "minzoom": 15,
+   "paint": {
+    "circle-color": "#1a73e8",
+    "circle-radius": 4,
+    "circle-stroke-color": "#ffffff",
+    "circle-stroke-width": 1.5
+   },
+   "layout": {
+    "visibility": "none"
+   }
+  },
+  {
+   "id": "wayline-layer-wildfires",
+   "type": "raster",
+   "source": "wayline-layer-wildfires",
+   "paint": {
+    "raster-opacity": 0.95
+   },
+   "layout": {
+    "visibility": "none"
+   }
+  },
+  {
+   "id": "roads_oneway",
+   "type": "symbol",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 16,
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "==",
+      "oneway",
+      "yes"
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!has",
+      "is_bridge"
+     ]
+    ],
+    [
+     "in",
+     "kind",
+     "highway",
+     "major_road"
+    ]
+   ],
+   "layout": {
+    "symbol-placement": "line",
+    "icon-image": "arrow",
+    "icon-rotate": 90,
+    "symbol-spacing": 100
+   }
+  },
+  {
+   "id": "roads_oneway_local",
+   "type": "symbol",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "==",
+      "oneway",
+      "yes"
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!has",
+      "is_bridge"
+     ]
+    ],
+    [
+     "all",
+     [
+      "==",
+      "kind",
+      "minor_road"
+     ],
+     [
+      "!=",
+      "kind_detail",
+      "service"
+     ]
+    ]
+   ],
+   "layout": {
+    "symbol-placement": "line",
+    "icon-image": "arrow",
+    "icon-rotate": 90,
+    "symbol-spacing": 100
+   }
+  },
+  {
+   "id": "roads_oneway_access",
+   "type": "symbol",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 19,
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "==",
+      "oneway",
+      "yes"
+     ],
+     [
+      "!has",
+      "is_tunnel"
+     ],
+     [
+      "!has",
+      "is_bridge"
+     ]
+    ],
+    [
+     "any",
+     [
+      "==",
+      "kind",
+      "other"
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "minor_road"
+      ],
+      [
+       "==",
+       "kind_detail",
+       "service"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "symbol-placement": "line",
+    "icon-image": "arrow",
+    "icon-rotate": 90,
+    "symbol-spacing": 100
+   }
+  },
+  {
    "id": "buildings",
    "type": "fill",
    "source": "basemap",
@@ -14289,214 +14632,7 @@
    }
   },
   {
-   "id": "wayline-layer-satellite",
-   "type": "raster",
-   "source": "wayline-layer-satellite",
-   "paint": {
-    "raster-fade-duration": 150
-   },
-   "layout": {
-    "visibility": "none"
-   }
-  },
-  {
-   "id": "wayline-layer-air-glow",
-   "type": "circle",
-   "source": "wayline-layer-air",
-   "paint": {
-    "circle-color": [
-     "get",
-     "color"
-    ],
-    "circle-opacity": 0.35,
-    "circle-blur": 0.9,
-    "circle-radius": [
-     "get",
-     "radius"
-    ]
-   },
-   "layout": {
-    "visibility": "none"
-   }
-  },
-  {
-   "id": "wayline-layer-transit-metro",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "minzoom": 10,
-   "filter": [
-    "all",
-    [
-     "==",
-     [
-      "get",
-      "kind"
-     ],
-     "rail"
-    ],
-    [
-     "in",
-     [
-      "get",
-      "kind_detail"
-     ],
-     [
-      "literal",
-      [
-       "subway",
-       "light_rail",
-       "tram",
-       "monorail",
-       "funicular"
-      ]
-     ]
-    ],
-    [
-     "!",
-     [
-      "has",
-      "service"
-     ]
-    ]
-   ],
-   "layout": {
-    "line-join": "round",
-    "line-cap": "round",
-    "visibility": "none"
-   },
-   "paint": {
-    "line-color": [
-     "match",
-     [
-      "get",
-      "kind_detail"
-     ],
-     "subway",
-     "#3c6bd8",
-     "light_rail",
-     "#d13f52",
-     "tram",
-     "#1d9a6c",
-     "monorail",
-     "#8e56c2",
-     "#c06a1d"
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     9,
-     1.5,
-     13,
-     4,
-     16,
-     5.5
-    ]
-   }
-  },
-  {
-   "id": "wayline-layer-biking",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "minzoom": 10,
-   "filter": [
-    "==",
-    [
-     "get",
-     "kind_detail"
-    ],
-    "cycleway"
-   ],
-   "layout": {
-    "line-join": "round",
-    "line-cap": "round",
-    "visibility": "none"
-   },
-   "paint": {
-    "line-color": "#1e7b34",
-    "line-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.5
-     ],
-     [
-      "zoom"
-     ],
-     10,
-     1,
-     16,
-     3.5,
-     19,
-     7
-    ]
-   }
-  },
-  {
-   "id": "wayline-layer-street-photos-lines",
-   "type": "line",
-   "source": "wayline-layer-street-photos",
-   "source-layer": "sequences",
-   "layout": {
-    "line-join": "round",
-    "line-cap": "round",
-    "visibility": "none"
-   },
-   "paint": {
-    "line-color": "#4aa3f0",
-    "line-opacity": 0.8,
-    "line-width": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     6,
-     1.5,
-     14,
-     3,
-     18,
-     6
-    ]
-   }
-  },
-  {
-   "id": "wayline-layer-street-photos-points",
-   "type": "circle",
-   "source": "wayline-layer-street-photos",
-   "source-layer": "pictures",
-   "minzoom": 15,
-   "paint": {
-    "circle-color": "#1a73e8",
-    "circle-radius": 4,
-    "circle-stroke-color": "#ffffff",
-    "circle-stroke-width": 1.5
-   },
-   "layout": {
-    "visibility": "none"
-   }
-  },
-  {
-   "id": "wayline-layer-wildfires",
-   "type": "raster",
-   "source": "wayline-layer-wildfires",
-   "paint": {
-    "raster-opacity": 0.95
-   },
-   "layout": {
-    "visibility": "none"
-   }
-  },
-  {
-   "id": "roads_oneway",
+   "id": "roads_oneway_bridge",
    "type": "symbol",
    "source": "basemap",
    "source-layer": "roads",
@@ -14513,6 +14649,10 @@
      [
       "!has",
       "is_tunnel"
+     ],
+     [
+      "has",
+      "is_bridge"
      ]
     ],
     [
@@ -14530,7 +14670,7 @@
    }
   },
   {
-   "id": "roads_oneway_local",
+   "id": "roads_oneway_local_bridge",
    "type": "symbol",
    "source": "basemap",
    "source-layer": "roads",
@@ -14547,6 +14687,10 @@
      [
       "!has",
       "is_tunnel"
+     ],
+     [
+      "has",
+      "is_bridge"
      ]
     ],
     [
@@ -14571,7 +14715,7 @@
    }
   },
   {
-   "id": "roads_oneway_access",
+   "id": "roads_oneway_access_bridge",
    "type": "symbol",
    "source": "basemap",
    "source-layer": "roads",
@@ -14588,6 +14732,10 @@
      [
       "!has",
       "is_tunnel"
+     ],
+     [
+      "has",
+      "is_bridge"
      ]
     ],
     [

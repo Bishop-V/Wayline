@@ -50,6 +50,7 @@ pub(crate) const HOW: [&str; 19] = [
     include_str!("tile.rs"),
     include_str!("mvt.rs"),
     include_str!("markings.rs"),
+    include_str!("mend.rs"),
     include_str!("source.rs"),
 ];
 

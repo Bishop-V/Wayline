@@ -1028,6 +1028,7 @@ fn plaza(surface: Option<&str>) -> Ways {
     let path = |line: &[[f64; 2]], footing| crate::Path {
         line: line.to_vec(),
         footing,
+        surface: None,
     };
     Ways {
         squares: vec![Styled {
@@ -1116,6 +1117,7 @@ fn a_path_under_a_bridge_outline_stays_and_one_over_a_square_goes() {
     let part = |line: [Point; 2]| crate::Path {
         line: line.to_vec(),
         footing: crate::Footing::Cycle,
+        surface: None,
     };
     ways.paths = vec![
         part([[-30.0, 8.0], [-10.0, 8.0]]),
