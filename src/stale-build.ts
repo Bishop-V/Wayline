@@ -36,7 +36,7 @@ function offerReload() {
   line.className = 'clipboard-toast';
   line.dataset.visible = line.dataset.stale = '';
   line.setAttribute('role', 'status');
-  line.style.zIndex = '99';
+  line.style.zIndex = '2147483647';
   const text = document.createElement('p');
   text.textContent = 'Wayline has been updated.';
   const button = document.createElement('button');

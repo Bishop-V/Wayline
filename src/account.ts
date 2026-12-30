@@ -219,7 +219,10 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
       })];
     }
     if (!settingsPage) {
-      import('./account-settings').then((loaded) => {
+      // Not `import().then(…)` in one: a build tucks that inside what loads the stylesheet, so a stylesheet that didn't
+      // arrive would never reach the failure here, and "Loading…" would stay.
+      const code = () => import('./account-settings');
+      code().then((loaded) => {
         settingsPage = loaded.settingsPage;
         if (dialog.open && view === 'settings') showSettings(section);
       }, () => {
