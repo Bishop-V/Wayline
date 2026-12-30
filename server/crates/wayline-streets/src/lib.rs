@@ -17,6 +17,8 @@
 
 mod bends;
 mod crossing;
+#[cfg(test)]
+mod crossing_tests;
 mod curb;
 mod deck;
 mod garage;
@@ -653,9 +655,12 @@ pub fn shapes(ways: &Ways) -> Shapes {
         solid,
         openings,
     } = roadbed::roadbed(ways);
+    let mapped = crossing::mapped(ways, &Cutter::new(&road));
+    let solid = mapped.shape(solid);
+    let road = difference(&mapped.shape(road), &mapped.islands);
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
-    let crossing = crossing::crossings(ways, &Cutter::new(&road));
+    let crossing = crossing::crossings(ways, &mapped, &Cutter::new(&road));
     let ends = crossing::walked_to(ways, &crossing);
     let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
