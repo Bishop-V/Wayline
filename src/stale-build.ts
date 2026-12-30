@@ -67,8 +67,10 @@ async function check() {
 
 /** Asks again for stylesheets that didn't arrive, which Vite would otherwise leave out of the next try. */
 function restoreStyles() {
-  for (const href of failedStyles) {
-    failedStyles.delete(href);
+  // A copy, emptied first: a link can fail and be noted again while this is still running.
+  const styles = [...failedStyles];
+  failedStyles.clear();
+  for (const href of styles) {
     document.querySelector(`link[href="${href}"]`)?.remove();
     const link = document.createElement('link');
     link.rel = 'stylesheet';
