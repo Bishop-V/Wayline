@@ -87,3 +87,57 @@ test('each line keeps its mapped colour, and a very dark one is lifted on the da
   assert.deepEqual(draw(true, '#ffd100'), [255, 209, 0]);
   assert.deepEqual(draw(false), [120, 76, 120]);
 });
+
+test('shared corridors offset different colours side by side while single-line branches stay centred', () => {
+  const red = {
+    type: 'Feature' as const, properties: { colour: 'red', route_short_name: '201' },
+    geometry: { type: 'MultiLineString' as const, coordinates: [[[-114.07, 51.04], [-114.06, 51.04], [-114.06, 51.03]]] },
+  };
+  const blueForward = {
+    type: 'Feature' as const, properties: { colour: 'blue', route_short_name: '202' },
+    geometry: { type: 'MultiLineString' as const, coordinates: [[[-114.07, 51.04], [-114.06, 51.04], [-114.05, 51.05]]] },
+  };
+  const blueReverse = {
+    type: 'Feature' as const, properties: { colour: 'blue', route_short_name: '202' },
+    geometry: { type: 'MultiLineString' as const, coordinates: [[[-114.05, 51.05], [-114.06, 51.04], [-114.07, 51.04]]] },
+  };
+  const laid = rail.layoutRailLines({ type: 'FeatureCollection', features: [blueForward, red, blueReverse] });
+  const shared = laid.features.filter((f) => f.properties?.offset !== 0);
+  assert.equal(shared.length, 2);
+  assert.deepEqual(shared.map((f) => [f.properties?.colour, f.properties?.offset]).sort(), [['blue', -0.5], ['red', 0.5]]);
+  // Both shared lines keep identical canonical direction so opposite offsets move to opposite sides.
+  assert.deepEqual(shared[0].geometry.coordinates, shared[1].geometry.coordinates);
+  const single = laid.features.filter((f) => f.properties?.offset === 0);
+  assert.equal(single.length, 2);
+  assert.deepEqual(single.map((f) => f.properties?.colour).sort(), ['blue', 'red']);
+});
+
+test('a curved shared corridor chains into one continuous line per colour so offsets stay on one side', () => {
+  const coords = [[-114.08, 51.046], [-114.07, 51.046], [-114.07, 51.047], [-114.06, 51.048]];
+  const data = {
+    type: 'FeatureCollection' as const,
+    features: [
+      { type: 'Feature' as const, properties: { colour: 'red' }, geometry: { type: 'LineString' as const, coordinates: coords } },
+      { type: 'Feature' as const, properties: { colour: 'blue' }, geometry: { type: 'LineString' as const, coordinates: [...coords].reverse() } },
+    ],
+  };
+  const laid = rail.layoutRailLines(data);
+  assert.equal(laid.features.length, 2);
+  assert.equal(laid.features[0].geometry.coordinates.length, 4);
+  assert.deepEqual(laid.features[0].geometry.coordinates, laid.features[1].geometry.coordinates);
+});
+
+test('railLineCoverage builds separate padded boxes per metro network', () => {
+  const data = {
+    type: 'FeatureCollection' as const,
+    features: [
+      { type: 'Feature' as const, properties: { colour: 'blue' }, geometry: { type: 'LineString' as const, coordinates: [[-114.1, 51.0], [-114.0, 51.1]] } },
+      { type: 'Feature' as const, properties: { colour: 'red' }, geometry: { type: 'LineString' as const, coordinates: [[-114.08, 51.02], [-114.02, 51.08]] } },
+      { type: 'Feature' as const, properties: { colour: '#0060a9' }, geometry: { type: 'LineString' as const, coordinates: [[-123.1, 49.2], [-123.0, 49.3]] } },
+    ],
+  };
+  const coverage = rail.railLineCoverage(data);
+  assert.equal(coverage?.geometry.type, 'MultiPolygon');
+  assert.equal(coverage?.geometry.coordinates.length, 2);
+  assert.equal(rail.railLineCoverage({ type: 'FeatureCollection', features: [] }), undefined);
+});
