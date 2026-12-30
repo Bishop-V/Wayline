@@ -28,6 +28,7 @@ mod joint;
 mod kerb;
 pub mod markings;
 mod mvt;
+mod over;
 mod passage;
 #[cfg(test)]
 mod passage_tests;

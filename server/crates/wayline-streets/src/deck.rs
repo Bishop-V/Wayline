@@ -10,6 +10,7 @@
 use crate::{
     Area, Deck, Line, Point, Shape, Street, Ways,
     joint::{self, beside_at},
+    over,
     plane::{
         Cutter, Measured, Near, along, area, boxed, cross, crossing_at, difference, dot, grow,
         intersection, length, line_length, nearest, ring_area, smooth, start, stroke, sub, union,
@@ -600,9 +601,14 @@ fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 3] {
         at += 1;
     }
     high.extend(shapes(rest));
+    // A bridge with only paths is its paths, unless its outline is the shape of it.
+    let whole = |shapes: Vec<Shape>| -> Vec<Shape> {
+        let carries = |shape: &Shape| has_streets(shape, decks) || !over::overrun(shape, ways);
+        union(&shapes).into_iter().filter(carries).collect()
+    };
     [
-        union(&shapes(low).collect()),
-        union(&high),
+        whole(shapes(low).collect()),
+        whole(high),
         union(&shapes(open).collect()),
     ]
 }
@@ -633,33 +639,13 @@ impl Below<'_> {
     }
 }
 
-/// Says which paths have railings of their own, and which of those pass over something. A bridge
-/// drawn in several lines has its shadow along all of them.
+/// Says which paths have railings of their own, and where those pass over something.
 fn rail(walkway: &mut [Walkway], taken: &Cutter, below: &Below<'_>) {
     for path in walkway.iter_mut() {
         path.railed = share(&path.line, taken) < 0.5;
         path.over = path.railed && below.under(&stroke(&path.line, WALKWAY));
     }
-    // One ends on the other: at its end, or partway along.
-    let meet = |a: &Line, b: &Line| {
-        let on = |ends: [Point; 2], line: &Line| {
-            ends.iter().any(|p| {
-                line.iter()
-                    .any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) < MEETS)
-            })
-        };
-        on(ends(a), b) || on(ends(b), a)
-    };
-    let mut at: Vec<usize> = (0..walkway.len()).filter(|i| walkway[*i].over).collect();
-    while let Some(one) = at.pop() {
-        for other in 0..walkway.len() {
-            let path = &walkway[other];
-            if path.railed && !path.over && meet(&walkway[one].line, &path.line) {
-                walkway[other].over = true;
-                at.push(other);
-            }
-        }
-    }
+    over::shade(walkway, &below.road, below.lines);
 }
 
 /// Where a footbridge has no outline on the map, one as wide as its paths, so it has edges like any

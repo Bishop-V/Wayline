@@ -495,8 +495,16 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             let mut said = style(path.kind.as_deref()).to_vec();
             said.extend(path.low.then_some(("level", "low")));
             said.extend(path.railed.then_some(("rail", "1")));
-            said.extend(path.over.then_some(("over", "1")));
             tile.line(layer, &path.line, &said);
+        }
+    });
+    // The shadow of a footbridge, only along what it passes over.
+    tile.layer("walkway_shade", |tile, layer| {
+        for path in shapes.walkway.iter().filter(|path| path.over) {
+            let mut said = style(path.kind.as_deref()).to_vec();
+            said.extend(path.low.then_some(("level", "low")));
+            said.push(("rail", "1"));
+            tile.line(layer, &path.shade, &said);
         }
     });
     tile.layer("walkway_treads", |tile, layer| {

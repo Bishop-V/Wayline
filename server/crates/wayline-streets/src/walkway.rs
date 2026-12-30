@@ -27,6 +27,8 @@ pub struct Walkway {
     pub railed: bool,
     /// Whether that footbridge passes over a road, rails or water, and so has a shadow.
     pub over: bool,
+    /// Where along it that shadow is: the stretch over what it passes.
+    pub shade: Line,
 }
 impl Walkway {
     /// Whether it is for bikes.
@@ -49,6 +51,7 @@ pub(crate) fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, 
                 covered,
                 railed: false,
                 over: false,
+                shade: Line::new(),
             });
         };
         if below.clip(&path.of, true).is_empty() {
