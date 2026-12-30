@@ -49,8 +49,18 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
     await openView(page, 'route');
     await page.evaluate(() => document.addEventListener('click', (event) => {
       const at = event.target as Element;
-      console.error('click reached', at.tagName, at.closest('button')?.className ?? '(no button)');
+      console.error('click reached', at.tagName, at.id, at.className, event.clientX, event.clientY, at.closest('button')?.className ?? '(no button)');
     }, true));
+    console.log('saved turns button:', await page.locator('.saved-turns-open').evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      const chain = [];
+      for (let at: Element | null = button; at && chain.length < 5; at = at.parentElement) {
+        const rect = at.getBoundingClientRect(), style = getComputedStyle(at);
+        chain.push(`${at.tagName}#${at.id}.${at.className} y=${Math.round(rect.y)} h=${Math.round(rect.height)} scroll=${at.scrollTop} ${style.overflowY} ${style.position}`);
+      }
+      return `x=${Math.round(box.x)} y=${Math.round(box.y)} w=${Math.round(box.width)} h=${Math.round(box.height)} hit=${hit?.tagName}#${hit?.id}.${hit?.className} | ${chain.join(' < ')} | window ${innerWidth}x${innerHeight}`;
+    }));
     await page.getByRole('button', { name: '2 saved turns to report' }).click();
     await page.waitForTimeout(2000);
     console.log('saved turns after the click:', await page.evaluate(() => [...document.querySelectorAll('dialog')]
