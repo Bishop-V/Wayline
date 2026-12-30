@@ -747,3 +747,70 @@ fn bike_lanes_are_written_to_street_markings_cells() {
     );
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn cycleway_crossings_are_marked_as_cycle() {
+    let folder =
+        std::env::temp_dir().join(format!("wayline-bike-crossings-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("bike-crossings.osm.pbf");
+    support::write(
+        &extract,
+        &[
+            // East-west road across two north-south cycleway crossings.
+            node(1, -123.1200, 49.2800, &[]),
+            node(2, -123.1190, 49.2800, &[]),
+            node(3, -123.1180, 49.2800, &[]),
+            node(4, -123.1170, 49.2800, &[]),
+            // Marked cycleway crossing.
+            node(5, -123.1190, 49.2799, &[]),
+            node(6, -123.1190, 49.2801, &[]),
+            // Unmarked cycleway crossing.
+            node(7, -123.1180, 49.2799, &[]),
+            node(8, -123.1180, 49.2801, &[]),
+            way(10, &[1, 2, 3, 4], &[("highway", "primary")]),
+            way(
+                11,
+                &[5, 2, 6],
+                &[("highway", "cycleway"), ("cycleway", "crossing")],
+            ),
+            way(
+                12,
+                &[7, 3, 8],
+                &[
+                    ("highway", "cycleway"),
+                    ("cycleway", "crossing"),
+                    ("crossing", "unmarked"),
+                ],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let dir = context.work_file(STREET_MARKINGS_FOLDER);
+    let mut found = Vec::new();
+    for entry in fs::read_dir(&dir).expect("cell dir") {
+        let path = entry.expect("entry").path();
+        if path.file_name().and_then(|n| n.to_str()) == Some("cells.json") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("cell text");
+        let cell: serde_json::Value = serde_json::from_str(&text).expect("GeoJSON");
+        for feature in cell["features"].as_array().expect("features") {
+            let marking = feature["properties"]["marking"].as_str().unwrap_or("");
+            if marking.starts_with("crossing") {
+                found.push(format!(
+                    "{marking}:{}",
+                    feature["properties"]["style"].as_str().unwrap_or("")
+                ));
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(found, ["crossing:cycle", "crossing_unmarked:none"]);
+    let _ = fs::remove_dir_all(&folder);
+}

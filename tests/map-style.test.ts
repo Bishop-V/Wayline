@@ -709,6 +709,18 @@ test('close in, buildings are solid, bike paths have a dashed line, and street s
   }
   assert.ok(ids.indexOf('street_bike_lanes_edge') < ids.indexOf('street_bike_lanes'));
   assert.ok(ids.indexOf('street_bike_lanes') < ids.indexOf('street_bike_lanes_line'));
+  const cycleCross = layers.find((item) => item.id === 'street_crossings_cycle')!;
+  assert.ok(cycleCross && cycleCross.type === 'line');
+  assert.equal(cycleCross.paint?.['line-color'], palette.bikeLaneCrossing);
+  assert.ok(JSON.stringify(cycleCross.filter).includes('"cycle"'));
+  for (const id of ['street_crossings_cycle_edge_1', 'street_crossings_cycle_edge_2']) {
+    const edge = layers.find((item) => item.id === id)!;
+    assert.ok(edge && edge.type === 'line', id);
+    assert.ok(Array.isArray(edge.paint?.['line-dasharray']), id);
+    assert.ok(JSON.stringify(edge.filter).includes('"cycle"'), id);
+  }
+  const plainCross = layers.find((item) => item.id === 'street_crossings_plain')!;
+  assert.ok(JSON.stringify(plainCross.filter).includes('"cycle"'));
   // The shapes wait until zoom 17, when every road (highways too) has finished turning their colour.
   assert.equal(layers.find((item) => item.id === 'street_road')?.minzoom, 17);
   assert.ok(!ids.includes('street_sidewalks_surface'));

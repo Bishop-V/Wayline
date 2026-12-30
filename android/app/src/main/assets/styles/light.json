@@ -10082,6 +10082,205 @@
    }
   },
   {
+   "id": "street_crossings_cycle",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "cycle"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#b5e4cc",
+    "line-opacity": 0.92,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     4.675,
+     18,
+     8.5,
+     20,
+     32.3
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_cycle_edge_1",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "cycle"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#e4ebf2",
+    "line-opacity": 0.95,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0.9166666666666666,
+     18,
+     1.6666666666666667,
+     20,
+     6.333333333333333
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     -2.3375,
+     18,
+     -4.25,
+     20,
+     -16.15
+    ],
+    "line-dasharray": [
+     1.6,
+     1.8
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_cycle_edge_2",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "cycle"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#e4ebf2",
+    "line-opacity": 0.95,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0.9166666666666666,
+     18,
+     1.6666666666666667,
+     20,
+     6.333333333333333
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     2.3375,
+     18,
+     4.25,
+     20,
+     16.15
+    ],
+    "line-dasharray": [
+     1.6,
+     1.8
+    ]
+   }
+  },
+  {
    "id": "street_crossings",
    "type": "line",
    "source": "street-markings",
@@ -10601,6 +10800,7 @@
       "dashes",
       "dots",
       "surface",
+      "cycle",
       "none"
      ],
      false,

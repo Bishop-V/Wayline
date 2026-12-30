@@ -20,6 +20,12 @@ impl Style {
         name: "unknown",
     };
 
+    /// A bike crossing (`cycleway=crossing`).
+    pub const CYCLE: Self = Self {
+        exactness: 6,
+        name: "cycle",
+    };
+
     fn new(exactness: u8, name: &'static str) -> Self {
         Self { exactness, name }
     }

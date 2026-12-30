@@ -802,11 +802,11 @@ pub fn shapes(ways: &Ways) -> Shapes {
     } = roadbed::roadbed(ways);
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
-    let crossing = crossing::crossings(ways, &Cutter::new(&road));
-    // One with no paint is only shown, faintly: nothing is built for it.
-    let (unmarked, crossing): (Vec<_>, Vec<_>) = crossing
+    let all_crossings = crossing::crossings(ways, &Cutter::new(&road));
+    // Unmarked and bike crossings don't trigger pedestrian sidewalk carrying or kerb ramps.
+    let (other_crossings, crossing): (Vec<_>, Vec<_>) = all_crossings
         .into_iter()
-        .partition(|crossing| crossing.style.as_deref() == Some("none"));
+        .partition(|crossing| matches!(crossing.style.as_deref(), Some("none" | "cycle")));
     let ends = crossing::walked_to(ways, &crossing);
     let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
@@ -868,7 +868,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         square: plaza::squares(&ways.squares, &solid, &paved, &path),
         edge: edges(&paved, &solid),
         path,
-        crossing: crossing.into_iter().chain(unmarked).collect(),
+        crossing: crossing.into_iter().chain(other_crossings).collect(),
         lane: lane_ground(ways, &road, &paved),
         kerb: lowered.kerb,
         slope: lowered.slope,

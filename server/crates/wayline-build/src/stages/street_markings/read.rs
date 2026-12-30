@@ -70,6 +70,7 @@ const LANE_KEYS: [&str; 4] = [
 struct CrossingWay {
     nodes: Vec<i64>,
     style: Style,
+    cycle: bool,
 }
 
 /// A sidewalk or footpath with a look of its own.
@@ -173,6 +174,7 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
                     mapped.crossing_ways.push(CrossingWay {
                         nodes: way.refs().collect(),
                         style: crossing_style(tag),
+                        cycle: tag("cycleway") == Some("crossing"),
                     });
                 }
                 if let Some((path, surface)) = surfaced(tag) {
@@ -334,21 +336,26 @@ fn crosswalks(
         };
         let mut arms: Vec<Vec<[f64; 2]>> = Vec::new();
         let mut style = None;
+        let mut cycle = false;
         for &(way, at) in ways {
             let crossing = &mapped.crossing_ways[way];
             let back = crossing.nodes[..=at].iter().rev().filter_map(local);
             arms.push(back.collect());
             arms.push(crossing.nodes[at..].iter().filter_map(local).collect());
+            cycle |= crossing.cycle;
             style = Some(style.map_or(crossing.style, |style: Style| {
                 style.or_more_exact(crossing.style)
             }));
         }
-        let style = match (style, point) {
+        let mut style = match (style, point) {
             (Some(way), Some(&node)) => way.or_more_exact(node),
             (Some(way), None) => way,
             (None, Some(&node)) => node,
             (None, None) => continue,
         };
+        if cycle && !style.unmarked() {
+            style = Style::CYCLE;
+        }
         let along = [after[0] - before[0], after[1] - before[1]];
         markings.push(Marking::Crossing {
             style,
