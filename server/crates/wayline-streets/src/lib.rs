@@ -16,16 +16,20 @@
 //!    and are no part of the roadbed, and two bridges that cross without meeting stay two.
 
 mod bends;
+#[cfg(test)]
+mod corner_tests;
 mod crossing;
 mod curb;
 mod deck;
 mod garage;
 #[cfg(test)]
 mod garage_tests;
+mod joint;
 mod kerb;
 pub mod markings;
 mod mend;
 mod mvt;
+mod over;
 mod passage;
 #[cfg(test)]
 mod passage_tests;
@@ -34,6 +38,9 @@ mod path_tests;
 mod plane;
 mod plaza;
 mod roadbed;
+mod rooftop;
+#[cfg(test)]
+mod rooftop_tests;
 mod shade;
 mod slab;
 mod source;
@@ -42,6 +49,9 @@ mod source_tests;
 #[cfg(test)]
 mod tests;
 pub mod tile;
+mod under;
+#[cfg(test)]
+mod under_tests;
 mod walkway;
 
 pub use deck::{Bridge, Edge, Span};
@@ -185,6 +195,9 @@ pub struct Ways {
     pub kerbs: Vec<Kerb>,
     /// The outlines of buildings on the ground, holes too.
     pub buildings: Vec<Line>,
+    /// The shores of water and the railway tracks on or above the ground: a footbridge over one of
+    /// them, or over a road, has a shadow.
+    pub below: Vec<Line>,
     /// Entrances to parking garages.
     pub garages: Vec<Garage>,
     /// Car parks that have a name, and so a sign of their own on the map.
@@ -222,10 +235,12 @@ pub struct Shapes {
     pub mouth: Vec<Shape>,
     /// Lanes, driveways and other service roads, outside the roadbed and the sidewalks.
     pub lane: Vec<Shape>,
-    /// The dashed sides of the driveways under garage entrances.
-    pub garage_side: Vec<Line>,
+    /// The driveways under garage entrances, a slice for each step of their fade.
+    pub garage_fade: [Vec<Shape>; garage::STEPS],
     /// Where the sign of a garage entrance goes.
     pub garage_sign: Vec<Point>,
+    /// Where one-way arrows are held off: over what their road runs under.
+    pub arrow_clear: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// The stretches of paths across squares that are made of something else than the square.
@@ -248,6 +263,8 @@ pub struct Shapes {
     pub path: Vec<Path>,
     /// Where paths stop, to round them off there.
     pub path_end: Vec<Path>,
+    /// Short pieces of plain paths that go on past a surfaced one, drawn over what meets them.
+    pub path_over: Vec<Path>,
     /// Crosswalks, from curb to curb.
     pub crossing: Vec<Crossing>,
     /// Whole bridges, where the map has their outlines.
@@ -440,6 +457,145 @@ fn dead_ends(paths: &[Path], ways: &Ways, paved: &Cutter) -> Vec<Path> {
         }
     }
     out
+}
+
+/// Half the width a footpath and a trail are drawn at, in metres.
+const HALF_FOOT: f64 = 1.1;
+const HALF_TRAIL: f64 = 0.7;
+/// A path this far round from straight on doesn't go on from another: 60 degrees.
+const GOES_ON: f64 = -0.5;
+/// The slant below which a longer piece no longer covers more of what joins.
+const SLANT: f64 = 0.35;
+
+fn half_width(footing: Footing) -> f64 {
+    match footing {
+        Footing::Trail => HALF_TRAIL,
+        _ => HALF_FOOT,
+    }
+}
+
+/// Where `line` ends on or crosses one of the segments in `near`, each with the way `line` goes there.
+fn meetings(line: &Line, near: &Near) -> Vec<(Point, Point)> {
+    let mut out: Vec<(Point, Point)> = Vec::new();
+    let mut add = |at: Point, way: Point| {
+        if out
+            .iter()
+            .all(|(other, _)| length(sub(at, *other)) > TOUCHING)
+        {
+            out.push((at, way));
+        }
+    };
+    for step in line.windows(2) {
+        let Some(way) = unit(sub(step[1], step[0])) else {
+            continue;
+        };
+        let reach = length(sub(step[1], step[0])) / 2.0;
+        let middle = along(step[0], way, reach);
+        for (a, b, _) in near.around(middle, reach + TOUCHING) {
+            if let Some(at) = plane::crossing_at(&[*a, *b], step) {
+                add(at, way);
+            }
+        }
+    }
+    let n = line.len();
+    if n >= 2 {
+        for (end, before) in [(line[0], line[1]), (line[n - 1], line[n - 2])] {
+            if let Some(way) = unit(sub(end, before)) {
+                add(end, way);
+            }
+        }
+    }
+    out
+}
+
+/// The two ways along `line` from the place on it nearest to `p`.
+fn arms(line: &Line, p: Point) -> [Line; 2] {
+    let nearest = line
+        .windows(2)
+        .enumerate()
+        .map(|(i, step)| (i, plane::nearest(p, step[0], step[1])))
+        .min_by(|a, b| a.1.1.total_cmp(&b.1.1));
+    let Some((i, (at, _))) = nearest else {
+        return [Line::new(), Line::new()];
+    };
+    let on = std::iter::once(at).chain(line[i + 1..].iter().copied());
+    let back = std::iter::once(at).chain(line[..=i].iter().rev().copied());
+    [on.collect(), back.collect()]
+}
+
+/// The pieces of the plain paths that go on through `p`, where a path `half` wide that goes `way`
+/// meets them. None where no plain path carries on to the other side.
+fn past(p: Point, way: Point, half: f64, plain: &[&Path], near: &Near) -> Vec<Path> {
+    let mut at: Vec<usize> = near
+        .around(p, TOUCHING)
+        .filter(|(a, b, _)| plane::nearest(p, *a, *b).1 < TOUCHING)
+        .map(|(_, _, at)| *at)
+        .collect();
+    at.sort_unstable();
+    at.dedup();
+    let out: Vec<(usize, Line, Point)> = at
+        .into_iter()
+        .flat_map(|id| arms(&plain[id].line, p).map(|arm| (id, arm)))
+        .filter(|(_, arm)| line_length(arm) >= half)
+        .filter_map(|(id, arm)| {
+            let tip = *plane::start(&arm, half).last()?;
+            let goes = unit(sub(tip, arm[0]))?;
+            Some((id, arm, goes))
+        })
+        .collect();
+    let mut pieces: Vec<(usize, Line)> = Vec::new();
+    for (id, arm, goes) in &out {
+        if out
+            .iter()
+            .all(|(_, _, other)| plane::dot(*goes, *other) > GOES_ON)
+        {
+            continue;
+        }
+        // Far enough to cover the other's whole width, which is more where they meet aslant.
+        let slant = plane::cross(*goes, way).abs().max(SLANT);
+        let own = half_width(plain[*id].footing) * plane::dot(*goes, way).abs();
+        let piece = plane::start(arm, (half + own) / slant + 0.1);
+        match pieces.last_mut() {
+            Some((last, line)) if last == id => {
+                line.reverse();
+                line.extend(piece.into_iter().skip(1));
+            }
+            _ => pieces.push((*id, piece)),
+        }
+    }
+    pieces
+        .into_iter()
+        .map(|(id, line)| Path {
+            line,
+            footing: plain[id].footing,
+            surface: None,
+        })
+        .collect()
+}
+
+/// Where a path with no surface of its own goes on past a surfaced one, it lies over the end of
+/// whatever joins it there. One that only ends there gets no piece, so the surfaced path covers its
+/// end and it stops at the edge.
+fn gone_past(paths: &[Path]) -> Vec<Path> {
+    let plain: Vec<&Path> = paths
+        .iter()
+        .filter(|path| path.surface.is_none() && path.footing != Footing::Steps)
+        .collect();
+    let mut near = Near::default();
+    for (at, path) in plain.iter().enumerate() {
+        near.add_line(&path.line, at);
+    }
+    paths
+        .iter()
+        .filter(|path| path.surface.is_some())
+        .flat_map(|made| {
+            let half = half_width(made.footing);
+            meetings(&made.line, &near)
+                .into_iter()
+                .flat_map(|(p, way)| past(p, way, half, &plain, &near))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// The paths with those of one kind that go on from each other as one line, so that square ends
@@ -827,16 +983,25 @@ fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape>
 }
 
 /// All that shows faintly over buildings.
-fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>) -> Vec<Shape> {
-    if garages.is_empty() {
+fn covered(mut passages: Vec<Shape>, streets: Vec<Shape>) -> Vec<Shape> {
+    if streets.is_empty() {
         return passages;
     }
-    passages.extend(garages);
+    passages.extend(streets);
     union(&passages)
 }
 
 /// Works out the shapes.
 pub fn shapes(ways: &Ways) -> Shapes {
+    let ways = &Ways {
+        walkways: rooftop::leading(ways),
+        ..ways.clone()
+    };
+    // Before the bends are rounded, which would take the places where paths meet off each other.
+    let ways = &Ways {
+        walkways: under::stopped(ways),
+        ..ways.clone()
+    };
     let ways = &bends::curved(ways);
     let roadbed::Roadbed {
         road,
@@ -846,6 +1011,10 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
     let crossing = crossing::crossings(ways, &Cutter::new(&road));
+    // One with no paint is only shown, faintly: nothing is built for it.
+    let (unmarked, crossing): (Vec<_>, Vec<_>) = crossing
+        .into_iter()
+        .partition(|crossing| crossing.style.as_deref() == Some("none"));
     let ends = crossing::walked_to(ways, &crossing);
     let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
@@ -874,6 +1043,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         bridge,
         open,
     } = deck::bridges(ways, &road);
+    let under = under::under(ways, &bridge);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs, &walks.near);
@@ -894,6 +1064,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let path = footpaths(ways, &curbs, &walks, &bed, &squared, &hidden);
     let path = surfaced(path, &ways.surfaced_paths);
     let path_end = dead_ends(&path, ways, &hidden);
+    let path_over = gone_past(&path);
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
     Shapes {
@@ -908,15 +1079,17 @@ pub fn shapes(ways: &Ways) -> Shapes {
         edge: edges(&paved, &solid),
         path,
         path_end,
-        crossing,
+        path_over,
+        crossing: crossing.into_iter().chain(unmarked).collect(),
         lane: lane_ground(ways, &road, &paved),
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,
         road,
-        passage: covered(passages.covered, garages.tint),
-        garage_side: garages.sides,
+        passage: covered(passages.covered, under.covered),
+        garage_fade: garages.fade,
         garage_sign: garages.signs,
+        arrow_clear: under.arrows,
         mouth: difference(&passages.spare, &paved),
         sidewalk,
         joint,

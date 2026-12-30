@@ -134,3 +134,39 @@ fn a_raised_path_reaches_the_sidewalk_drawn_for_the_one_it_is_mapped_onto() {
     let nearest = walkway.line.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
     assert!(nearest < half + crate::SIDEWALK, "{nearest}");
 }
+
+#[test]
+fn only_a_plain_path_that_goes_on_lies_over_a_gravel_one_that_meets_it() {
+    // One path goes through and the other ends on the middle of it.
+    let through = [[0.0, 0.0], [20.0, 0.0], [40.0, 0.0]];
+    let ending = [[20.0, 0.0], [20.0, 20.0]];
+    let drawn = |plain: &[Point], gravel: &[Point]| {
+        let foot = |line: &[Point]| Path {
+            line: line.to_vec(),
+            footing: Footing::Foot,
+            surface: None,
+        };
+        shapes(&Ways {
+            paths: vec![foot(plain), foot(gravel)],
+            surfaced_paths: vec![crate::Styled {
+                of: gravel.to_vec(),
+                style: Some("gravel".to_owned()),
+            }],
+            ..Ways::default()
+        })
+    };
+    // Gravel ends on a plain path: a short piece of the plain one goes over its end.
+    let over = drawn(&through, &ending).path_over;
+    let [piece] = &over[..] else {
+        panic!("one piece, not {over:?}");
+    };
+    assert!((line_length(&piece.line) - 2.4).abs() < 0.2, "{piece:?}");
+    assert!(
+        piece
+            .line
+            .iter()
+            .all(|p| p[1] == 0.0 && (p[0] - 20.0).abs() < 1.5)
+    );
+    // A plain path ends on a gravel one: nothing goes over, so it stops at the gravel's edge.
+    assert!(drawn(&ending, &through).path_over.is_empty());
+}
