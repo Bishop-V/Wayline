@@ -91,7 +91,7 @@ for check in $checks; do
     message=${message//$'\r'/}
     message=${message//$'\n'/'%0A'}
     echo "::error title=$name::${message:0:4000}"
-    grep -E 'WaylineCheck|lowmemorykiller|am_kill|Process .* has died' "$folder/logcat.txt" | tail -25
+    grep -E 'WaylineCheck|lowmemorykiller|am_kill|Process .* has died' "$folder/logcat.txt" | tail -90
     first=$(head -2 <<<"$reason" | tr '\n|' '  ')
     echo "| $name | **Failed:** ${first:0:300} |" >>$summary
   elif grep -q 'assumption failed' "$folder/logcat.txt"; then

@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
@@ -45,6 +47,9 @@ private const val FAILURE_PICTURE = "/data/local/tmp/wayline-check.png"
 /** The stand-in server, as the emulator sees the computer it runs on. */
 private const val STUB = "http://10.0.2.2:8787"
 
+/** How long a check may run before its threads are written to the log: under the script's limit. */
+private const val STUCK_AFTER_MS = 240_000L
+
 /**
  * What every check of the app shares. The checks expect the stand-in server started with STUB_CHECKS=1
  * (tests/apps/stub-server.mjs), and tests/apps/android-checks.sh runs each one in a freshly cleared app.
@@ -56,9 +61,29 @@ abstract class AppCheck {
         override fun failed(e: Throwable, description: Description) = shell("screencap -p $FAILURE_PICTURE")
     }
 
+    // A check that hangs says nothing of where: its threads go to the log before the script gives up on it.
+    private val stacksWhenStuck = object : TestWatcher() {
+        private val watch = Handler(HandlerThread("watch").apply { start() }.looper)
+
+        override fun starting(description: Description) {
+            watch.postDelayed(::logThreads, STUCK_AFTER_MS)
+        }
+
+        override fun finished(description: Description) = watch.removeCallbacksAndMessages(null)
+
+        private fun logThreads() {
+            val waiting = Thread.getAllStackTraces().filterKeys { it.name == "main" || it.name.startsWith("Instr") }
+            for ((thread, stack) in waiting) {
+                Log.i("WaylineCheck", "stuck, thread ${thread.name} is ${thread.state}")
+                stack.take(30).forEach { Log.i("WaylineCheck", "  at $it") }
+            }
+        }
+    }
+
     @get:Rule
     val rules: TestRule = RuleChain
-        .outerRule(GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        .outerRule(stacksWhenStuck)
+        .around(GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         .around(compose)
         .around(pictureOnFailure)
 
