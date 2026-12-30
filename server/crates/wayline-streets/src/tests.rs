@@ -1156,3 +1156,17 @@ fn a_footbridge_has_railings_and_a_shadow_only_over_something() {
     };
     assert_eq!(flags(rails), (true, true));
 }
+
+#[test]
+fn a_whole_bridge_ends_where_its_street_comes_down() {
+    // The outline runs 4 m past each end of the deck, over the street it leads to.
+    let outline = [[-64.0, -5.0], [64.0, -5.0], [64.0, 9.0], [-64.0, 9.0]];
+    let drawn = shapes(&bridge_with_a_footpath(outline));
+    let mut ends = drawn
+        .span
+        .iter()
+        .flat_map(|span| &span.shape)
+        .flatten()
+        .flatten();
+    assert!(ends.all(|[x, _]| x.abs() < 60.1), "{:?}", drawn.span);
+}
