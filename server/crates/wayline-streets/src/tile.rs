@@ -377,7 +377,7 @@ fn meetings<'a>(stairs: &Line, others: impl Iterator<Item = &'a Line>) -> Vec<(f
     let steps = stairs.windows(2).zip(&along.at);
     steps
         .flat_map(|(own, from)| {
-            let met = others.iter().filter_map(|other| meeting(own, other));
+            let met = others.iter().filter_map(move |other| meeting(own, other));
             met.map(move |(far, reach)| (from + far, reach))
         })
         .collect()
@@ -624,10 +624,10 @@ mod flight_tests {
 
     #[test]
     fn stairs_that_turn_a_corner_are_two_flights_with_a_landing_between() {
-        let flights = flights(&vec![[0.0, 0.0], [0.0, 5.0], [6.0, 5.0]]);
-        assert_eq!(flights.len(), 2);
-        assert!((flights[0][flights[0].len() - 1][1] - 3.9).abs() < 0.01);
-        assert!((flights[1][0][0] - 1.1).abs() < 0.01);
+        let cut = flights(&vec![[0.0, 0.0], [0.0, 5.0], [6.0, 5.0]]);
+        assert_eq!(cut.len(), 2);
+        assert!((cut[0][cut[0].len() - 1][1] - 3.9).abs() < 0.01);
+        assert!((cut[1][0][0] - 1.1).abs() < 0.01);
         // A gentle bend is one flight, to its ends.
         let gentle = vec![[0.0, 0.0], [0.0, 5.0], [1.0, 9.0]];
         assert_eq!(flights(&gentle), vec![gentle.clone()]);
