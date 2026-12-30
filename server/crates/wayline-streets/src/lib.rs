@@ -24,6 +24,7 @@ mod garage;
 mod garage_tests;
 mod kerb;
 pub mod markings;
+mod mend;
 mod mvt;
 mod passage;
 #[cfg(test)]
