@@ -802,7 +802,6 @@ pub fn shapes(ways: &Ways) -> Shapes {
         .flat_map(|(at, far)| [*at, *far])
         .map(|at| Kerb { at, tactile: false })
         .collect();
-    let garages = garage::entrances(ways);
     let lowered = kerb::lowered(ways, &ramps, &paved, &curbs, &crossing, &passages.ground);
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
@@ -818,6 +817,11 @@ pub fn shapes(ways: &Ways) -> Shapes {
         open,
     } = deck::bridges(ways, &road);
     let under = under::under(ways, &bridge);
+    let decked = span
+        .iter()
+        .flat_map(|span| span.shape.clone())
+        .chain(bridge.iter().flat_map(|bridge| bridge.shape.clone()));
+    let garages = garage::entrances(ways, &union(&decked.collect()));
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);

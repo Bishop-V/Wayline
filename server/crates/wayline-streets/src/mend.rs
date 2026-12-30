@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Deck, Line, Shape, Street, Ways,
+    Deck, Edge, Line, Point, Shape, Street, Ways,
     deck::apart,
     plane::{
-        Cutter, closed, difference, grow, intersection, length, line_length, smooth, start, stroke,
-        sub, union, unit,
+        Cutter, Measured, closed, difference, grow, intersection, length, line_length, smooth,
+        start, stroke, sub, union, unit,
     },
 };
 
@@ -23,6 +23,10 @@ const LOST: f64 = 60.0;
 const KEPT: f64 = 4.0;
 /// Two roads that fork are paved between until they are twice this far apart.
 const FORK: f64 = 3.0;
+/// A wall this far out from a deck's edge is one it meets.
+const WALL: f64 = 1.2;
+/// A deck that runs along a wall for this long meets the building there.
+const ALONGSIDE: f64 = 6.0;
 /// Road ends this near to another road join it.
 const JOINS: f64 = 0.8;
 /// A change of width is spread over this many metres for each metre of it.
@@ -82,6 +86,57 @@ pub(crate) fn outlines(mapped: &mut Vec<Shape>, ways: &Ways, decks: &[Deck]) {
             });
         }
     }
+}
+
+/// An edge without the stretches where the deck meets a building: it runs along the wall there,
+/// and neither a line nor a shadow lies over it. `deck` is what the edge goes round.
+pub(crate) fn off_walls(edge: Edge, deck: &Cutter, walls: &Cutter) -> Vec<Edge> {
+    let measured = Measured::new(&edge.line);
+    let total = measured.total();
+    let meets = |at: f64| {
+        let [before, after] = [at - 0.5, at + 0.5].map(|at| measured.point(at.clamp(0.0, total)));
+        let Some([x, y]) = unit(sub(after, before)) else {
+            return false;
+        };
+        let [px, py] = measured.point(at);
+        let [one, two] = [WALL, -WALL].map(|off| [px - y * off, py + x * off]);
+        let against = |inner: Point, outer: Point| {
+            deck.holds(inner) && !walls.holds(inner) && !deck.holds(outer) && walls.holds(outer)
+        };
+        against(one, two) || against(two, one)
+    };
+    // Where to cut: the runs along a wall that are long enough to be no mere crossing of one.
+    let mut cuts: Vec<[f64; 2]> = Vec::new();
+    let (mut from, mut at) = (None, 0.0);
+    while at <= total + 1.0 {
+        match (at <= total && meets(at), from) {
+            (true, None) => from = Some(at),
+            (false, Some(start)) => {
+                if at - start > ALONGSIDE {
+                    cuts.push([start, at - 1.0]);
+                }
+                from = None;
+            }
+            _ => {}
+        }
+        at += 1.0;
+    }
+    if cuts.is_empty() {
+        return vec![edge];
+    }
+    let starts = std::iter::once(0.0).chain(cuts.iter().map(|cut| cut[1]));
+    let ends = cuts.iter().map(|cut| cut[0]).chain(std::iter::once(total));
+    starts
+        .zip(ends)
+        .filter(|(from, to)| to - from > 1.0)
+        .map(|(from, to)| Edge {
+            line: measured.between(from, to),
+            fades: [
+                if from > 0.0 { 0.0 } else { edge.fades[0] },
+                if to < total { 0.0 } else { edge.fades[1] },
+            ],
+        })
+        .collect()
 }
 
 /// The road from where a narrower one carries on from a wider one, easing from one width to the
@@ -263,5 +318,41 @@ mod tests {
         // 40 m along, the roads are 8 m apart at their middles, with 2 m of bare deck between.
         let between = outline(&[[39.0, 3.5], [41.0, 3.5], [41.0, 4.5], [39.0, 4.5]]);
         assert!(total(&intersection(&gore, &between)) > 1.5, "{gore:?}");
+    }
+
+    #[test]
+    fn a_deck_that_meets_a_building_has_no_edge_along_its_wall() {
+        // A deck from y = 0 to 10, and a building against its far side from x = 20 to 60.
+        let deck = Cutter::new(&outline(&[
+            [0.0, 0.0],
+            [80.0, 0.0],
+            [80.0, 10.0],
+            [0.0, 10.0],
+        ]));
+        let walls = Cutter::new(&outline(&[
+            [20.0, 10.0],
+            [60.0, 10.0],
+            [60.0, 30.0],
+            [20.0, 30.0],
+        ]));
+        let edge = Edge {
+            line: vec![[80.0, 10.0], [0.0, 10.0]],
+            fades: [0.0, 0.0],
+        };
+        let parts = off_walls(edge.clone(), &deck, &walls);
+        let lengths: Vec<f64> = parts.iter().map(|part| line_length(&part.line)).collect();
+        assert_eq!(parts.len(), 2, "{lengths:?}");
+        assert!(
+            lengths.iter().all(|long| (long - 20.0).abs() < 2.0),
+            "{lengths:?}"
+        );
+        // One that only runs over a building keeps its edge.
+        let under = Cutter::new(&outline(&[
+            [20.0, -5.0],
+            [60.0, -5.0],
+            [60.0, 30.0],
+            [20.0, 30.0],
+        ]));
+        assert_eq!(off_walls(edge, &deck, &under).len(), 1);
     }
 }
