@@ -53,5 +53,6 @@
   { "name": "vancouver-viaducts-split", "map": "17.3/49.27745/-123.10100" },
   { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true },
   { "name": "calgary-3rd-ave-unmarked", "map": "19.6/51.055410/-114.086070" },
-  { "name": "vancouver-robson-square-stairs", "map": "20/49.282560/-123.121340" }
+  { "name": "vancouver-robson-square-stairs", "map": "20/49.282560/-123.121340" },
+  { "name": "vancouver-dunsmuir-cambie", "map": "18.8/49.28095/-123.11205" }
 ]
