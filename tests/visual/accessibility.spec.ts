@@ -52,12 +52,10 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
       console.error('click reached', at.tagName, at.id, at.className, event.clientX, event.clientY, at.closest('button')?.className ?? '(no button)');
     }, true));
     await page.evaluate(() => {
-      for (const type of ['pointerdown', 'mousedown', 'focusout', 'pointerup', 'mouseup']) {
-        document.addEventListener(type, (event) => {
-          const at = event.target as Element;
-          const box = document.querySelector('.saved-turns-open')!.getBoundingClientRect();
-          console.error(type, at.tagName, at.id, at.getAttribute('class'), 'button at', Math.round(box.x), Math.round(box.y), box.height,
-            'under pointer', event instanceof MouseEvent ? document.elementFromPoint(event.clientX, event.clientY)?.tagName : '-');
+      for (const type of ['pointerdown', 'pointerup']) {
+        document.addEventListener(type, () => {
+          console.error(type, [...document.querySelectorAll('#view-route > *, #route-form > *, #route-form > * > *, .saved-turns-open')]
+            .map((e) => { const r = e.getBoundingClientRect(); return `${e.id || e.getAttribute('class') || e.tagName}:${Math.round(r.y)}+${Math.round(r.height)}`; }).join(' '));
         }, true);
       }
     });
