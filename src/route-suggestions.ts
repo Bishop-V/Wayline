@@ -200,7 +200,10 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
     const later = () => {
       window.removeEventListener('pointerup', later);
       window.removeEventListener('pointercancel', later);
-      window.setTimeout(() => { if (routeSuggestionSide === side) closeRouteSuggestions(); });
+      window.setTimeout(() => {
+        // Not when the focus has come back to a field, whose list this is by then.
+        if (routeSuggestionSide === side && !document.activeElement?.closest('#route-endpoints')) closeRouteSuggestions();
+      });
     };
     window.addEventListener('pointerup', later);
     window.addEventListener('pointercancel', later);
