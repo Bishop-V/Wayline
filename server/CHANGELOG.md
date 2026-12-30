@@ -88,6 +88,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- Searching a street by its whole name, such as "17 ave sw", puts the street first. It could be missing from the results, below the shops and addresses named after it.
 - A live vehicle on a stretch its trip drives both ways no longer faces backwards: how it has moved decides which direction it takes.
 - The old `/api/geocode` path counts toward each visitor's request limit, like the rest of the API.
 - A damaged tile in the basemap is logged once, not on every request that reads it.
