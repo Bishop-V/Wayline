@@ -147,12 +147,14 @@ pub(crate) fn paving(decks: &[Deck], level: &[u8], covered: &[Shape]) -> BTreeMa
                     .flatten()
                     .any(|end| apart(*end, to) < JOINS)
             });
-            if !forks {
+            let pair = [deck.clone(), other.clone()];
+            let both = streets(&pair);
+            // Two that run into each other without either ending there, as two halves of a bridge
+            // mapped apart do, leave the same wedge between them.
+            if !forks && union(&both).len() > 1 {
                 continue;
             }
-            let pair = [deck.clone(), other.clone()];
             let mut add: Vec<Shape> = eased(&deck.street, &other.street).into_iter().collect();
-            let both = streets(&pair);
             // Grown and shrunk again, so where the roads get too far apart the ground between
             // them starts with a round nose, not a square end.
             let between = difference(&closed(&both, FORK, NOSE), &both);
@@ -187,6 +189,20 @@ mod tests {
 
     fn total(shapes: &[Shape]) -> f64 {
         shapes.iter().map(area).sum()
+    }
+
+    #[test]
+    fn the_wedge_between_two_roads_that_run_together_is_paved() {
+        // Neither ends on the other: they overlap at one end and draw apart at the other.
+        let decks = [
+            deck(&[[-20.0, 0.0], [100.0, 0.0]], 8.0),
+            deck(&[[-20.0, 6.0], [0.0, 6.0], [100.0, 30.0]], 8.0),
+        ];
+        let covered = outline(&[[-20.0, -4.0], [100.0, -4.0], [100.0, 34.0], [-20.0, 10.0]]);
+        let paved = paving(&decks, &[1, 1], &covered);
+        // Where their edges are 2 m apart.
+        let wedge = outline(&[[12.0, 4.2], [14.0, 4.2], [14.0, 4.8], [12.0, 4.8]]);
+        assert!(total(&intersection(&paved[&1], &wedge)) > 0.5);
     }
 
     #[test]
