@@ -1483,6 +1483,7 @@ const searchPanel = createSearchPanel(byId('view-explore'), {
   liveSearchMatches,
   liveSearchCredit,
   browsePrice,
+  browseRating,
   browseCuisine,
   browseType,
   wideBrowsePane: () => wideBrowsePane.matches,
