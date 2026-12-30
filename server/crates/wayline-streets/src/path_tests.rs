@@ -76,3 +76,28 @@ fn a_surface_is_on_the_path_itself_and_the_path_is_cut_where_it_changes() {
             .all(|path| path.line.iter().all(|p| p[1] == 0.0))
     );
 }
+
+#[test]
+fn a_bike_path_between_a_street_and_its_sidewalk_is_a_lane_of_the_road() {
+    let line = |y: f64| vec![[-30.0, y], [30.0, y]];
+    let ways = Ways {
+        streets: vec![crate::Street {
+            line: line(0.0),
+            width: 11.7,
+        }],
+        sidewalks: vec![crate::Walk {
+            line: line(-12.0),
+            surface: None,
+        }],
+        paths: vec![Path {
+            line: line(-8.4),
+            footing: Footing::Cycle,
+            surface: None,
+        }],
+        ..Ways::default()
+    };
+    let road = shapes(&ways).road;
+    let road = crate::plane::Cutter::new(&road);
+    assert!(road.holds([0.0, -9.0]), "out to the bike lane");
+    assert!(!road.holds([0.0, 9.0]), "not on the side with none");
+}

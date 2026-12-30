@@ -3,10 +3,10 @@
 use std::collections::HashMap;
 
 use crate::{
-    Street, Ways,
+    Footing, Street, Ways,
     plane::{
         Line, Near, Point, Shape, along, area, difference, dot, gaps, grow, length, line_length,
-        ring_area, smooth, start, stroke, sub, union, unit,
+        nearest, ring_area, smooth, start, stroke, sub, union, unit,
     },
 };
 
@@ -25,6 +25,10 @@ const ISLAND: f64 = 80.0;
 /// How much of a bridge or tunnel counts as road where it leaves the ground, so the corners and
 /// curbs there are the ones of a street that goes on.
 const OPENING: f64 = 10.0;
+/// A bike path this much past a street's set width is still a lane of it, and no further.
+const LANE_OUT: f64 = 4.0;
+/// The road goes this far past the middle of such a lane.
+const LANE_HALF: f64 = 1.2;
 /// A line ends on another when it ends this close to it.
 const MEETS: f64 = 0.8;
 
@@ -63,6 +67,70 @@ fn starts<'a>(ground: &Near, over: impl Iterator<Item = &'a Street>) -> Vec<Stre
         }
     }
     out
+}
+
+/// Which way is straight out from the street segment `[a, b]` to `p`, how far that is, and whether
+/// `way` runs along the street.
+fn beside([a, b]: [Point; 2], p: Point, way: Point) -> Option<(Point, f64)> {
+    let along_it = unit(sub(b, a))?;
+    if dot(way, along_it).abs() < 0.85 {
+        return None;
+    }
+    let out = sub(p, nearest(p, a, b).0);
+    let far = length(out);
+    // Past a segment's end says nothing.
+    (dot(out, along_it).abs() < 0.3 * far).then(|| unit(out).map(|out| (out, far)))?
+}
+
+/// The road out to each bike path that runs between a street and its sidewalk: the map has the
+/// sidewalk beyond it, so it is a lane of the road, and what parks beside it is parked outside it.
+fn bike_lanes(ways: &Ways) -> Vec<Shape> {
+    let mut streets = Near::default();
+    for (at, street) in ways.streets.iter().enumerate() {
+        streets.add_line(&street.line, at);
+    }
+    let mut walks = Near::default();
+    for walk in &ways.sidewalks {
+        walks.add_line(&walk.line, 0);
+    }
+    let lane = |from: Point, to: Point| {
+        let way = unit(sub(to, from))?;
+        let middle = along(from, way, length(sub(to, from)) / 2.0);
+        let (_, _, &(a, b, at)) = streets.nearest(middle, 14.0)?;
+        let (out, far) = beside([a, b], middle, way)?;
+        let half = ways.streets[at].width / 2.0;
+        if !(half - 1.0..half + LANE_OUT).contains(&far) {
+            return None;
+        }
+        // The sidewalk goes by on the far side of the path.
+        walks.around(along(middle, out, 3.5), 4.0).find(|walk| {
+            let (c, d, _) = **walk;
+            beside([a, b], nearest(middle, c, d).0, way)
+                .is_some_and(|(side, walk_far)| dot(side, out) > 0.9 && walk_far > far + 1.5)
+        })?;
+        let foot = |p: Point| {
+            let way = unit(sub(b, a)).unwrap_or_default();
+            along(a, way, dot(sub(p, a), way))
+        };
+        let mut ring = vec![
+            foot(from),
+            foot(to),
+            along(to, out, LANE_HALF),
+            along(from, out, LANE_HALF),
+        ];
+        if ring_area(&ring) < 0.0 {
+            ring.reverse();
+        }
+        Some(vec![ring])
+    };
+    let cycle = ways
+        .paths
+        .iter()
+        .filter(|path| path.footing == Footing::Cycle);
+    cycle
+        .flat_map(|path| path.line.windows(2))
+        .filter_map(|step| lane(step[0], step[1]))
+        .collect()
 }
 
 /// Takes the traffic islands out of the shapes' holes.
@@ -189,6 +257,7 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
     let mut whole = streets.clone();
     whole.extend(drawn(bridges.iter().chain(&tunnels)));
     whole.extend(tapers(ways.streets.iter()));
+    whole.extend(bike_lanes(ways));
     let mut whole = union(&whole);
     let islands = islands(&mut whole);
     let solid = rounded(whole);
