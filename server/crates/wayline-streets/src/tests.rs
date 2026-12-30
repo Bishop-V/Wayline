@@ -309,6 +309,23 @@ fn a_street_without_a_sidewalk_gets_none() {
 }
 
 #[test]
+fn a_lane_mapped_a_little_past_the_one_it_meets_ends_there() {
+    let lane = |line: &[Point]| Street {
+        line: line.to_vec(),
+        width: 4.0,
+    };
+    let drawn = shapes(&Ways {
+        lanes: vec![
+            lane(&[[-30.0, 0.0], [0.0, 0.0], [4.0, 0.0]]),
+            lane(&[[0.0, -30.0], [0.0, 0.0], [0.0, 30.0]]),
+        ],
+        ..Ways::default()
+    });
+    let east = drawn.lane.iter().flatten().flatten().map(|p| p[0]);
+    assert!(east.fold(f64::MIN, f64::max) < 2.5);
+}
+
+#[test]
 fn a_dead_end_does_not_get_a_sidewalk_round_its_end() {
     let ways = Ways {
         streets: vec![street(&[[0.0, 0.0], [50.0, 0.0]])],

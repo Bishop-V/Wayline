@@ -1,0 +1,194 @@
+//! Railway tracks: a gravel bed with two rails a track, the slopes of an embankment or cutting,
+//! and dashes for a tunnel. Only where the street markings give the tracks' tags.
+
+use crate::{
+    Line, Shape, Track, Ways,
+    deck::Span,
+    plane::{
+        Cutter, area, difference, grow, intersection, line_length, nearest, stroke, sub, union,
+        unit,
+    },
+    walkway::Walkway,
+};
+
+/// How much wider than its gauge a track's bed is, on the line and in a yard, in metres.
+const BED: [f64; 2] = [2.0, 1.2];
+/// Beds side by side with a gap under twice this are one.
+const BESIDE: f64 = 1.0;
+/// How far a slope reaches from the bed.
+const SLOPE: f64 = 2.4;
+/// How far the side of a slope that is turned from the light is shifted out, or in.
+const SHADE: f64 = 1.5;
+/// A track this near an embankment's line stands on it.
+const BANKED: f64 = 8.0;
+
+/// What to draw of the tracks.
+#[derive(Debug, Clone, Default)]
+pub struct Rails {
+    /// Beds on the ground, and those of sidings, which are paler.
+    pub bed: [Vec<Shape>; 2],
+    /// The slopes beside the beds, and the sides of them that are turned from the light.
+    pub bank: [Vec<Shape>; 2],
+    /// Beds on bridges, which paths pass under, and the sides of the outlines mapped for them.
+    pub bridge: Vec<Shape>,
+    pub bridge_edge: Vec<Line>,
+    /// Each track's middle and gauge in metres, on the ground and on bridges.
+    pub track: [Vec<(Line, f64)>; 2],
+    /// Tracks in tunnels.
+    pub tunnel: Vec<Line>,
+    /// Where no track has its tags: the basemap's tracks where they cross a road.
+    pub plain: Vec<Line>,
+}
+
+fn banked(track: &Track, banks: &[Line]) -> bool {
+    let near = |p: [f64; 2]| {
+        banks.iter().any(|bank| {
+            bank.windows(2).any(|s| {
+                let (at, _) = nearest(p, s[0], s[1]);
+                (p[0] - at[0]).hypot(p[1] - at[1]) < BANKED
+            })
+        })
+    };
+    track.line.windows(2).any(|s| {
+        near([
+            f64::midpoint(s[0][0], s[1][0]),
+            f64::midpoint(s[0][1], s[1][1]),
+        ])
+    })
+}
+
+/// The shapes moved by `by`.
+fn moved(shapes: &[Shape], by: [f64; 2]) -> Vec<Shape> {
+    let ring = |ring: &Line| ring.iter().map(|p| [p[0] + by[0], p[1] + by[1]]).collect();
+    shapes
+        .iter()
+        .map(|shape| shape.iter().map(ring).collect())
+        .collect()
+}
+
+fn total(shapes: &[Shape]) -> f64 {
+    shapes.iter().map(area).sum()
+}
+
+/// A bridge's outline along which this much track runs is a railway bridge's, not one that only
+/// crosses it.
+const ALONG: f64 = 10.0;
+
+/// Makes the mapped outlines of railway bridges their decks, and takes away the paths under them.
+pub(crate) fn claim(
+    rails: &mut Rails,
+    span: &mut Vec<Span>,
+    walkway: &mut Vec<Walkway>,
+    ways: &Ways,
+) {
+    if rails.track[1].is_empty() {
+        return;
+    }
+    let streets = union(
+        &ways
+            .decks
+            .iter()
+            .flat_map(|deck| stroke(&deck.street.line, deck.street.width))
+            .collect(),
+    );
+    let mut deck = rails.bridge.clone();
+    span.retain(|span| {
+        let inside = Cutter::new(&span.shape);
+        let along: f64 = rails.track[1]
+            .iter()
+            .flat_map(|(line, _)| inside.clip(line, true))
+            .map(|part| line_length(&part))
+            .sum();
+        // A bridge with a street as well stays a street bridge.
+        let rail = along > ALONG && total(&intersection(&span.shape, &streets)) < 1.0;
+        if rail {
+            deck.extend(span.shape.iter().cloned());
+            rails
+                .bridge_edge
+                .extend(span.edge.iter().map(|edge| edge.line.clone()));
+        }
+        !rail
+    });
+    rails.bridge = union(&deck);
+    let under = Cutter::new(&rails.bridge);
+    *walkway = walkway
+        .drain(..)
+        .flat_map(|path| {
+            under
+                .clip(&path.line, false)
+                .into_iter()
+                .map(move |line| Walkway {
+                    line,
+                    ..path.clone()
+                })
+        })
+        .collect();
+}
+
+/// Works out the tracks.
+pub(crate) fn rails(ways: &Ways, road: &[Shape]) -> Rails {
+    let mut out = Rails::default();
+    if ways.tracks.is_empty() {
+        let road = Cutter::new(road);
+        out.plain = ways
+            .rail_lines
+            .iter()
+            .flat_map(|line| road.clip(line, true))
+            .collect();
+    }
+    let mut beds: [Vec<Shape>; 2] = Default::default();
+    let mut raised = Vec::new();
+    let mut sunk = Vec::new();
+    for track in &ways.tracks {
+        // A line with no length has no direction to draw along.
+        let ends = track.line.first().zip(track.line.last());
+        if ends.is_none_or(|(a, b)| track.line.len() < 3 && unit(sub(*b, *a)).is_none()) {
+            continue;
+        }
+        if track.stands == "tunnel" {
+            out.tunnel.push(track.line.clone());
+            continue;
+        }
+        let bed = stroke(&track.line, track.gauge + BED[usize::from(track.service)]);
+        let on_bridge = track.stands == "bridge";
+        out.track[usize::from(on_bridge)].push((track.line.clone(), track.gauge));
+        if on_bridge {
+            out.bridge.extend(bed);
+            continue;
+        }
+        let banked =
+            track.stands == "embankment" || track.stands == "ground" && banked(track, &ways.banks);
+        if banked {
+            raised.extend(bed.iter().cloned());
+        } else if track.stands == "cutting" {
+            sunk.extend(bed.iter().cloned());
+        }
+        beds[usize::from(track.service)].extend(bed);
+    }
+    let joined = |shapes: &Vec<Shape>| grow(&grow(&union(shapes), BESIDE), -BESIDE);
+    let [main, yard] = beds;
+    let main = joined(&main);
+    let yard = difference(&joined(&yard), &main);
+    out.bridge = joined(&out.bridge);
+    let all = union(&main.iter().chain(&yard).cloned().collect());
+    let mut bank = Vec::new();
+    let mut shade = Vec::new();
+    // The light is from the north-west: a raised bed shades its south-east side, and a sunk
+    // one has the shade of its north-western wall on it.
+    for (shapes, away) in [(raised, [SHADE, -SHADE]), (sunk, [-SHADE, SHADE])] {
+        if shapes.is_empty() {
+            continue;
+        }
+        let here = joined(&shapes);
+        let slope = difference(&grow(&here, SLOPE), &all);
+        shade.extend(intersection(
+            &slope,
+            &moved(&grow(&here, SLOPE / 2.0), away),
+        ));
+        bank.extend(slope);
+    }
+    // No slope runs across a bridge's deck: it starts where the bridge ends.
+    out.bank = [union(&bank), union(&shade)].map(|shapes| difference(&shapes, &out.bridge));
+    out.bed = [main, yard];
+    out
+}

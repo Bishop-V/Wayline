@@ -32,6 +32,9 @@ mod passage_tests;
 mod path_tests;
 mod plane;
 mod plaza;
+mod rail;
+#[cfg(test)]
+mod rail_tests;
 mod roadbed;
 mod shade;
 mod slab;
@@ -186,6 +189,25 @@ pub struct Ways {
     pub garages: Vec<Garage>,
     /// Car parks that have a name, and so a sign of their own on the map.
     pub car_parks: Vec<Point>,
+    /// Railway tracks, from the street markings.
+    pub tracks: Vec<Track>,
+    /// Embankments mapped as lines of their own.
+    pub banks: Vec<Line>,
+    /// The basemap's tracks on the ground, trams aside: what there is where no markings are.
+    pub rail_lines: Vec<Line>,
+}
+
+/// One railway track.
+#[derive(Debug, Clone, Default)]
+pub struct Track {
+    /// Along its middle.
+    pub line: Line,
+    /// `ground`, `embankment`, `cutting`, `bridge` or `tunnel`.
+    pub stands: String,
+    /// A yard or siding.
+    pub service: bool,
+    /// Between the rails, in metres.
+    pub gauge: f64,
 }
 
 /// Something with a look of its own: what it is made of, or nothing for the usual.
@@ -256,6 +278,8 @@ pub struct Shapes {
     pub bridge_cycle: [Vec<Line>; 2],
     /// The streets on bridges, the lowest first.
     pub bridge: Vec<Bridge>,
+    /// Railway tracks and what they stand on.
+    pub rails: rail::Rails,
 }
 
 /// The sidewalks as one shape, whatever they are made of.
@@ -568,6 +592,17 @@ fn ended(ways: &Ways) -> Vec<Street> {
         near.add_line(&street.line, at);
     }
     for (at, lane) in lanes.iter_mut().enumerate() {
+        // A way mapped a little past the one it meets ends there, or it sticks out behind it.
+        for _ in 0..2 {
+            lane.line.reverse();
+            let meets = |p: Point| {
+                near.around(p, LEADS_INTO)
+                    .any(|(a, b, of)| *of != at && plane::nearest(p, *a, *b).1 < LEADS_INTO)
+            };
+            if let Some(keep) = overshot(&lane.line, meets) {
+                lane.line.truncate(keep);
+            }
+        }
         let n = lane.line.len();
         for (end, before) in [(0, 1), (n - 1, n - 2)] {
             let p = lane.line[end];
@@ -580,6 +615,28 @@ fn ended(ways: &Ways) -> Vec<Street> {
         }
     }
     lanes
+}
+
+/// The longest end past a junction that is taken for a slip of the map, in metres.
+const TAIL: f64 = 6.0;
+
+/// How many of a line's points to keep when its end runs a little past a junction partway along
+/// it: the first ones, up to that junction.
+fn overshot(line: &[Point], meets: impl Fn(Point) -> bool) -> Option<usize> {
+    if meets(*line.last()?) {
+        return None;
+    }
+    let mut past = 0.0;
+    for at in (1..line.len() - 1).rev() {
+        past += length(sub(line[at + 1], line[at]));
+        if past > TAIL {
+            break;
+        }
+        if meets(line[at]) {
+            return Some(at + 1);
+        }
+    }
+    None
 }
 
 /// The ground about the points where lanes branch or turn sharply, which is where their inner
@@ -679,11 +736,13 @@ pub fn shapes(ways: &Ways) -> Shapes {
         style: Some("wing".to_owned()),
     }));
     let deck::Bridges {
-        span,
+        mut span,
         mut walkway,
         bridge,
         open,
     } = deck::bridges(ways, &road);
+    let mut rails = rail::rails(ways, &road);
+    rail::claim(&mut rails, &mut span, &mut walkway, ways);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);
@@ -710,6 +769,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         path_name: squared.names(&ways.named),
         bridge_cycle: on_bridges,
         span,
+        rails,
         walkway,
         bridge,
         square: plaza::squares(&ways.squares, &solid, &paved, &path),

@@ -8,7 +8,7 @@ import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import {
-  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetTilesSource,
+  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetRailBedLayers, streetRailBridgeLayers, streetRailLayers, streetTilesSource,
   streetTilesSpec, streetTilesZoom, trailShare,
 } from './street-tiles';
 import { mapLabelLanguage } from './language';
@@ -605,6 +605,20 @@ function takeLayer(styled: LayerSpecification[], id: string): LayerSpecification
   return at >= 0 ? styled.splice(at, 1) : [];
 }
 
+/** Puts the basemap's lines for tracks under the gravel beds, which hide them where the tracks' tags are prepared.
+ *  Trams have no bed, so theirs stay over the streets they run in. */
+function bedOverOldTracks(styled: LayerSpecification[]) {
+  const tram: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'tram'];
+  for (const id of ['roads_rail', 'roads_rail_ticks']) {
+    const at = styled.findIndex((layer) => layer.id === id);
+    if (at < 0) continue;
+    const layer = styled[at] as LineLayerSpecification;
+    const only = (which: ExpressionSpecification) => ['all', layer.filter as ExpressionSpecification, which] as ExpressionSpecification;
+    styled.splice(at, 1, { ...layer, id: id + '_tram', filter: only(tram) });
+    styled.splice(styled.findIndex((other) => other.id === 'street_rail_bank'), 0, { ...layer, filter: only(['!', tram]) });
+  }
+}
+
 export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage } = {}): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: language });
@@ -788,11 +802,12 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
   const surfaceMarkings = [
-    ...(lazyDetails ? streetGroundLayers(palette, lotLayers(theme)) : []),
+    ...(lazyDetails ? [...streetRailBedLayers(palette), ...streetGroundLayers(palette, lotLayers(theme)), ...streetRailLayers(palette)] : []),
     ...bikeLaneLayers(palette, lazyDetails),
     ...(lazyDetails ? [] : [surfaceCrossing(crossing)]),
     ...streetMarkingLayers(theme, crossing, lazyDetails),
     ...microDetailGroundLayers(theme, lazyDetails),
+    ...(lazyDetails ? streetRailBridgeLayers(palette) : []),
   ];
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
@@ -836,6 +851,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...sidewalkFills,
     ...onlyIf(!lazyDetails, surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette)),
   );
+  if (lazyDetails) bedOverOldTracks(styled);
   pavedOverFarPaths(styled, lazyDetails);
   namesOffSquares(styled, lazyDetails);
   // Keep service roads below all real streets by moving roads_link right before roads_minor.

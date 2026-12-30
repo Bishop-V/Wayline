@@ -177,6 +177,47 @@ export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] 
   ];
 }
 
+const railLine = (id: string, layer: string, palette: Palette, extra: Partial<LineLayerSpecification> = {}) => [
+  // One line down the middle until there is room for both rails.
+  line(id + '_middle', layer, { 'line-color': palette.railSteel, 'line-width': 1.2 }, { maxzoom: 18, filter: ['has', 'middle'], ...extra }),
+  line(id, layer, { 'line-color': palette.railSteel, 'line-width': ['interpolate', ['linear'], ['zoom'], 18, 0.8, 20, 1.6] },
+    { minzoom: 18, filter: ['!', ['has', 'middle']], ...extra }),
+];
+
+/** The gravel under railway tracks and the slopes of their embankments and cuttings: under the streets, so a road
+ *  crosses over the bed. */
+export function streetRailBedLayers(palette: Palette): LayerSpecification[] {
+  return [
+    area('street_rail_bank', 'rail_bank', palette.railBank),
+    area('street_rail_shade', 'rail_shade', palette.railShade),
+    area('street_rail_yard', 'rail_yard', palette.railBank),
+    area('street_rail_bed', 'rail_bed', palette.railBed),
+  ];
+}
+
+/** The rails on the ground, over the streets they cross, and the dashes of a tunnel. */
+export function streetRailLayers(palette: Palette): LayerSpecification[] {
+  return [
+    // Where the tracks' tags aren't prepared: the basemap's line again over a road it crosses, which covers it there.
+    line('street_rail_plain', 'rail_plain', { 'line-color': palette.railway, 'line-width': 1 }),
+    ...railLine('street_rails', 'rail_line', palette),
+    line('street_rail_tunnel', 'rail_tunnel', { 'line-color': palette.railSteel, 'line-width': 1.2, 'line-opacity': 0.6, 'line-dasharray': [3, 4] }),
+  ];
+}
+
+/** Railway bridges, over the paths that pass under them. */
+export function streetRailBridgeLayers(palette: Palette): LayerSpecification[] {
+  return [
+    // The deck's sides, outside it. Its ends are where the bed goes on, so no line goes across them, and the deck of
+    // the track beside covers the side between two.
+    line('street_rail_bridge_edge', 'rail_bridge_line', { 'line-color': palette.sidewalkEdge, 'line-width': 1.2,
+      'line-gap-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 9, 20, 72] }, { filter: ['has', 'middle'], layout: { 'line-cap': 'butt' } }),
+    area('street_rail_bridge', 'rail_bridge', palette.railBed),
+    line('street_rail_bridge_side', 'rail_bridge_side', { 'line-color': palette.sidewalkEdge, 'line-width': 1.2 }),
+    ...railLine('street_rail_bridge_rails', 'rail_bridge_line', palette),
+  ];
+}
+
 /** A way through a building, faint over it: the ground under it is drawn with the streets. */
 export function streetPassageLayers(palette: Palette, closeTiles: boolean): LayerSpecification[] {
   if (!closeTiles) return [];

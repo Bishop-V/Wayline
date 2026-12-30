@@ -25,6 +25,7 @@ mod areas;
 pub mod crossings;
 mod garages;
 mod read;
+pub mod tracks;
 
 use crossings::{
     DEFAULT_SIDEWALK, Style, crossing_style, crosswalk_line, offset_line, road_width,
@@ -469,6 +470,18 @@ pub enum Marking {
         /// Each from corner to corner.
         lines: Vec<Vec<[f64; 2]>>,
     },
+    /// A railway track with a bed of its own.
+    Track {
+        /// What it stands on, its gauge and whether it is a siding.
+        track: tracks::Track,
+        /// Along its middle.
+        line: Vec<[f64; 2]>,
+    },
+    /// An embankment mapped as a line of its own.
+    Embankment {
+        /// Along its top.
+        line: Vec<[f64; 2]>,
+    },
     /// The wheelchair sign painted on an accessible parking spot.
     AccessibleSpot {
         /// The middle of the spot.
@@ -513,6 +526,8 @@ impl Marking {
             Self::Spot { .. } => "spot",
             Self::SpotLines { .. } => "spot_lines",
             Self::AccessibleSpot { .. } => "spot_accessible",
+            Self::Track { .. } => "track",
+            Self::Embankment { .. } => "embankment",
         }
     }
 
@@ -597,6 +612,21 @@ impl Marking {
                     lines.join(",")
                 )
             }
+            Self::Track { track, line } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"track","stands":"{}","gauge":{}{}}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                track.stands,
+                track.gauge,
+                if track.service {
+                    r#","service":true"#
+                } else {
+                    ""
+                },
+                points_json(line)
+            ),
+            Self::Embankment { line } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"embankment"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                points_json(line)
+            ),
             Self::AccessibleSpot {
                 point: [x, y],
                 turn,
@@ -613,7 +643,9 @@ impl Marking {
             Self::Crossing { line, .. }
             | Self::Sidewalk { line, .. }
             | Self::Path { line, .. }
-            | Self::Lanes { line, .. } => Box::new(line.iter()),
+            | Self::Lanes { line, .. }
+            | Self::Track { line, .. }
+            | Self::Embankment { line } => Box::new(line.iter()),
             Self::Junction { point }
             | Self::Kerb { point, .. }
             | Self::Garage { point, .. }
@@ -976,7 +1008,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        9
+        10
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -1015,6 +1047,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         kerbs,
         areas,
         garages,
+        tracks,
     } = roads;
     let mut pending: HashMap<String, Vec<String>> = HashMap::new();
     let mut buffered = 0_usize;
@@ -1058,6 +1091,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         .chain(kerbs)
         .chain(areas)
         .chain(garages)
+        .chain(tracks)
     {
         add(marking)?;
     }
@@ -1105,6 +1139,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         paths = totals.get("path").copied().unwrap_or(0),
         kerbs = totals.get("kerb").copied().unwrap_or(0),
         garages = totals.get("garage").copied().unwrap_or(0),
+        tracks = totals.get("track").copied().unwrap_or(0),
         "prepared street markings"
     );
     Ok(())
