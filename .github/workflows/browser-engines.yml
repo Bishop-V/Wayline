@@ -56,6 +56,10 @@ jobs:
         run: xvfb-run -a npm run test:browser -- ${{ matrix.projects }} --trace off
         env:
           WAYLINE_ENGINES: other
+      # What each failed check had on screen, readable in the log without fetching the report.
+      - name: Show what was on screen at each failure
+        if: failure()
+        run: find test-results -name error-context.md -exec sh -c 'echo "=== $1"; head -c 6000 "$1"' _ {} \;
       - name: Keep the report of failed checks
         if: failure()
         uses: actions/upload-artifact@v7
