@@ -40,7 +40,7 @@ Paths across a paved square are for routing only, so none is drawn on it: they a
 
 ### Entrances to parking garages
 
-The street markings give each entrance to an underground or multi-storey car park (`amenity=parking_entrance`) and the nodes next to it on the lane through it. The lane is followed up to 25 m past the wall, or 8 m is drawn where there is none, and only what is inside a building shows, in the `passage` layer with its sides in `garage_side`. The `garage` layer has a short line at each entrance, and the map puts its sign at the line's start. A car park with a name within 40 m has a sign of its own on the map, so no second one is drawn.
+The street markings give each entrance to an underground or multi-storey car park (`amenity=parking_entrance`) and the nodes next to it on the lane through it. The lane is followed from the wall for 4.5 m, or straight in where there is none, in the `garage_fade` layer: nine slices, each with its `step`, which the map draws from the road's colour to almost nothing. The `garage` layer has a short line at each entrance, and the map puts its sign at the line's start. A car park with a name within 40 m has a sign of its own on the map, so no second one is drawn.
 
 ### Passages
 

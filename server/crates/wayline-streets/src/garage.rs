@@ -1,5 +1,5 @@
-//! The entrances to parking garages: a sign at the wall, and the driveway going on under the
-//! building, faint with a dashed line down each side.
+//! The entrances to parking garages: a sign at the wall, and the driveway going on a short way
+//! under the building, fading out from the road's colour.
 
 use crate::{
     Garage, Line, Point, Shape, Street, Ways,
@@ -10,8 +10,9 @@ use crate::{
 const MEETS: f64 = 1.0;
 /// How far past the wall a lane is followed.
 const FOLLOWED: f64 = 25.0;
-/// Without a lane past the wall, this much of the driveway is drawn.
-const STUB: f64 = 8.0;
+/// How far in from the wall the driveway fades out, in this many steps.
+const FADE: f64 = 4.5;
+pub(crate) const STEPS: usize = 9;
 /// How wide a driveway is taken to be where no lane says.
 const WIDTH: f64 = 4.7;
 /// A car park this near with a name has its own sign.
@@ -19,8 +20,8 @@ const OWN_SIGN: f64 = 40.0;
 
 #[derive(Debug, Default)]
 pub(crate) struct Entrances {
-    pub(crate) tint: Vec<Shape>,
-    pub(crate) sides: Vec<Line>,
+    /// The driveway under the building, a slice for each step of the fade, the wall's first.
+    pub(crate) fade: [Vec<Shape>; STEPS],
     pub(crate) signs: Vec<Point>,
 }
 
@@ -74,16 +75,22 @@ fn lane_on(at: Point, way: Point, ways: &Ways) -> Option<(Line, f64)> {
         })
 }
 
-/// Both sides of a line, `half` out from it.
-fn beside(line: &Line, half: f64) -> [Line; 2] {
-    [half, -half].map(|out| {
-        let ends = line.windows(2).filter_map(move |s| {
-            let way = unit(sub(s[1], s[0]))?;
-            let off = [-way[1], way[0]];
-            Some([along(s[0], off, out), along(s[1], off, out)])
-        });
-        ends.flatten().collect()
-    })
+/// The part of the lane that is under the building, from the wall nearest the entrance.
+fn under(part: &Line, at: Point, inside: &Cutter) -> Option<Line> {
+    let from_door = |line: &Line| line.first().map_or(f64::MAX, |p| length(sub(*p, at)));
+    inside
+        .clip(part, true)
+        .into_iter()
+        .map(|mut line| {
+            if line
+                .last()
+                .is_some_and(|p| length(sub(*p, at)) < from_door(&line))
+            {
+                line.reverse();
+            }
+            line
+        })
+        .min_by(|a, b| from_door(a).total_cmp(&from_door(b)))
 }
 
 pub(crate) fn entrances(ways: &Ways) -> Entrances {
@@ -94,7 +101,7 @@ pub(crate) fn entrances(ways: &Ways) -> Entrances {
     let rings = ways.buildings.iter().map(|ring| vec![ring.clone()]);
     let walls = union(&rings.collect());
     let inside = Cutter::new(&walls);
-    let mut drawn = Vec::new();
+    let mut drawn: [Vec<Shape>; STEPS] = Default::default();
     for garage in &ways.garages {
         let own = |p: &Point| length(sub(*p, garage.at)) < OWN_SIGN;
         if !ways.car_parks.iter().any(own) {
@@ -104,12 +111,20 @@ pub(crate) fn entrances(ways: &Ways) -> Entrances {
             continue;
         };
         let (part, width) = lane_on(garage.at, way, ways)
-            .unwrap_or_else(|| (vec![garage.at, along(garage.at, way, STUB)], WIDTH));
-        drawn.extend(stroke(&part, width));
-        for side in beside(&part, width / 2.0) {
-            out.sides.extend(inside.clip(&side, true));
+            .unwrap_or_else(|| (vec![garage.at, along(garage.at, way, FOLLOWED)], WIDTH));
+        let Some(part) = under(&part, garage.at, &inside) else {
+            continue;
+        };
+        let measured = Measured::new(&part);
+        #[allow(clippy::cast_precision_loss, reason = "a few steps")]
+        for (step, slices) in drawn.iter_mut().enumerate() {
+            let (from, to) = (step as f64, step as f64 + 1.0);
+            let slice = measured.between(from * FADE / STEPS as f64, to * FADE / STEPS as f64);
+            if slice.len() >= 2 {
+                slices.extend(stroke(&slice, width));
+            }
         }
     }
-    out.tint = intersection(&union(&drawn), &walls);
+    out.fade = drawn.map(|slices| intersection(&union(&slices), &walls));
     out
 }

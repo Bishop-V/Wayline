@@ -387,11 +387,10 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     ] {
         tile.layer(name, |tile, layer| tile.areas(layer, areas, &[]));
     }
-    tile.layer("garage_side", |tile, layer| {
-        shapes
-            .garage_side
-            .iter()
-            .for_each(|line| tile.line(layer, line, &[]));
+    tile.layer("garage_fade", |tile, layer| {
+        for (step, slices) in shapes.garage_fade.iter().enumerate() {
+            tile.areas(layer, slices, &[("step", &step.to_string())]);
+        }
     });
     // A short line that starts at the sign's place: the map puts a point symbol at its start.
     tile.layer("garage", |tile, layer| {

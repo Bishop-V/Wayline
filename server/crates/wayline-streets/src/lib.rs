@@ -222,8 +222,8 @@ pub struct Shapes {
     pub mouth: Vec<Shape>,
     /// Lanes, driveways and other service roads, outside the roadbed and the sidewalks.
     pub lane: Vec<Shape>,
-    /// The dashed sides of the driveways under garage entrances.
-    pub garage_side: Vec<Line>,
+    /// The driveways under garage entrances, a slice for each step of their fade.
+    pub garage_fade: [Vec<Shape>; garage::STEPS],
     /// Where the sign of a garage entrance goes.
     pub garage_sign: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
@@ -741,15 +741,6 @@ fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape>
         .collect()
 }
 
-/// All that shows faintly over buildings.
-fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>) -> Vec<Shape> {
-    if garages.is_empty() {
-        return passages;
-    }
-    passages.extend(garages);
-    union(&passages)
-}
-
 /// Works out the shapes.
 pub fn shapes(ways: &Ways) -> Shapes {
     let ways = &bends::curved(ways);
@@ -827,8 +818,8 @@ pub fn shapes(ways: &Ways) -> Shapes {
         slope: lowered.slope,
         tactile: lowered.tactile,
         road,
-        passage: covered(passages.covered, garages.tint),
-        garage_side: garages.sides,
+        passage: passages.covered,
+        garage_fade: garages.fade,
         garage_sign: garages.signs,
         mouth: difference(&passages.spare, &paved),
         sidewalk,
