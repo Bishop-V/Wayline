@@ -5,6 +5,8 @@
   { "name": "vancouver-yaletown", "map": "18/49.27516/-123.11275" },
   { "name": "new-westminster-carnarvon-10th", "map": "18.6/49.20060/-122.91550" },
   { "name": "new-westminster-royal-merivale", "map": "18/49.20790/-122.90640" },
+  { "name": "calgary-peace-bridge", "map": "18/51.05410/-114.07930" },
+  { "name": "calgary-peace-bridge-dark", "map": "18/51.05410/-114.07930", "dark": true },
   { "name": "calgary-downtown", "map": "18/51.04500/-114.05700" },
   { "name": "calgary-downtown-dark", "map": "18/51.04500/-114.05700", "dark": true },
   { "name": "vancouver-melville-bute", "map": "19.0/49.28775/-123.12430" },
@@ -44,7 +46,12 @@
   { "name": "vancouver-union-street-z16", "map": "16/49.27755/-123.09850" },
   { "name": "calgary-3rd-ave-parking", "map": "19.2/51.05582/-114.08525" },
   { "name": "calgary-10th-st-planters", "map": "19.8/51.05451/-114.08572" },
+  {"name":"calgary-princes-island-footbridge","map":"18.6/51.05590/-114.07027"},
+  { "name": "vancouver-stanley-park-footbridge", "map": "18.6/49.29695/-123.13535" },
+  { "name": "vancouver-stanley-park-footbridge-dark", "map": "18.6/49.29695/-123.13535", "dark": true },
   { "name": "vancouver-richards-smithe-rainbow-park", "map": "19.3/49.27905/-123.11930" },
+  { "name": "vancouver-henshaw-garages", "map": "19.6/49.28128/-123.12729" },
   { "name": "vancouver-viaducts-split", "map": "17.3/49.27745/-123.10100" },
-  { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true }
+  { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true },
+  { "name": "calgary-3rd-ave-unmarked", "map": "19.6/51.055410/-114.086070" }
 ]

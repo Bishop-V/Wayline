@@ -151,6 +151,7 @@ pub fn read(ways: &mut Ways, frame: Frame, tile: &[u8], x: u32, y: u32) -> anyho
         let of: fn(&mut Ways, Frame, &FeatureIn<'_>, Line) = match layer.name {
             b"roads" => file,
             b"buildings" => building,
+            b"water" => water,
             _ => continue,
         };
         for feature in layer.features() {
@@ -191,6 +192,10 @@ fn building(ways: &mut Ways, _: Frame, feature: &FeatureIn<'_>, line: Line) {
     }
 }
 
+fn water(ways: &mut Ways, _: Frame, _: &FeatureIn<'_>, line: Line) {
+    ways.below.push(line);
+}
+
 /// The width class of a street and which of two bridges is likelier on top, or nothing for what
 /// isn't a street. Ramps mostly fly over what they lead to.
 fn class(feature: &FeatureIn<'_>) -> Option<(&'static str, u8)> {
@@ -224,6 +229,10 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
             _ if lane => ways.lanes.push(street),
             _ => ways.streets.push(street),
         }
+        return;
+    }
+    if !tunnel && feature.text("kind") == "rail" {
+        ways.below.push(line);
         return;
     }
     if tunnel || feature.text("kind") != "path" {
@@ -410,15 +419,19 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     ] {
         tile.layer(name, |tile, layer| tile.areas(layer, areas, &[]));
     }
-    tile.layer("garage_side", |tile, layer| {
-        shapes
-            .garage_side
-            .iter()
-            .for_each(|line| tile.line(layer, line, &[]));
+    tile.layer("garage_fade", |tile, layer| {
+        for (step, slices) in shapes.garage_fade.iter().enumerate() {
+            tile.areas(layer, slices, &[("step", &step.to_string())]);
+        }
     });
     // A short line that starts at the sign's place: the map puts a point symbol at its start.
     tile.layer("garage", |tile, layer| {
         for [x, y] in &shapes.garage_sign {
+            tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
+        }
+    });
+    tile.layer("arrow_clear", |tile, layer| {
+        for [x, y] in &shapes.arrow_clear {
             tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
         }
     });
@@ -496,8 +509,10 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         }
     });
     tile.layer("span", |tile, layer| {
-        for span in &shapes.span {
-            tile.areas(layer, &span.shape, &[("level", span.level())]);
+        for span in shapes.span.iter().filter(|span| span.is_drawn()) {
+            let mut said = vec![("level", span.level())];
+            said.extend(span.narrow.then_some(("narrow", "1")));
+            tile.areas(layer, &span.shape, &said);
         }
     });
     tile.layer("deck", |tile, layer| {
@@ -509,7 +524,18 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         for path in &shapes.walkway {
             let mut said = style(path.kind.as_deref()).to_vec();
             said.extend(path.low.then_some(("level", "low")));
+            said.extend(path.railed.then_some(("rail", "1")));
+            said.extend(path.flat.then_some(("flat", "1")));
             tile.line(layer, &path.line, &said);
+        }
+    });
+    // The shadow of a footbridge, only along what it passes over.
+    tile.layer("walkway_shade", |tile, layer| {
+        for path in shapes.walkway.iter().filter(|path| path.over) {
+            let mut said = style(path.kind.as_deref()).to_vec();
+            said.extend(path.low.then_some(("level", "low")));
+            said.push(("rail", "1"));
+            tile.line(layer, &path.shade, &said);
         }
     });
     tile.layer("walkway_treads", |tile, layer| {
@@ -520,27 +546,34 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.treads(layer, &path.line, &said);
         }
     });
-    let spans = shapes.span.iter().map(|span| (span.level(), &span.edge));
+    let spans = shapes.span.iter().filter(|span| span.is_drawn());
+    let spans = spans.map(|span| (span.level(), span.narrow, span.over, &span.edge));
     let decks = shapes
         .bridge
         .iter()
-        .map(|deck| (numeral(deck.level), &deck.edge));
+        .map(|deck| (numeral(deck.level), false, true, &deck.edge));
     let sides: Vec<_> = spans.chain(decks).collect();
-    let edges = |tile: &Writer, layer: &mut LayerOut, level: &'static str, edge: &Edge| {
+    let edges = |tile: &Writer, layer: &mut LayerOut, level, narrow: bool, edge: &Edge| {
         for (line, faded) in edge.pieces(tile.frame.size / EXTENT) {
-            let said = [("level", level), ("faded", numeral(faded))];
+            let mut said = vec![("level", level), ("faded", numeral(faded))];
+            said.extend(narrow.then_some(("narrow", "1")));
             tile.line(layer, &line, &said);
         }
     };
     tile.layer("deck_edge", |tile, layer| {
-        for (level, side) in &sides {
-            side.iter().for_each(|edge| edges(tile, layer, level, edge));
+        for (level, narrow, _, side) in &sides {
+            side.iter()
+                .for_each(|edge| edges(tile, layer, *level, *narrow, edge));
         }
     });
     tile.layer("deck_shade", |tile, layer| {
-        for (level, side) in &sides {
+        // A footbridge over nothing has no shadow.
+        for (level, narrow, _, side) in sides
+            .iter()
+            .filter(|(_, narrow, over, _)| *over || !*narrow)
+        {
             let shaded = side.iter().flat_map(shaded);
-            shaded.for_each(|edge| edges(tile, layer, level, &edge));
+            shaded.for_each(|edge| edges(tile, layer, *level, *narrow, &edge));
         }
     });
     tile.out

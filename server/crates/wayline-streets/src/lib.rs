@@ -16,6 +16,8 @@
 //!    and are no part of the roadbed, and two bridges that cross without meeting stay two.
 
 mod bends;
+#[cfg(test)]
+mod corner_tests;
 mod crossing;
 mod curb;
 mod deck;
@@ -25,10 +27,12 @@ mod edges_tests;
 mod garage;
 #[cfg(test)]
 mod garage_tests;
+mod joint;
 mod kerb;
 pub mod markings;
 mod mend;
 mod mvt;
+mod over;
 mod passage;
 #[cfg(test)]
 mod passage_tests;
@@ -37,6 +41,9 @@ mod path_tests;
 mod plane;
 mod plaza;
 mod roadbed;
+mod rooftop;
+#[cfg(test)]
+mod rooftop_tests;
 mod shade;
 mod slab;
 mod source;
@@ -45,6 +52,9 @@ mod source_tests;
 #[cfg(test)]
 mod tests;
 pub mod tile;
+mod under;
+#[cfg(test)]
+mod under_tests;
 mod walkway;
 
 pub use deck::{Bridge, Edge, Span};
@@ -190,6 +200,9 @@ pub struct Ways {
     pub kerbs: Vec<Kerb>,
     /// The outlines of buildings on the ground, holes too.
     pub buildings: Vec<Line>,
+    /// The shores of water and the railway tracks on or above the ground: a footbridge over one of
+    /// them, or over a road, has a shadow.
+    pub below: Vec<Line>,
     /// Entrances to parking garages.
     pub garages: Vec<Garage>,
     /// Car parks that have a name, and so a sign of their own on the map.
@@ -227,10 +240,12 @@ pub struct Shapes {
     pub mouth: Vec<Shape>,
     /// Lanes, driveways and other service roads, outside the roadbed and the sidewalks.
     pub lane: Vec<Shape>,
-    /// The dashed sides of the driveways under garage entrances.
-    pub garage_side: Vec<Line>,
+    /// The driveways under garage entrances, a slice for each step of their fade.
+    pub garage_fade: [Vec<Shape>; garage::STEPS],
     /// Where the sign of a garage entrance goes.
     pub garage_sign: Vec<Point>,
+    /// Where one-way arrows are held off: over what their road runs under.
+    pub arrow_clear: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// The stretches of paths across squares that are made of something else than the square.
@@ -747,16 +762,25 @@ fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape>
 }
 
 /// All that shows faintly over buildings.
-fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>) -> Vec<Shape> {
-    if garages.is_empty() {
+fn covered(mut passages: Vec<Shape>, streets: Vec<Shape>) -> Vec<Shape> {
+    if streets.is_empty() {
         return passages;
     }
-    passages.extend(garages);
+    passages.extend(streets);
     union(&passages)
 }
 
 /// Works out the shapes.
 pub fn shapes(ways: &Ways) -> Shapes {
+    let ways = &Ways {
+        walkways: rooftop::leading(ways),
+        ..ways.clone()
+    };
+    // Before the bends are rounded, which would take the places where paths meet off each other.
+    let ways = &Ways {
+        walkways: under::stopped(ways),
+        ..ways.clone()
+    };
     let ways = &bends::curved(ways);
     let roadbed::Roadbed {
         road,
@@ -776,6 +800,10 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
     let crossing = crossing::crossings(ways, &Cutter::new(&road));
+    // One with no paint is only shown, faintly: nothing is built for it.
+    let (unmarked, crossing): (Vec<_>, Vec<_>) = crossing
+        .into_iter()
+        .partition(|crossing| crossing.style.as_deref() == Some("none"));
     let ends = crossing::walked_to(ways, &crossing);
     let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
@@ -804,6 +832,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         bridge,
         open,
     } = deck::bridges(ways, &road);
+    let under = under::under(ways, &bridge);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);
@@ -836,15 +865,16 @@ pub fn shapes(ways: &Ways) -> Shapes {
         square: plaza::squares(&ways.squares, &solid, &paved, &path),
         edge: edges(&paved, &solid),
         path,
-        crossing,
+        crossing: crossing.into_iter().chain(unmarked).collect(),
         lane: lane_ground(ways, &road, &paved),
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,
         road,
-        passage: covered(passages.covered, garages.tint),
-        garage_side: garages.sides,
+        passage: covered(passages.covered, under.covered),
+        garage_fade: garages.fade,
         garage_sign: garages.signs,
+        arrow_clear: under.arrows,
         mouth: difference(&passages.spare, &paved),
         sidewalk,
         joint,
