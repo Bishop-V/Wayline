@@ -9,8 +9,8 @@ use crate::{
     Deck, Line, Shape, Street, Ways,
     deck::apart,
     plane::{
-        Cutter, area, closed, difference, grow, intersection, length, line_length, smooth, start,
-        stroke, sub, union, unit,
+        Cutter, area, closed, difference, grow, grow_flat, intersection, length, line_length,
+        smooth, start, stroke, sub, union, unit,
     },
 };
 
@@ -25,7 +25,7 @@ const KEPT: f64 = 4.0;
 /// Two roads that fork are paved between until they are twice this far apart.
 const FORK: f64 = 3.0;
 /// Bare deck narrower than this beside a road is road too.
-const SLIVER: f64 = 1.6;
+const SLIVER: f64 = 1.0;
 /// Smaller bits of it than this, in square metres, are left alone.
 const CRUMB: f64 = 0.5;
 /// Road ends this near to another road join it.
@@ -155,7 +155,10 @@ pub(crate) fn between(
         out.entry(at).or_insert_with(|| {
             let on = decks.iter().zip(level).filter(|(_, other)| **other == at);
             let roads = streets(&on.map(|(deck, _)| deck.clone()).collect::<Vec<_>>());
-            intersection(&difference(&closed(&roads, FORK, NOSE), &roads), &near)
+            let mut gores = intersection(&difference(&closed(&roads, FORK, NOSE), &roads), &near);
+            // Closing leaves hairs along every edge it moves out and back: thousands of them.
+            gores.retain(|part| area(part) > CRUMB);
+            gores
         });
     }
     let filled: Vec<Shape> = out.values().flatten().cloned().collect();
@@ -170,11 +173,21 @@ pub(crate) fn between(
 /// are road, and the edge is right beside it.
 pub(crate) fn slivers(decks: &[Deck], paved: &[Shape], covered: &Vec<Shape>) -> Vec<Shape> {
     let mut roads = streets(decks);
-    roads.extend_from_slice(paved);
+    // Paving leaves specks of its own. Joining hundreds of them makes tens of thousands of points.
+    roads.extend(paved.iter().filter(|part| area(part) > CRUMB).cloned());
     let roads = union(&roads);
-    let bare = difference(covered, &roads);
-    let wide = grow(&grow(&bare, -SLIVER / 2.0), SLIVER / 2.0 + 0.05);
-    let beside = grow(&roads, 0.1);
+    let mut bare = difference(covered, &roads);
+    // Specks too small to matter are costly to shrink, and can stall it.
+    bare.retain(|part| area(part) > CRUMB);
+    // What stays of the bare deck shrunk by half a sliver, worked out from the outline and the
+    // roads: shrinking the ragged bare deck itself is slow, and can stall.
+    let half = SLIVER / 2.0;
+    let mut core = difference(&grow_flat(covered, -half), &grow_flat(&roads, half));
+    core.retain(|part| area(part) > CRUMB);
+    // Its many tiny steps make growing it back slow.
+    smooth(&mut core, 0.05);
+    let wide = grow_flat(&core, half + 0.05);
+    let beside = grow_flat(&roads, 0.1);
     difference(&bare, &wide)
         .into_iter()
         .filter(|part| area(part) > CRUMB && !intersection(&vec![part.clone()], &beside).is_empty())
