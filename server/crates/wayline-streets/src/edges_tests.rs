@@ -115,3 +115,61 @@ fn a_notch_in_an_edge_leaves_the_road_edge_even() {
     }
     about(north(&ways, 0.0), 6.5);
 }
+
+/// A quiet street bending between two lawns, as mapped: Dr. Carpenter Circle NW, Calgary.
+#[test]
+fn a_bend_between_lawns_takes_its_edges_from_them() {
+    let north = vec![
+        [19.4, 11.1],
+        [12.9, 7.5],
+        [11.9, 7.9],
+        [11.2, 7.5],
+        [10.6, 6.4],
+        [1.4, 3.0],
+        [-6.5, 1.0],
+        [-15.5, -0.2],
+        [-20.2, -0.3],
+        [-26.7, 0.4],
+        [-31.6, 1.3],
+        [-37.0, 3.2],
+        [-42.9, 6.0],
+        [-63.7, 18.8],
+    ];
+    let south = vec![
+        [-63.7, 9.4],
+        [-45.7, -1.7],
+        [-39.3, -4.1],
+        [-32.2, -5.8],
+        [-25.2, -6.9],
+        [-17.9, -6.7],
+        [-9.6, -5.8],
+        [2.0, -3.2],
+        [8.9, -0.9],
+        [19.2, 3.6],
+        [30.7, 11.1],
+    ];
+    let line = vec![
+        [-62.4, 13.9],
+        [-45.3, 3.6],
+        [-34.0, -1.5],
+        [-23.3, -3.2],
+        [-12.3, -3.2],
+        [0.1, -1.1],
+        [12.9, 3.4],
+        [27.5, 10.9],
+    ];
+    let ways = Ways {
+        streets: vec![Street { line, width: 13.5 }],
+        grass: vec![north, south],
+        ..Ways::default()
+    };
+    let road = shapes(&ways).road;
+    let road = Cutter::new(&road);
+    // Along the middle of the bend, the road ends where each lawn begins.
+    for (x, lawn_north, lawn_south) in [(-20.2, -0.3, -6.6), (-6.5, 1.0, -5.1), (1.4, 3.0, -3.4)] {
+        for (lawn, way) in [(lawn_north, -1.0), (lawn_south, 1.0)] {
+            assert!(road.holds([x, lawn + way * 0.6]), "{x} short of {lawn}");
+            assert!(!road.holds([x, lawn - way * 0.8]), "{x} over {lawn}");
+        }
+    }
+}

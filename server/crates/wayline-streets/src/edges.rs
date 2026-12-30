@@ -20,7 +20,10 @@ const GAP: usize = 4;
 const SMOOTHED: usize = 4;
 /// How nearly parallel to the road an edge runs: the cosine of the angle between them.
 const PARALLEL: f64 = 0.9;
-/// A side comes in at most this far, and at most this share of half the road,
+/// Grass takes a side in as far as this share of half the road: set widths are generous, and a
+/// quiet street between lawns is often half as wide. A sidewalk takes it in at most this far,
+const GRASS_IN: f64 = 0.3;
+/// and this share of half the road,
 const IN: (f64, f64) = (1.5, 0.3);
 /// and goes out at most this far and this share.
 const OUT: (f64, f64) = (2.0, 0.4);
@@ -208,18 +211,17 @@ fn bridge(found: &mut [Option<f64>], clear: &[bool]) {
 
 /// How far the road's edge moves out from `half` at each look: nothing where no edge counts.
 fn moves(found: &[Option<Hit>], clear: &[bool], half: f64) -> Vec<f64> {
-    let narrowest = (half - IN.0).max(half * (1.0 - IN.1));
     let widest = (half + OUT.0).min(half * (1.0 + OUT.1));
     let mut found: Vec<Option<f64>> = found
         .iter()
         .map(|hit| {
             let hit = (*hit)?;
-            let most = if hit.walk {
-                widest.min(half + SLIVER)
+            let range = if hit.walk {
+                (half - IN.0).max(half * (1.0 - IN.1))..=widest.min(half + SLIVER)
             } else {
-                widest
+                half * GRASS_IN..=widest
             };
-            (narrowest..=most).contains(&hit.far).then_some(hit.far)
+            range.contains(&hit.far).then_some(hit.far)
         })
         .collect();
     bridge(&mut found, clear);
