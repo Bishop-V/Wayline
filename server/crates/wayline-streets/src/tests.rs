@@ -1128,3 +1128,30 @@ fn a_path_under_a_bridge_outline_stays_and_one_over_a_square_goes() {
     };
     assert!((kept.line[0][1] - 8.0).abs() < 1.0);
 }
+
+#[test]
+fn a_footbridge_has_railings_and_a_shadow_only_over_something() {
+    let flags = |ways: Ways| {
+        let drawn = shapes(&ways);
+        assert!(!drawn.walkway.is_empty());
+        let railed = drawn.walkway.iter().all(|path| path.railed);
+        let over = drawn.walkway.iter().any(|path| path.over);
+        (railed, over)
+    };
+    let footbridge = || Ways {
+        walkways: vec![walkway(&[[-20.0, 0.0], [20.0, 0.0]])],
+        ..Ways::default()
+    };
+    assert_eq!(flags(footbridge()), (true, false));
+    // Over a road, and over rails or a shore.
+    let road = Ways {
+        streets: vec![street(&[[0.0, -50.0], [0.0, 50.0]])],
+        ..footbridge()
+    };
+    assert_eq!(flags(road), (true, true));
+    let rails = Ways {
+        below: vec![vec![[0.0, -50.0], [0.0, 50.0]]],
+        ..footbridge()
+    };
+    assert_eq!(flags(rails), (true, true));
+}

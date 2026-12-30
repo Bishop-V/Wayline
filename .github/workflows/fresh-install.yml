@@ -1,0 +1,90 @@
+name: Fresh install
+
+# Installs a server from nothing, with containers and the steps in server/RUNNING.md, for one small real area, then
+# asks it for the site, map tiles, a search and a place page (scripts/check-install.sh). Weekly and by hand, and on
+# pull requests that change the check itself. Not a required check.
+on:
+  schedule:
+    - cron: '43 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      area:
+        description: The area to build, as `wayline data areas list` names it. Empty uses the repository's INSTALL_AREA.
+        type: string
+      search:
+        description: What to search for in that area.
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/fresh-install.yml
+      - scripts/check-install.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fresh-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install from containers
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # A setting, not part of the code: any area the server can name works. The repository variables INSTALL_AREA and
+      # INSTALL_SEARCH change the weekly run.
+      AREA: ${{ inputs.area || vars.INSTALL_AREA || 'prince edward island' }}
+      SEARCH: ${{ inputs.search || vars.INSTALL_SEARCH || 'pharmacy' }}
+      COMPOSE_FILE: compose.yaml:compose.source.yaml:compose.check.yaml
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the pinned Rust toolchain
+        working-directory: server
+        run: rustup toolchain install
+      # The server builds the map data but not the web app, which a host takes from a release or builds elsewhere.
+      - run: npm ci
+      - name: Build the web app for a server with its own map data
+        run: npm run build
+        env:
+          WAYLINE_DATA: server
+          WAYLINE_BASEMAP: world
+      - name: Write the few files a host has
+        working-directory: server/deploy
+        run: |
+          mkdir -p settings
+          printf 'WAYLINE_DOMAIN=wayline.localhost\n' > .env
+          printf 'services:\n  wayline:\n    volumes:\n      - %s/dist:/srv/web:ro\n' "$GITHUB_WORKSPACE" > compose.check.yaml
+      - name: Build the image
+        working-directory: server/deploy
+        run: docker compose build
+      - name: wayline init
+        working-directory: server/deploy
+        run: >
+          docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline init --yes
+          --id wayline.localhost --name "Install check" --operator "CI" --contact "https://github.com/${{ github.repository }}"
+          --kind region --areas "$AREA" --web-root /srv/web
+      - name: wayline data sync
+        working-directory: server/deploy
+        run: docker compose run --rm --no-deps wayline data sync
+      - name: Start it
+        working-directory: server/deploy
+        run: |
+          docker compose up -d
+          # Caddy signs its own certificate for a .localhost name; the check trusts that authority.
+          for try in $(seq 1 60); do
+            docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/root.crt" 2>/dev/null \
+              && curl --silent --fail --cacert "$RUNNER_TEMP/root.crt" https://wayline.localhost/readyz >/dev/null && break
+            sleep 5
+          done
+          docker compose exec wayline wayline doctor || true
+      - name: Ask it what a visitor would
+        run: CURL_CA_BUNDLE="$RUNNER_TEMP/root.crt" scripts/check-install.sh https://wayline.localhost "$SEARCH"
+      - name: What the server said
+        if: failure()
+        working-directory: server/deploy
+        run: docker compose logs --tail 200
