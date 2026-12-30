@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-30:** Run `wayline data sync` once after upgrading, so that on-street bike lanes (`cycleway=*`, `cycleway:left=*`, `cycleway:right=*`, `cycleway:both=*`) show close in on the web map and in the Biking layer; the `street-markings` stage version bumped to `10` and reruns automatically ([Moving a server](../docs/migration.md#on-street-bike-lanes-in-the-street-markings)).
 - **2026-12-29:** Run `wayline data sync` once after upgrading, so that parking spots with clipped corners stop drawing extra lines across their open ends; the `street-markings` stage version bumped to `9` and reruns automatically ([Moving a server](../docs/migration.md#clipped-corner-parking-spot-lines)).
 - **2026-12-29:** Run `wayline data sync` once after upgrading, so that speed bumps (`traffic_calming=*`) show on the web map; the `micro-details` stage version bumped to `2` and reruns automatically ([Moving a server](../docs/migration.md#speed-bumps-on-the-map)).
 - **2026-12-28:** Run `wayline data sync` once after upgrading, so that the entrances to parking garages show; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#entrances-to-parking-garages)).
@@ -36,6 +37,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `street-markings` now includes on-street bike lanes from `cycleway=*` / `cycleway:left=*` / `cycleway:right=*` / `cycleway:both=*` tags, so the web map draws dedicated green-tinted bike lane bands flush inside the road edge close in and highlights them when the Biking layer is enabled.
 - `micro-details` now includes speed bumps (`traffic_calming=*`) with style and road-bearing properties so the web map draws matching pavement-aligned graphics and ground shapes for mapped speed tables and calming strips.
 - The street markings carry the entrances to underground and multi-storey car parks that OpenStreetMap maps, and close in the web map draws each with a small parking sign and its driveway going on under the building.
 - `wayline data sync` gathers manhole covers, planters, fountains and public bike parking (the `micro-details` stage) in `0.05°` grid cells beside the map, keeping tag-derived properties so the web map draws matching simple graphics close to street level.

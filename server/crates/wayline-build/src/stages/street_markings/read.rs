@@ -162,7 +162,10 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
                 let mut wanted = false;
                 let mut crossing = false;
                 for (key, value) in way.tags() {
-                    wanted |= LANE_KEYS.contains(&key) || key.starts_with("sidewalk");
+                    wanted |= LANE_KEYS.contains(&key)
+                        || key.starts_with("sidewalk")
+                        || key == "cycleway"
+                        || key.starts_with("cycleway:");
                     crossing |= matches!(key, "footway" | "cycleway") && value == "crossing";
                 }
                 let tag = |key: &str| way.tags().find(|(k, _)| *k == key).map(|(_, v)| v);
@@ -192,7 +195,12 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
                         || (sidewalk_sides(&tags) != [false, false]
                             && tags
                                 .get("highway")
-                                .is_some_and(|highway| CROSSED.contains(&highway.as_str())));
+                                .is_some_and(|highway| CROSSED.contains(&highway.as_str())))
+                        || (has_bike_lane_tag(&tags)
+                            && tags
+                                .get("highway")
+                                .and_then(|highway| Road::of(highway))
+                                .is_some());
                     if drawn {
                         mapped.roads.push((way.refs().collect(), tags));
                     }

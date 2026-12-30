@@ -66,7 +66,7 @@ function fakeMap(extraLayers: LayerSpecification[] = []) {
   };
 }
 
-const lines = ['wayline-layer-transit-metro', 'wayline-layer-biking'];
+const lines = ['wayline-layer-transit-metro', 'wayline-layer-biking', 'wayline-layer-biking-lanes'];
 
 test('transit and biking lines draw over the satellite pictures, whichever is turned on first', () => {
   const map = fakeMap();

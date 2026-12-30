@@ -56,5 +56,7 @@
   { "name": "vancouver-robson-square-stairs", "map": "20/49.282560/-123.121340" },
   { "name": "vancouver-dunsmuir-cambie", "map": "18.8/49.28095/-123.11205" },
   { "name": "calgary-centre-st-9-ave", "map": "18.0/51.04496/-114.06296" },
-  { "name": "calgary-3-st-5-ave", "map": "18.5/51.04856/-114.07076" }
+  { "name": "calgary-3-st-5-ave", "map": "18.5/51.04856/-114.07076" },
+  { "name": "vancouver-richards-777", "map": "19.2/49.28045/-123.11735" },
+  { "name": "vancouver-beatty-nelson", "map": "18.8/49.27725/-123.11440" }
 ]

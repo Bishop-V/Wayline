@@ -96,13 +96,15 @@ export function pathLayers(
     }, all('butt'))] : []),
     // An edge has no end, so none shows across a path that goes on in another line.
     line(`${id}_edge`, layer, {
-      'line-color': bridge ? ['case', railed, palette.footbridgeRail, palette.sidewalkEdge] : palette.sidewalkEdge,
+      'line-color': bridge
+        ? ['case', railed, palette.footbridgeRail, is(cycle), palette.bikeLaneEdge, palette.sidewalkEdge]
+        : ['case', is(cycle), palette.bikeLaneEdge, palette.sidewalkEdge],
       'line-width': bridge ? pathWidth((value) => ['+', ['case', is(trail), value * trailShare, value], ['case', railed, 3, 1.2]] as unknown as number)
         : width((value) => value + 1.2),
     }, all('butt')),
-    line(id, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', flat]] : of)),
+    line(id, layer, { 'line-color': ['case', is(cycle), palette.bikeLaneBand, palette.footpathBand], 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', flat]] : of)),
     // A footbridge's ends where the bridge does, with no round tip past its railings onto the path it leads to.
-    ...(bridge ? [line(`${id}_flat`, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('butt', ['all', of, flat]))] : []),
+    ...(bridge ? [line(`${id}_flat`, layer, { 'line-color': ['case', is(cycle), palette.bikeLaneBand, palette.footpathBand], 'line-width': width((value) => value) }, all('butt', ['all', of, flat]))] : []),
     line(`${id}_dots`, layer, { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
       { ...all('round', ['all', of, ['!', is([...cycle, ...steps, ...sidewalk])]]), minzoom: 17.5 }),
     // Each flight on its own, so none turns a corner.

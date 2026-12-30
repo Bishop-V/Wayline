@@ -61,6 +61,8 @@ export const sidewalkWidth: WidthStops = [[17, 7], [18, 14], [20, 56]];
 export const footpathWidthBand: WidthStops = [[17, 5.75], [18, 11.5], [20, 46]];
 /** Dedicated bike lanes shown cleanly on the default map. */
 export const bikeLaneWidth: WidthStops = [[13.5, 1], [15, 1.3], [16, 1.8], [17, 2.2], [18, 3], [20, 6]];
+/** On-street bike lane bands, about 1.4 m wide on the ground from zoom 17. */
+export const onStreetBikeLaneWidth: WidthStops = [[17, 3.5], [18, 7], [20, 28]];
 
 /**
  * How fast widths grow between two stops: the ground doubles in size with each zoom, so a street that doubles from one

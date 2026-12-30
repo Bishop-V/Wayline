@@ -1,9 +1,10 @@
 // Lane lines, lane arrows and crosswalks for the closest zooms, built from OpenStreetMap lane and crossing tags by
 // scripts/prepare-street-markings.mjs, in small grid cells and as one regional file.
 import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification, SymbolLayerSpecification } from 'maplibre-gl';
+import { mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 import { asset } from './region';
-import { roadWidth, widthAt, widthGrowth } from './map-detail';
+import { onStreetBikeLaneWidth, roadWidth, widthAt, widthGrowth } from './map-detail';
 import { cellLoader } from './map-cells';
 import { streetTilesSource, streetTilesZoom } from './street-tiles';
 
@@ -28,7 +29,7 @@ function streetMarkingColors(theme: Theme) {
 }
 
 /** Markings around a view. Each one is in every grid cell it touches, so the loader needs no margin. */
-export const streetMarkingsAround = cellLoader<{ marking: string; lanes?: number; road?: string; style?: string }>({
+export const streetMarkingsAround = cellLoader<{ marking: string; lanes?: number; road?: string; style?: string; side?: string }>({
   directory: 'street-markings', regionalFile: streetMarkingsFile, maxCells: 16, firstPointCells: false,
 });
 
@@ -42,6 +43,54 @@ const byRoad = (highway: string | number, local: string | number, major: string 
   ['match', ['get', 'road'], 'highway', highway, 'local', local, major] as ExpressionSpecification;
 // The road widths that the lines are spread across, at the zooms where the road width curves have their stops.
 const laneStops = [17, 18, 20];
+
+/**
+ * On-street bike lanes (`cycleway=*` / `cycleway:left=*` / `cycleway:right=*` / `cycleway:both=*`),
+ * drawn as a dedicated green-tinted band with crisp edges and a dashed centre stripe, flush inside
+ * the road edge from zoom 17.
+ */
+function bikeLaneMarkingLayers(theme: Theme): LayerSpecification[] {
+  const palette = mapPalette(theme);
+  const sideSign: ExpressionSpecification = ['match', ['get', 'side'], 'left', -1, 1];
+  const offsetAt = (zoom: number): ExpressionSpecification => {
+    const laneHalf = widthAt(onStreetBikeLaneWidth, zoom) / 2;
+    return ['*', sideSign, byRoad(
+      widthAt(roadWidth.highway, zoom) / 2 - laneHalf,
+      widthAt(roadWidth.local, zoom) / 2 - laneHalf,
+      widthAt(roadWidth.major, zoom) / 2 - laneHalf,
+    )];
+  };
+  const offset: ExpressionSpecification = [
+    'interpolate', widthGrowth, ['zoom'],
+    ...laneStops.flatMap((zoom) => [zoom, offsetAt(zoom)]),
+  ] as ExpressionSpecification;
+  const bandWidth = (extra: number): ExpressionSpecification => [
+    'interpolate', widthGrowth, ['zoom'],
+    ...onStreetBikeLaneWidth.flatMap(([zoom, width]) => [zoom, width + extra]),
+  ] as ExpressionSpecification;
+  const base = {
+    type: 'line',
+    source: streetMarkingsSource,
+    minzoom: streetTilesZoom,
+    filter: marking('bike_lane'),
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+  } as const;
+  return [
+    { ...base, id: 'street_bike_lanes_edge', paint: { 'line-color': palette.bikeLaneEdge, 'line-width': bandWidth(1.4), 'line-offset': offset } },
+    { ...base, id: 'street_bike_lanes', paint: { 'line-color': palette.bikeLaneBand, 'line-width': bandWidth(0), 'line-offset': offset } },
+    {
+      ...base,
+      id: 'street_bike_lanes_line',
+      paint: {
+        'line-color': palette.bikeLane,
+        'line-width': ['interpolate', widthGrowth, ['zoom'], 17, 0.8, 18, 1.2, 20, 3.2],
+        'line-dasharray': [4, 3],
+        'line-opacity': 0.7,
+        'line-offset': offset,
+      },
+    },
+  ] as LayerSpecification[];
+}
 
 /**
  * One layer for each line between lanes: the kth line sits k lane widths in from the road's left edge, as a share of
@@ -80,6 +129,7 @@ export function streetMarkingLayers(
 ): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
   return [
+    ...bikeLaneMarkingLayers(theme),
     ...laneLines(theme),
     {
       id: 'street_arrows', type: 'fill', source: streetMarkingsSource, minzoom: streetMarkingZoom.arrows, filter: marking('arrow'),
