@@ -226,6 +226,24 @@ const symbolPriority: Record<string, number> = {
   micro_speed_bumps: labelPriority.micro,
 };
 
+/**
+ * What is placed otherwise close in, where the map has the streets' own tiles and holds names off the ground that
+ * bridges hide: the bridges' names and arrows, then those boxes, then the names of the ground.
+ */
+const closePriority: Record<string, number> = {
+  names_clear_under: labelPriority.nameClear,
+  roads_oneway_bridge: labelPriority.bridgeArrow,
+  roads_oneway_local_bridge: labelPriority.bridgeArrow,
+  roads_oneway_access_bridge: labelPriority.bridgeArrow,
+  roads_labels_major_highway_bridge: labelPriority.highway,
+  roads_labels_major_bridge: labelPriority.arterial,
+  roads_labels_minor_bridge: labelPriority.bridgeName,
+  roads_labels_minor_access_bridge: labelPriority.bridgeName,
+  roads_labels_minor_trail_bridge: labelPriority.bridgeName,
+  roads_labels_minor_trail_close_bridge: labelPriority.bridgeName,
+  roads_labels_major_highway_close: labelPriority.groundHighway,
+  roads_labels_major_close: labelPriority.groundArterial,
+};
 
 /** The one-way arrows of the streets on the ground, which keep their place under the bridges. */
 const groundArrowLayers = new Set(['roads_oneway', 'roads_oneway_local', 'roads_oneway_access']);
@@ -614,6 +632,24 @@ function namesOffSquares(layers: LayerSpecification[], closeTiles: boolean) {
     { ...far, id: `${far.id}_close`, source: streetTilesSource, 'source-layer': 'path_name', minzoom: streetTilesZoom });
 }
 
+/**
+ * Close in, where the map holds names off the ground that bridges hide, the names on the bridges are layers of their
+ * own, placed before that. The ground's main roads are named after it close in, and as before further out.
+ */
+function namesOnBridges(layers: LayerSpecification[], closeTiles: boolean) {
+  if (!closeTiles) return;
+  for (let at = layers.length - 1; at >= 0; at--) {
+    const layer = layers[at] as SymbolLayerSpecification;
+    if (!/^roads_labels_(major|major_highway|minor|minor_access|minor_trail|minor_trail_close)$/.test(layer.id)) continue;
+    const filter = layer.filter as LegacyFilterSpecification;
+    const ground = { ...layer, filter: ['all', filter, ['!has', 'is_bridge']] } as SymbolLayerSpecification;
+    const main = /major/.test(layer.id);
+    layers.splice(at, 1,
+      ...(main ? [{ ...ground, maxzoom: streetTilesZoom }, { ...ground, id: `${layer.id}_close`, minzoom: streetTilesZoom }] : [ground]),
+      { ...layer, id: `${layer.id}_bridge`, filter: ['all', filter, ['has', 'is_bridge']] } as SymbolLayerSpecification);
+  }
+}
+
 /** The layers when they are wanted, or none. */
 function onlyIf(wanted: boolean, wantedLayers: LayerSpecification[]): LayerSpecification[] {
   return wanted ? wantedLayers : [];
@@ -856,6 +892,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   );
   pavedOverFarPaths(styled, lazyDetails);
   namesOffSquares(styled, lazyDetails);
+  namesOnBridges(styled, lazyDetails);
   // Keep service roads below all real streets by moving roads_link right before roads_minor.
   const linkIndex = styled.findIndex((layer) => layer.id === 'roads_link');
   const minorIndex = styled.findIndex((layer) => layer.id === 'roads_minor');
@@ -942,6 +979,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     sideStreetsLayer(palette.minor_far));
   startRoadsPastWorldView(styled);
   narrowUnderStreetTiles(styled, lazyDetails);
+  const priorities = { ...symbolPriority, ...(lazyDetails ? closePriority : {}) };
+  const priority = (id: string) => priorities[id] ?? labelPriority.water;
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
@@ -959,7 +998,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       ...styled.filter(layer => layer.type !== 'symbol' || groundArrowLayers.has(layer.id)),
       // MapLibre places symbols from the top of the style stack first.
       ...styled.filter(layer => layer.type === 'symbol' && !groundArrowLayers.has(layer.id)).sort((a, b) =>
-        (symbolPriority[b.id] ?? labelPriority.water) - (symbolPriority[a.id] ?? labelPriority.water)),
+        priority(b.id) - priority(a.id)),
     ],
   };
 }
