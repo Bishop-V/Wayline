@@ -27,6 +27,7 @@ mod garage_tests;
 mod joint;
 mod kerb;
 pub mod markings;
+mod mend;
 mod mvt;
 mod over;
 mod passage;
