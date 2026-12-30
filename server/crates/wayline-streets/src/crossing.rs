@@ -269,22 +269,22 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
         };
         let n = line.len();
         for (end, kerb, inner) in [(0, line[0], line[1]), (1, line[n - 1], line[n - 2])] {
+            let Some(way) = unit(sub(kerb, inner)) else {
+                continue;
+            };
+            if ends[end] != End::Sidewalk {
+                continue;
+            }
             // Where an island is mapped, so is the whole road: the curb comes to the kerb. Elsewhere
             // a crosswalk's end says where people step off, not how wide the street is all along,
             // and its paint goes on to the curb instead.
-            if ends[end] == End::Sidewalk
-                && ends[1 - end] == End::Kerb
-                && let Some(way) = unit(sub(kerb, inner))
-            {
+            if ends[1 - end] == End::Kerb {
                 out.past.push((rounded_box(kerb, way, BACK), way, kerb));
                 let long = line_length(&line).max(ROUNDED * 2.0 + 0.5);
                 out.add.extend(rounded_box(kerb, [-way[0], -way[1]], long));
             }
             // An end that its paint could not reach a curb from: the curb comes to it.
-            if ends[end] == End::Sidewalk
-                && let Some(way) = unit(sub(kerb, inner))
-                && goes_on_past(road, kerb, way)
-            {
+            if goes_on_past(road, kerb, way) {
                 out.past.push((rounded_box(kerb, way, BACK), way, kerb));
             }
         }
@@ -353,6 +353,40 @@ fn straightened(line: &[Point]) -> Line {
     out
 }
 
+/// Each part the way the line from `start` goes, and the parts in that order.
+fn in_order(mut parts: Vec<Line>, start: Point) -> Vec<Line> {
+    let from_start = |p: Point| length(sub(p, start));
+    for part in &mut parts {
+        if from_start(part[0]) > from_start(part[part.len() - 1]) {
+            part.reverse();
+        }
+    }
+    parts.sort_by(|a, b| from_start(a[0]).total_cmp(&from_start(b[0])));
+    parts
+}
+
+/// What a crossing's mapped end says about where its paint ends.
+struct Goes {
+    /// Another piece goes on from it.
+    on: bool,
+    /// It is mapped at a kerb or a sidewalk.
+    kerb: bool,
+}
+
+impl Goes {
+    /// Where the paint that the road carries to the mapped end at `tip` ends, and how much of it
+    /// is then left off as a gutter.
+    fn to(&self, road: &Cutter, tip: Point, way: Point, gutter: f64) -> (Point, f64) {
+        if self.on {
+            return (tip, 0.0);
+        }
+        match clear_ahead(road, tip, way) {
+            Some(clear) => (along(tip, way, clear - GUTTER), 0.0),
+            None => (tip, if self.kerb { gutter } else { 0.0 }),
+        }
+    }
+}
+
 /// The paint of a mapped crossing: what of its line is on the road, a gutter short of each kerb.
 /// So it stops at the road's edge where the road is narrower than mapped, and at an island in it.
 /// An end that the map says nothing about goes out to a curb that is just ahead.
@@ -360,15 +394,7 @@ fn painted(line: &Line, kerbs: [bool; 2], goes_on: [bool; 2], road: &Cutter) -> 
     let whole = straightened(line);
     let long = line_length(&whole);
     let ends = tips(&whole);
-    let mut parts = road.clip(&whole, true);
-    // Each part the way the line goes, and the parts in that order.
-    let from_start = |p: Point| length(sub(p, ends[0]));
-    for part in &mut parts {
-        if from_start(part[0]) > from_start(part[part.len() - 1]) {
-            part.reverse();
-        }
-    }
-    parts.sort_by(|a, b| from_start(a[0]).total_cmp(&from_start(b[0])));
+    let mut parts = in_order(road.clip(&whole, true), ends[0]);
     if parts.iter().map(|part| line_length(part)).sum::<f64>() < long * 0.5 {
         return Vec::new();
     }
@@ -381,21 +407,18 @@ fn painted(line: &Line, kerbs: [bool; 2], goes_on: [bool; 2], road: &Cutter) -> 
         let n = out.len();
         // Where the road is cut inside the line, the paint stops a gutter short of the island.
         let mut back = [gutter, gutter];
-        for (end, tip, inner, outer) in [(0, 0, 1, first_end), (1, n - 1, n - 2, last_end)] {
+        let tips = [(0, 0, 1, first_end), (1, n - 1, n - 2, last_end)];
+        for (end, tip, inner, outer) in tips {
             // Within a hand of the mapped end, the road goes all the way to it.
             if !outer || length(sub(out[tip], ends[end])) > 0.05 {
                 continue;
             }
-            back[end] = 0.0;
-            if goes_on[end] {
-                continue;
-            }
             let way = unit(sub(out[tip], out[inner]))?;
-            match clear_ahead(road, out[tip], way) {
-                Some(clear) => out[tip] = along(out[tip], way, clear - GUTTER),
-                None if kerbs[end] => back[end] = gutter,
-                None => {}
-            }
+            let goes = Goes {
+                on: goes_on[end],
+                kerb: kerbs[end],
+            };
+            (out[tip], back[end]) = goes.to(road, out[tip], way, gutter);
         }
         trimmed(&out, back[0], back[1])
     };
