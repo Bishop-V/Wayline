@@ -14,6 +14,7 @@ import { sideStreetsSource } from './side-streets';
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { railLineColor, railLinesOnce } from './rail-lines';
+import { layoutRailLines, railLineCoverage } from './rail-line-layout';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import {
@@ -303,14 +304,15 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         id: 'rail-lines', type: 'line', source: 'rail-lines', minzoom: transitLinesMinZoom,
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          // A touch wider than the map's own metro lines, to cover the ones under it.
           'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 13, 4.5, 16, 6],
+          'line-offset': ['*', ['coalesce', ['get', 'offset'], 0], ['interpolate', ['linear'], ['zoom'], 10, 2.5, 13, 4.5, 16, 6]],
           'line-color': railLineColor(theme === 'dark'),
         },
         // Under the map's names, which stay readable where a line runs beneath them.
       }, map.getStyle().layers.find((layer) => layer.type === 'symbol' && layer.source === 'basemap')?.id ?? 'active-route-outline');
       void railLinesOnce().then((lines) => {
-        (map.getSource('rail-lines') as GeoJSONSource | undefined)?.setData(lines);
+        (map.getSource('rail-lines') as GeoJSONSource | undefined)?.setData(layoutRailLines(lines));
+        overlays.setRailCoverage(railLineCoverage(lines));
       }).catch(() => undefined);
     }
     map.setLayoutProperty('rail-lines', 'visibility', showTrains ? 'visible' : 'none');

@@ -65,15 +65,16 @@ function terrain(dark: boolean): Overlay | undefined {
 /** From a city's own zoom. Any further out, the lines bunch into a blot over its name. */
 export const transitLinesMinZoom = 10;
 
+const transitMetroKinds: ExpressionSpecification = ['in', ['get', 'kind_detail'], ['literal', ['subway', 'light_rail', 'tram', 'monorail', 'funicular']]];
+export const transitMetroFilter: ExpressionSpecification = ['all', ['==', ['get', 'kind'], 'rail'], transitMetroKinds, ['!', ['has', 'service']]];
+
 /** Coloured lines are for running track. Plain railways, yards and sidings stay as the map's own pale tracks. */
 function transit(): Overlay {
-  const metro: ExpressionSpecification = ['in', ['get', 'kind_detail'], ['literal', ['subway', 'light_rail', 'tram', 'monorail', 'funicular']]];
   const metroColor: ExpressionSpecification = ['match', ['get', 'kind_detail'],
     'subway', '#3c6bd8', 'light_rail', '#d13f52', 'tram', '#1d9a6c', 'monorail', '#8e56c2', '#c06a1d'];
-  const running: ExpressionSpecification = ['all', ['==', ['get', 'kind'], 'rail'], metro, ['!', ['has', 'service']]];
   return { layers: [{ place: 'ground', spec: {
     id: overlayId('transit-metro'), type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: transitLinesMinZoom,
-    filter: running, layout: { 'line-join': 'round', 'line-cap': 'round' },
+    filter: transitMetroFilter, layout: { 'line-join': 'round', 'line-cap': 'round' },
     // A solid line with no casing, one stroke where the two tracks run together at city level.
     paint: { 'line-color': metroColor, 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 13, 4, 16, 5.5] },
   } }] };

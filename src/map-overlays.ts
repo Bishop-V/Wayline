@@ -2,12 +2,12 @@
 // Street photos coverage, wildfires, air quality and the travel time area. Everything here is added on top of
 // whatever style is loaded, and added again after a theme change reloads the style.
 import type { GeoJSONSource, LayerSpecification, Map as MapLibreMap, PointLike } from 'maplibre-gl';
-import type { Feature, FeatureCollection, Point as GeoJSONPoint } from 'geojson';
+import type { Feature, FeatureCollection, MultiPolygon, Point as GeoJSONPoint } from 'geojson';
 import type { Theme } from './map-palette';
 import { pinLayerIds } from './map-pin-layer';
 import { airGrid, aqiBand, airQualityAt, defaultLayers, layerSources, sampleGrid, streetPhotoLink } from './map-layers';
 import type { MapLayerState } from './map-layers';
-import { isOverlay, overlay, overlayId as id } from './map-overlay-style';
+import { isOverlay, overlay, overlayId as id, transitMetroFilter } from './map-overlay-style';
 import type { OverlayName } from './map-overlay-style';
 import { mainRoadsSource } from './map-style';
 import { sideStreetsSource } from './side-streets';
@@ -22,6 +22,7 @@ export type TravelArea = FeatureCollection;
 export type MapOverlays = {
   set(state: MapLayerState): void;
   setTravelTime(area?: TravelArea): void;
+  setRailCoverage(coverage?: Feature<MultiPolygon>): void;
   /** True when the press landed on something a layer handles itself, like Street photos coverage. */
   click(point: PointLike): boolean;
 };
@@ -29,6 +30,7 @@ export type MapOverlays = {
 export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOverlays {
   let state: MapLayerState = { ...defaultLayers };
   let travel: TravelArea | undefined;
+  let railCoverage: Feature<MultiPolygon> | undefined;
   let air: FeatureCollection<GeoJSONPoint, { aqi: number; color: string; radius: number }> = { type: 'FeatureCollection', features: [] };
   // The text colours a layer had before satellite turned them white, so default can put them back.
   // Paint values of any shape go straight back in, so they are kept untyped.
@@ -157,11 +159,18 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     if (!state.biking) for (const layer of bikeParkingLayerIds) setVisible(layer, false);
   }
 
+  function applyTransitMask() {
+    const layerId = id('transit-metro');
+    if (!map.getLayer(layerId)) return;
+    map.setFilter(layerId, railCoverage ? ['all', transitMetroFilter, ['!', ['within', railCoverage]]] : transitMetroFilter);
+  }
+
   function apply() {
     if (!map.isStyleLoaded() && !map.getStyle()) return;
     show('terrain', state.terrain);
     applySatellite();
     show('transit', state.transit);
+    applyTransitMask();
     applyBiking();
     show('streetPhotos', state.streetPhotos);
     show('wildfires', state.wildfires);
@@ -186,6 +195,10 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     setTravelTime(area) {
       travel = area;
       if (map.getStyle()) applyTravelTime();
+    },
+    setRailCoverage(coverage) {
+      railCoverage = coverage;
+      if (map.getStyle()) applyTransitMask();
     },
     click(point) {
       if (!state.streetPhotos) return false;

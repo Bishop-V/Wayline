@@ -42,12 +42,15 @@ function fakeMap(extraLayers: LayerSpecification[] = []) {
     getSource: (id: string) => sources.get(id), addSource: (id: string, source: object) => sources.set(id, source),
     removeSource: (id: string) => sources.delete(id),
     getPaintProperty: () => undefined, setPaintProperty() {}, getProjection: () => undefined, setProjection() {},
+    setFilter(id: string, filter: unknown) { const layer = find(id) as any; if (layer) layer.filter = filter; },
     getLayoutProperty: (id: string, name: string) => (find(id) as any)?.layout?.[name],
     setLayoutProperty(id: string, name: string, value: unknown) { const layer = find(id) as any; layer.layout = { ...layer.layout, [name]: value }; },
   };
   const overlays = createMapOverlays(map as unknown as MapLibreMap, () => 'light');
   return {
     show: (state: Partial<MapLayerState>) => overlays.set({ ...defaultLayers, ...state }),
+    setRailCoverage: (coverage?: Parameters<typeof overlays.setRailCoverage>[0]) => overlays.setRailCoverage(coverage),
+    layerFilter: (id: string) => (find(id) as { filter?: unknown } | undefined)?.filter,
     shown: () => layers.filter((layer) => layer.layout?.visibility !== 'none').map(({ id }) => id),
   };
 }
@@ -119,4 +122,22 @@ test('the transit layer colours running metro and tram track only', async () => 
       assert.equal(draws({ kind: 'rail', kind_detail: 'rail' }), false, spec.id);
     }
   }
+});
+
+test('rail coverage masks the basemap transit fallback where mapped rail lines cover the network', () => {
+  const map = fakeMap();
+  const coverage = {
+    type: 'Feature' as const,
+    properties: {},
+    geometry: {
+      type: 'MultiPolygon' as const,
+      coordinates: [[[[-114.2, 50.9], [-113.9, 50.9], [-113.9, 51.2], [-114.2, 51.2], [-114.2, 50.9]]]],
+    },
+  };
+  map.show({ transit: true });
+  const unfiltered = map.layerFilter('wayline-layer-transit-metro');
+  map.setRailCoverage(coverage);
+  assert.deepEqual(map.layerFilter('wayline-layer-transit-metro'), ['all', unfiltered, ['!', ['within', coverage]]]);
+  map.setRailCoverage(undefined);
+  assert.deepEqual(map.layerFilter('wayline-layer-transit-metro'), unfiltered);
 });
