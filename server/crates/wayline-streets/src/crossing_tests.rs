@@ -21,6 +21,7 @@ fn richards_and_smithe() -> Ways {
     let path = |line: &[Point], footing| Path {
         line: line.to_vec(),
         footing,
+        surface: None,
     };
     let crossing = |line: &[Point]| Crossing {
         line: line.to_vec(),
