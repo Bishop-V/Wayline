@@ -449,6 +449,25 @@ test('“Save to a list” fits on screen, and Escape closes only it', async ({ 
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
 });
 
+test('“Save to a list” keeps Done on screen as lists are added, and the lists scroll', async ({ page }, testInfo) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  await detail.getByRole('button', { name: /^Save/ }).first().click();
+  const picker = page.getByRole('dialog', { name: /^Save Harbour Light Cafe to a list/ });
+  const name = picker.getByRole('textbox', { name: 'New list name' });
+  for (let number = 1; number <= 8; number++) {
+    await name.fill(`Weekend ${number}`);
+    await name.press('Enter');
+    await expect(picker.getByRole('status')).toHaveText(`Saved to Weekend ${number}.`);
+  }
+  await onScreen(page, picker);
+  await onScreen(page, picker.getByRole('button', { name: 'Done' }));
+  await onScreen(page, picker.getByRole('checkbox', { name: /Weekend 8/ }));
+  const scrolls = await picker.getByRole('list').evaluate((list) => list.scrollHeight > list.clientHeight);
+  expect(scrolls, 'the lists scroll').toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('save-picker-many-lists.png') });
+});
+
 test('the lists in the Saved panel have their icon beside the name, not lower or touching it', async ({ page }, testInfo) => {
   await openTown(page);
   await page.evaluate(() => document.querySelector<HTMLElement>('[data-view-link="saved"]')?.click());

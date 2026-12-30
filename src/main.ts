@@ -287,6 +287,7 @@ const savedLists = savedListsView({
   syncMode: () => listsSynced,
   panel: byId('saved-lists'),
   status: savedStatus,
+  note: byId('saved-note'),
   open: (place) => void selectPlace(place, true, undefined, true, savedPlaceDetails),
   changed() {
     pushSavedPins();
