@@ -188,9 +188,11 @@ fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<Hit> {
         .min_by(|a, b| a.far.total_cmp(&b.far))
 }
 
-/// Whether two finds this many looks apart, this much further out, are one edge with a gap.
-fn bridges(apart: usize, further: f64) -> bool {
-    (2..=GAP + 1).contains(&apart) && further.abs() <= EVEN * 2.0
+/// Whether two finds this much further out, with these looks between them, are one edge with a gap.
+fn bridges(further: f64, between: &[bool]) -> bool {
+    (2..=GAP + 1).contains(&between.len())
+        && further.abs() <= EVEN * 2.0
+        && between.iter().all(|clear| *clear)
 }
 
 /// Fills the short gaps in what was found, such as where an edge has a notch, along a straight
@@ -200,8 +202,7 @@ fn bridge(found: &mut [Option<f64>], clear: &[bool]) {
     for at in 0..found.len() {
         let Some(next) = found[at] else { continue };
         if let Some((from, was)) = last
-            && bridges(at - from, next - was)
-            && clear[from..at].iter().all(|clear| *clear)
+            && bridges(next - was, &clear[from..at])
         {
             #[allow(clippy::cast_precision_loss, reason = "a few looks")]
             for (i, gap) in found.iter_mut().enumerate().take(at).skip(from + 1) {
@@ -232,35 +233,30 @@ fn goes_on(last: Option<f64>, next: Option<f64>) -> bool {
 
 /// What was found, as moves out from `half`, where an edge runs for [`GOOD`] looks or more.
 fn long_runs(found: &[Option<f64>], half: f64) -> Vec<f64> {
-    let mut out = vec![0.0; found.len()];
-    let mut first = 0;
-    for at in 1..=found.len() {
-        if goes_on(found[at - 1], found.get(at).copied().flatten()) {
-            continue;
-        }
-        if at - first >= GOOD {
-            for (by, d) in out[first..at].iter_mut().zip(&found[first..at]) {
-                *by = d.map_or(0.0, |d| d - half);
-            }
-        }
-        first = at;
+    found
+        .chunk_by(|last, next| goes_on(*last, *next))
+        .flat_map(|run| {
+            let counts = run.len() >= GOOD;
+            run.iter()
+                .map(move |d| d.filter(|_| counts).map_or(0.0, |d| d - half))
+        })
+        .collect()
+}
+
+/// One pass of smoothing over the moves, ends left as they are.
+fn blur(out: &mut [f64]) {
+    let rough = out.to_vec();
+    for (i, three) in rough.windows(3).enumerate() {
+        out[i + 1] = (three[0] + three[1] * 2.0 + three[2]) / 4.0;
     }
-    out
 }
 
 /// Smooths the moves within the edges found only: nothing moves where there is none.
 fn smooth(out: &mut [f64]) {
     let still: Vec<bool> = out.iter().map(|by| *by == 0.0).collect();
-    for _ in 0..SMOOTHED {
-        let rough = out.to_vec();
-        for (i, three) in rough.windows(3).enumerate() {
-            out[i + 1] = (three[0] + three[1] * 2.0 + three[2]) / 4.0;
-        }
-    }
+    (0..SMOOTHED).for_each(|_| blur(out));
     for (by, still) in out.iter_mut().zip(still) {
-        if still {
-            *by = 0.0;
-        }
+        *by = if still { 0.0 } else { *by };
     }
 }
 
