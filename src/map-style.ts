@@ -8,7 +8,7 @@ import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import {
-  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetTilesSource,
+  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetPathSurfaces, streetTilesSource,
   streetTilesSpec, streetTilesZoom, trailShare,
 } from './street-tiles';
 import { mapLabelLanguage } from './language';
@@ -109,12 +109,16 @@ function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPal
       filter: ['all', base, membership] } as LayerSpecification;
   }
   if (id === 'roads_oneway') {
-    const oneway: LegacyFilterSpecification = ['all', ['==', 'oneway', 'yes'], notTunnel];
-    return [
-      band('', 16, ['in', 'kind', ...mainRoadKinds], oneway),
-      band('_local', roadBands.local.arrowZoom, localRoad, oneway),
-      band('_access', roadBands.access.arrowZoom, accessRoad, oneway),
-    ];
+    // The ground's arrows are drawn under the bridges and a bridge's own over them, so none shows through a deck.
+    const arrows = (suffix: string, bridge: LegacyFilterSpecification) => {
+      const oneway: LegacyFilterSpecification = ['all', ['==', 'oneway', 'yes'], notTunnel, bridge];
+      return [
+        band(suffix, 16, ['in', 'kind', ...mainRoadKinds], oneway),
+        band('_local' + suffix, roadBands.local.arrowZoom, localRoad, oneway),
+        band('_access' + suffix, roadBands.access.arrowZoom, accessRoad, oneway),
+      ];
+    };
+    return [...arrows('', ['!has', 'is_bridge']), ...arrows('_bridge', ['has', 'is_bridge'])];
   }
   // Paths and trails keep their own name colours; streets and lanes turn white close in.
   const street = (named: LayerSpecification) => closeLabel(named, palette);
@@ -202,6 +206,9 @@ const symbolPriority: Record<string, number> = {
   roads_oneway: labelPriority.arrow,
   roads_oneway_local: labelPriority.arrow,
   roads_oneway_access: labelPriority.arrow,
+  roads_oneway_bridge: labelPriority.arrow,
+  roads_oneway_local_bridge: labelPriority.arrow,
+  roads_oneway_access_bridge: labelPriority.arrow,
   // The signs painted on parking spots are part of the ground, so everything else goes over them.
   [spotSignLayer]: labelPriority.arrow + 1,
   // A ferry route's name gives way to every other.
@@ -218,6 +225,9 @@ const symbolPriority: Record<string, number> = {
   micro_speed_bumps: labelPriority.micro,
 };
 
+
+/** The one-way arrows of the streets on the ground, which keep their place under the bridges. */
+const groundArrowLayers = new Set(['roads_oneway', 'roads_oneway_local', 'roads_oneway_access']);
 
 const featureZoom: Record<string, number> = {
   roads_rail: mapDetail.rail,
@@ -380,6 +390,13 @@ const railTicks = { length: 8, thickness: 1.5, every: 27, zoom: 13.5 };
 const isMainlineRail: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'rail'];
 const raisedCasings = ['roads_major_casing_early', 'roads_highway_casing_early'];
 const stackedRoad = /^roads_(?:bridges|tunnels)_/;
+
+/** What footpaths are made of. Phones have no street tiles, so theirs is a line of its own from the street markings. */
+function pathSurfaces(palette: ReturnType<typeof mapPalette>, web: boolean): LayerSpecification[] {
+  if (web) return streetPathSurfaces(palette);
+  return surfaceLayers({ id: 'path_surface', type: 'line', source: streetMarkingsSource, minzoom: streetTilesZoom,
+    filter: ['all', ['==', ['get', 'marking'], 'path'], ['==', ['get', 'path'], 'footpath']] }, palette, 'footpath');
+}
 
 /**
  * `webPins` is false for the native apps, which draw the basemap's own sprite icons for places.
@@ -811,7 +828,6 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     minzoom: roadBands.sidewalk.zoom, filter: ['==', ['get', 'marking'], 'sidewalk'] };
   const ground = (id: string, source: string, minzoom: number, ...filter: ExpressionSpecification[]): LineLayerSpecification =>
     ({ id, type: 'line', source, minzoom, filter: ['all', ...filter] });
-  const isPath = (path: string): ExpressionSpecification => ['==', ['get', 'path'], path];
   const basemapFootpaths = lazyDetails ? [] : footpathLayers({ ...mapped, filter: mappedFootpaths }, palette, 'footpath', {
     flatFilter: ['all', mappedFootpaths, ['!=', 'kind_detail', 'steps']] as unknown as ExpressionSpecification,
     stepsFilter: ['all', mappedFootpaths, ['==', 'kind_detail', 'steps']] as unknown as ExpressionSpecification,
@@ -827,8 +843,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...(lazyDetails ? [...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
     ...pedestrianEdges,
     ...footpathFills,
-    ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetTilesZoom,
-      ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette, 'footpath'),
+    ...pathSurfaces(palette, lazyDetails),
     ...onlyIf(lazyDetails, squareLayers(theme)),
     // What a square has laid into it in something else.
     ...onlyIf(lazyDetails, surfaceLayers(ground('square_paths', streetTilesSource, streetTilesZoom, ['has', 'surface']), palette, 'footpath')
@@ -876,7 +891,10 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const isBuilding = ({ id }: LayerSpecification) => id === 'buildings' || id === 'building_parts';
   const buildings = styled.filter(isBuilding);
   const uncovered = styled.filter((layer) => !isBuilding(layer));
-  uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0, ...buildings, ...streetPassageLayers(palette, lazyDetails));
+  const groundArrows = uncovered.filter(({ id }) => groundArrowLayers.has(id));
+  for (const layer of groundArrows) takeLayer(uncovered, layer.id);
+  uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0,
+    ...groundArrows, ...buildings, ...streetPassageLayers(palette, lazyDetails));
   styled.splice(0, styled.length, ...uncovered);
   styled.push(...arrowClearLayers());
   // Routes run over the water and under every bridge, pier, road and name.
@@ -933,9 +951,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
     layers: [
-      ...styled.filter(layer => layer.type !== 'symbol'),
+      ...styled.filter(layer => layer.type !== 'symbol' || groundArrowLayers.has(layer.id)),
       // MapLibre places symbols from the top of the style stack first.
-      ...styled.filter(layer => layer.type === 'symbol').sort((a, b) =>
+      ...styled.filter(layer => layer.type === 'symbol' && !groundArrowLayers.has(layer.id)).sort((a, b) =>
         (symbolPriority[b.id] ?? labelPriority.water) - (symbolPriority[a.id] ?? labelPriority.water)),
     ],
   };

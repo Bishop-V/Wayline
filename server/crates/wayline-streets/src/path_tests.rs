@@ -7,6 +7,7 @@ fn a_bike_path_mapped_in_parts_has_one_line_but_for_where_three_meet() {
     let part = |line: [Point; 2]| Path {
         line: line.to_vec(),
         footing: Footing::Cycle,
+        surface: None,
     };
     let mut ways = Ways {
         // The second part runs the other way.
@@ -26,6 +27,7 @@ fn bike_paths_side_by_side_have_one_line_and_those_that_cross_keep_theirs() {
     let path = |line: &[Point]| Path {
         line: line.to_vec(),
         footing: Footing::Cycle,
+        surface: None,
     };
     let drawn = shapes(&Ways {
         paths: vec![
@@ -38,4 +40,39 @@ fn bike_paths_side_by_side_have_one_line_and_those_that_cross_keep_theirs() {
     assert_eq!(drawn.path.len(), 3);
     let along: f64 = drawn.cycle.iter().map(|line| line_length(line)).sum();
     assert!((along - 190.0).abs() < 1.0, "{along}");
+}
+
+#[test]
+fn a_surface_is_on_the_path_itself_and_the_path_is_cut_where_it_changes() {
+    // The basemap's line, and the two mapped beside it, each a little off.
+    let paved = |line: &[Point], surface: &str| crate::Styled {
+        of: line.to_vec(),
+        style: Some(surface.to_owned()),
+    };
+    let drawn = shapes(&Ways {
+        paths: vec![Path {
+            line: vec![[0.0, 0.0], [60.0, 0.0]],
+            footing: Footing::Foot,
+            surface: None,
+        }],
+        surfaced_paths: vec![
+            paved(&[[0.0, 1.2], [30.0, 1.2]], "asphalt"),
+            paved(&[[30.0, -1.2], [60.0, -1.2]], "gravel"),
+            // One that only crosses says nothing about it.
+            paved(&[[15.0, -20.0], [15.0, 20.0]], "brick"),
+        ],
+        ..Ways::default()
+    });
+    let made: Vec<_> = drawn
+        .path
+        .iter()
+        .map(|path| (path.surface.as_deref(), line_length(&path.line).round()))
+        .collect();
+    assert_eq!(made, [(Some("asphalt"), 30.0), (Some("gravel"), 30.0)]);
+    assert!(
+        drawn
+            .path
+            .iter()
+            .all(|path| path.line.iter().all(|p| p[1] == 0.0))
+    );
 }
