@@ -177,6 +177,7 @@ export function streetGroundLayers(palette: Palette, lots: LayerSpecification[] 
     area('street_mouth', 'mouth', palette.earth),
     area('street_road', 'road', palette.streetClose),
     ...lots,
+    area('street_bump', 'bump', palette.speedBump),
     line('street_sidewalk_edge', 'edge', { 'line-color': palette.sidewalkEdge, 'line-width': 1.6 }),
     area('street_sidewalk', 'sidewalk', surface(palette, 0, palette.sidewalk)),
     area('street_kerb', 'kerb', palette.kerbApron),

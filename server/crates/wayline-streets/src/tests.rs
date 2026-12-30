@@ -1128,3 +1128,24 @@ fn a_path_under_a_bridge_outline_stays_and_one_over_a_square_goes() {
     };
     assert!((kept.line[0][1] - 8.0).abs() < 1.0);
 }
+
+#[test]
+fn a_speed_bump_is_a_band_from_curb_to_curb() {
+    let bumped = |style: &str| {
+        let drawn = shapes(&Ways {
+            streets: vec![street(&[[-60.0, 0.0], [60.0, 0.0]])],
+            bumps: vec![crate::Bump {
+                at: [10.0, 1.0],
+                style: style.to_owned(),
+            }],
+            ..Ways::default()
+        });
+        (drawn.bump.len(), total(&drawn.bump))
+    };
+    let (pieces, size) = bumped("hump");
+    assert_eq!(pieces, 1);
+    assert!((size - 3.5 * WIDTH).abs() < 0.5, "{size}");
+    // Two pieces, and strips that are thin.
+    assert_eq!(bumped("cushion").0, 2);
+    assert_eq!(bumped("rumble_strip").0, 5);
+}

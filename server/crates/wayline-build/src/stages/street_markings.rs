@@ -438,6 +438,13 @@ pub enum Marking {
         /// Whether `tactile_paving=yes` is tagged on the kerb node.
         tactile: bool,
     },
+    /// Something across a road that slows traffic.
+    Bump {
+        /// Where it is mapped, on the road.
+        point: [f64; 2],
+        /// `bump`, `hump`, `table`, `cushion` or `rumble_strip`.
+        style: &'static str,
+    },
     /// An entrance to a parking garage.
     Garage {
         /// Where it is.
@@ -507,6 +514,7 @@ impl Marking {
             Self::Lanes { .. } => "lanes",
             Self::Junction { .. } => "junction",
             Self::Kerb { .. } => "kerb",
+            Self::Bump { .. } => "bump",
             Self::Arrow { .. } => "arrow",
             Self::Garage { .. } => "garage",
             Self::Plaza { .. } => "plaza",
@@ -559,6 +567,14 @@ impl Marking {
             } => format!(
                 r#"{{"type":"Feature","properties":{{"marking":"kerb","kerb":"{kerb}"{}}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
                 if *tactile { r#","tactile":true"# } else { "" },
+                number(*x),
+                number(*y)
+            ),
+            Self::Bump {
+                point: [x, y],
+                style,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"bump","style":"{style}"}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
                 number(*x),
                 number(*y)
             ),
@@ -616,6 +632,7 @@ impl Marking {
             | Self::Lanes { line, .. } => Box::new(line.iter()),
             Self::Junction { point }
             | Self::Kerb { point, .. }
+            | Self::Bump { point, .. }
             | Self::Garage { point, .. }
             | Self::AccessibleSpot { point, .. } => Box::new(std::iter::once(point)),
             Self::Arrow { rings: lines, .. } | Self::SpotLines { lines } => {
@@ -976,7 +993,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        9
+        10
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -1013,6 +1030,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         junctions,
         paths,
         kerbs,
+        bumps,
         areas,
         garages,
     } = roads;
@@ -1056,6 +1074,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         .chain(junctions)
         .chain(paths)
         .chain(kerbs)
+        .chain(bumps)
         .chain(areas)
         .chain(garages)
     {

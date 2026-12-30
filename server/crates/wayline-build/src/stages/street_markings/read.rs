@@ -53,6 +53,8 @@ pub(super) struct Roads {
     pub(super) paths: Vec<Marking>,
     /// Explicitly mapped lowered or flush pedestrian kerbs.
     pub(super) kerbs: Vec<Marking>,
+    /// Speed bumps and the like.
+    pub(super) bumps: Vec<Marking>,
     /// Parking spots and paved squares.
     pub(super) areas: Vec<Marking>,
     /// The entrances to parking garages.
@@ -94,6 +96,21 @@ fn surfaced<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> Option<(&'static str, 
     (!hidden && !(path == "sidewalk" && look == DEFAULT_SIDEWALK)).then_some((path, look))
 }
 
+/// How a node that slows traffic is drawn, from its `traffic_calming`.
+fn bump_style(value: &str) -> Option<&'static str> {
+    value
+        .split(';')
+        .map(str::trim)
+        .find_map(|token| match token {
+            "bump" | "mini_bumps" | "yes" => Some("bump"),
+            "hump" | "dynamic_bump" => Some("hump"),
+            "table" | "choked_table" | "raised_crossing" => Some("table"),
+            "cushion" | "double_cushion" => Some("cushion"),
+            "rumble_strip" | "rumble_strips" => Some("rumble_strip"),
+            _ => None,
+        })
+}
+
 /// The roads kept in full, the crossing ways and the crossing points.
 #[derive(Default)]
 struct Mapped {
@@ -106,6 +123,8 @@ struct Mapped {
     paths: Vec<SurfacedPath>,
     /// Explicitly mapped lowered or flush pedestrian kerbs: `(node_id, kerb, tactile)`.
     kerbs: Vec<(i64, &'static str, bool)>,
+    /// Nodes that slow traffic: `(node_id, style)`.
+    bumps: Vec<(i64, &'static str)>,
     spots: Vec<Spot>,
     plazas: Vec<Plaza>,
     garages: Garages,
@@ -134,6 +153,9 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
         let tags: Vec<(&str, &str)> = tags.collect();
         let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
         mapped.garages.read_node(id, tag);
+        if let Some(style) = tag("traffic_calming").and_then(bump_style) {
+            mapped.bumps.push((id, style));
+        }
         if tag("highway") == Some("crossing") && tag("crossing") != Some("no") {
             mapped.points.insert(id, crossing_style(tag));
         }
@@ -383,6 +405,8 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
     junction_nodes.sort_unstable();
     let mut kerb_nodes = mapped.kerbs.clone();
     kerb_nodes.sort_unstable_by_key(|(id, _, _)| *id);
+    let mut bump_nodes = mapped.bumps.clone();
+    bump_nodes.sort_unstable_by_key(|(id, _)| *id);
     let wanted: HashSet<i64> =
         kept.iter()
             .copied()
@@ -399,6 +423,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
                     .flat_map(|path| path.nodes.iter().copied()),
             )
             .chain(kerb_nodes.iter().map(|(id, _, _)| *id))
+            .chain(bump_nodes.iter().map(|(id, _)| *id))
             .chain(
                 mapped
                     .spots
@@ -465,6 +490,14 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
             })
         })
         .collect();
+    let bumps = bump_nodes
+        .into_iter()
+        .filter_map(|(id, style)| {
+            positions
+                .get(&id)
+                .map(|&point| Marking::Bump { point, style })
+        })
+        .collect();
     let mut areas = plaza_markings(&mapped.plazas, &positions);
     areas.extend(spot_markings(&mapped.spots, &positions));
     let roads = mapped
@@ -485,6 +518,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         junctions,
         paths,
         kerbs,
+        bumps,
         areas,
         garages: garages.markings(&positions),
     })

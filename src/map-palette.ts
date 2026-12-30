@@ -46,6 +46,7 @@ const day = {
   crossing: '#82a08f',
   // Close in, every street and lane is one flat blue-grey with white names, as on Google Maps.
   streetClose: '#aab9c9',
+  speedBump: '#becad7',
   streetCloseLabel: '#ffffff',
   streetCloseLabelHalo: '#56677d',
   sidewalk: '#ffffff',
@@ -159,6 +160,7 @@ const night = {
   bikeLane: '#4ba67c',
   crossing: '#5e7567',
   streetClose: '#434e5e',
+  speedBump: '#566274',
   streetCloseLabel: '#eef1f5',
   streetCloseLabelHalo: '#222a35',
   sidewalk: '#36404d',
