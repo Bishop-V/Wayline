@@ -26,7 +26,8 @@ ask --range 0-6 "$base/maps/main-roads.pmtiles" -o "$work/tiles"
 
 echo "A search for $query"
 ask --get --data-urlencode "q=$query" "$base/api/wayline/v1/search" -o "$work/search.json"
-id=$(jq -r 'first(.results[] | select(.type == "place") | .id) // empty' "$work/search.json")
+# A worldwide result comes from outside this server's data, so it has no place page here.
+id=$(jq -r 'first(.results[] | select(.type == "place" and .found_in != "worldwide") | .id) // empty' "$work/search.json")
 [ -n "$id" ] || fail "The search for $query found no place."
 
 echo "Its place page: $id"
