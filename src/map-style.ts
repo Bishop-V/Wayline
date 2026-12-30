@@ -16,7 +16,7 @@ import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayer
 import { microDetailGroundLayers, microDetailsSourceEntry, microDetailSymbolLayers } from './micro-details';
 import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
 import { farLotLayers, lotLayers, spotSignLayer, squareLayers } from './ground-areas';
-import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
+import { footpathLayers, isPathTexture, sidewalkLayers, surfaceLayers } from './path-style';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 
@@ -842,17 +842,20 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const pedestrianEdges = [...basemapFootpaths, ...mappedSidewalks, ...taggedSidewalks].filter(isEdge);
   const footpathFills = basemapFootpaths.filter((layer) => !isEdge(layer));
   const sidewalkFills = [...mappedSidewalks, ...taggedSidewalks].filter((layer) => !isEdge(layer));
+  const squarePaths = onlyIf(lazyDetails, surfaceLayers(ground('square_paths', streetTilesSource, streetTilesZoom, ['has', 'surface']), palette, 'footpath')
+    .map((layer) => ({ ...layer, 'source-layer': 'square_path' })));
+  const taggedSurfaces = onlyIf(!lazyDetails, surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette));
+  // Where paths cross, every band is laid first and every joint, dot and grain after them, so one path's band never
+  // cuts another's texture short.
+  const beforeSquares = [...footpathFills, ...pathSurfaces(palette, lazyDetails)];
+  const afterSquares = [...squarePaths, ...sidewalkFills, ...taggedSurfaces];
   styled.splice(styled.findIndex((layer) => layer.id === 'buildings'), 0,
     ...(lazyDetails ? [...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
     ...pedestrianEdges,
-    ...footpathFills,
-    ...pathSurfaces(palette, lazyDetails),
+    ...beforeSquares.filter((layer) => !isPathTexture(layer)),
     ...onlyIf(lazyDetails, squareLayers(theme)),
-    // What a square has laid into it in something else.
-    ...onlyIf(lazyDetails, surfaceLayers(ground('square_paths', streetTilesSource, streetTilesZoom, ['has', 'surface']), palette, 'footpath')
-      .map((layer) => ({ ...layer, 'source-layer': 'square_path' }))),
-    ...sidewalkFills,
-    ...onlyIf(!lazyDetails, surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette)),
+    ...afterSquares.filter((layer) => !isPathTexture(layer)),
+    ...[...beforeSquares, ...afterSquares].filter(isPathTexture),
   );
   pavedOverFarPaths(styled, lazyDetails);
   namesOffSquares(styled, lazyDetails);
