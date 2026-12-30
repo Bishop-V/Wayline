@@ -80,12 +80,25 @@
   @keyframes loading-spin { to { transform: rotate(1turn); } }
 }
 .category-bar { display: flex; align-items: center; top: calc(var(--edge) + (var(--search-height) - var(--chip-row-height)) / 2); left: calc(var(--dock-left) + var(--dock-width) + var(--edge)); width: max-content; max-width: calc(100% - var(--dock-left) - var(--dock-width) - 2 * var(--edge) - var(--account-button-space, 0px)); }
-.chip-list { display: flex; align-items: center; gap: 0.35rem; min-width: 0; padding: var(--chip-padding) 0.28rem; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 0.28rem; }
+.chip-list { display: flex; align-items: center; gap: 0.35rem; min-width: 0; padding: var(--chip-padding) 0.28rem; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: calc(var(--chip-height) + 0.4rem); }
 .category-bar:has(> .category-scroll:not([hidden]):is([aria-disabled="false"], :focus-visible)) > .chip-list {
-  clip-path: inset(0 var(--chip-clip-right, 0px) 0 var(--chip-clip-left, 0px));
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent var(--chip-clip-left, 0px),
+    #000 calc(var(--chip-clip-left, 0px) + var(--chip-fade-left, 0px)),
+    #000 calc(100% - var(--chip-clip-right, 0px) - var(--chip-fade-right, 0px)),
+    transparent calc(100% - var(--chip-clip-right, 0px))
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent var(--chip-clip-left, 0px),
+    #000 calc(var(--chip-clip-left, 0px) + var(--chip-fade-left, 0px)),
+    #000 calc(100% - var(--chip-clip-right, 0px) - var(--chip-fade-right, 0px)),
+    transparent calc(100% - var(--chip-clip-right, 0px))
+  );
 }
-.category-bar:has(> .category-scroll:first-child:not([hidden]):is([aria-disabled="false"], :focus-visible)) { --chip-clip-left: calc(var(--chip-height) / 2); }
-.category-bar:has(> .category-scroll:last-child:not([hidden]):is([aria-disabled="false"], :focus-visible)) { --chip-clip-right: calc(var(--chip-height) / 2); }
+.category-bar:has(> .category-scroll:first-child:not([hidden]):is([aria-disabled="false"], :focus-visible)) { --chip-clip-left: calc(var(--chip-height) + 0.2rem); --chip-fade-left: 1.25rem; }
+.category-bar:has(> .category-scroll:last-child:not([hidden]):is([aria-disabled="false"], :focus-visible)) { --chip-clip-right: calc(var(--chip-height) + 0.2rem); --chip-fade-right: 1.25rem; }
 .scroll-row { position: relative; }
 .scroll-row > .category-scroll { inset-inline: 0.25rem auto; }
 .scroll-row > .category-scroll:last-child { inset-inline: auto 0.25rem; }

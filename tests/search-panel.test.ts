@@ -375,3 +375,11 @@ test('a place called what was typed is searched for, not a kind of place spelled
   assert.equal(await search('parkz', [place('1', 'Parkz Cafe')]), 'parks');
   assert.equal(await search('parks', [place('1', 'Parks')]), 'parks');
 });
+
+test('category chip strip clears the full scroll arrow button with a fade mask instead of hard half-clipping', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/styles/search.css', import.meta.url), 'utf8');
+  assert.match(css, /mask-image:\s*linear-gradient\(/);
+  assert.match(css, /--chip-clip-right:\s*calc\(var\(--chip-height\)\s*\+/);
+  assert.match(css, /--chip-fade-right:/);
+});
