@@ -37,6 +37,9 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
     // Says in the job's log why the dialog didn't open, if it doesn't.
     page.on('pageerror', (error) => console.log('page error:', error.message));
     page.on('console', (message) => { if (message.type() === 'error') console.log('console:', message.text()); });
+    page.on('requestfailed', (request) => console.log('request failed:', request.url(), request.failure()?.errorText));
+    page.on('request', (request) => { if (/report-turn|contribute/.test(request.url())) console.log('asked for:', request.url()); });
+    page.on('response', (response) => { if (!response.ok() && response.url().includes('/assets/')) console.log('answered', response.status(), response.url()); });
     await page.evaluate(() => localStorage.setItem('wayline-turn-reports', JSON.stringify([
       { point: [0, 0], instruction: 'Turn left onto Harbour Road', mode: 'CAR' },
       { point: [0.01, 0], instruction: 'Turn right onto Mill Lane', mode: 'BIKE' },
