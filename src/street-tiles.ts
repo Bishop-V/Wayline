@@ -85,10 +85,24 @@ export function pathLayers(
   const width = (size: (width: number) => number) =>
     pathWidth((value) => ['case', is(trail), size(value * trailShare), size(value)] as unknown as number);
   const all = (cap: 'butt' | 'round', filter = of) => ({ layout: { 'line-join': 'round', 'line-cap': cap }, filter });
+  // A footbridge is its path, with a thin railing along each side: its edge, a little wider and darker.
+  const bridge = layer === 'walkway';
+  const railed: ExpressionSpecification = ['has', 'rail'];
+  const flat: ExpressionSpecification = ['has', 'flat'];
   return [
+    // The shadow of a footbridge over a road, rails or water.
+    ...(bridge ? [line(`${id}_shadow`, `${layer}_shade`, {
+      'line-color': palette.bridgeShadow, 'line-width': width((value) => value + 11), 'line-blur': width((value) => value / 4 + 2),
+    }, all('butt'))] : []),
     // An edge has no end, so none shows across a path that goes on in another line.
-    line(`${id}_edge`, layer, { 'line-color': palette.sidewalkEdge, 'line-width': width((value) => value + 1.2) }, all('butt')),
-    line(id, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('round')),
+    line(`${id}_edge`, layer, {
+      'line-color': bridge ? ['case', railed, palette.footbridgeRail, palette.sidewalkEdge] : palette.sidewalkEdge,
+      'line-width': bridge ? pathWidth((value) => ['+', ['case', is(trail), value * trailShare, value], ['case', railed, 3, 1.2]] as unknown as number)
+        : width((value) => value + 1.2),
+    }, all('butt')),
+    line(id, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', flat]] : of)),
+    // A footbridge's ends where the bridge does, with no round tip past its railings onto the path it leads to.
+    ...(bridge ? [line(`${id}_flat`, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('butt', ['all', of, flat]))] : []),
     line(`${id}_dots`, layer, { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
       { ...all('round', ['all', of, ['!', is([...cycle, ...steps, ...sidewalk])]]), minzoom: 17.5 }),
     // Each flight on its own, so none turns a corner.
@@ -214,24 +228,35 @@ function surface(palette: Palette, shade: 0 | 1, usual: string) {
   return ['match', ['get', 'style'], ...made.flat(), usual] as unknown as ExpressionSpecification;
 }
 
+/** A bridge's edge width, or `rail` on a footbridge. A zoom curve has to stay outermost, so the choice goes in it. */
+const footbridgeOr = (width: unknown, rail: number): ExpressionSpecification => (width as unknown[]).map((part, i) =>
+  (i > 2 && i % 2 === 0 ? ['case', ['has', 'narrow'], rail, part] : part)) as unknown as ExpressionSpecification;
+
 /**
  * Bridges, the lowest first, so one that passes over another covers it. Each has a soft shadow, a deck in the streets'
  * own colour and a dark edge along its sides that fades out where the bridge comes down to the ground.
  */
 export function streetBridgeLayers(palette: Palette, shadow: LineLayerSpecification['paint']): LayerSpecification[] {
   // A line along a side is half under the deck, so the shadow is drawn twice as wide as it shows.
-  const wide = (shadow!['line-width'] as unknown[]).map((part, i) => (i > 2 && i % 2 === 0 ? (part as number) * 2 : part));
+  // A footbridge's is thinner: it has no lanes to stand off the ground.
+  const sized = (property: unknown, street: number, narrow: number) => (property as unknown[]).map((part, i) =>
+    (i > 2 && i % 2 === 0 ? ['case', ['has', 'narrow'], (part as number) * narrow, (part as number) * street] : part));
+  const wide = sized(shadow!['line-width'], 2, 1.6);
+  const soft = sized(shadow!['line-blur'], 1, 0.6);
   // The server fades it in sixteen steps, none of which shows. It starts and ends gently.
   const faded = ['interpolate', ['cubic-bezier', 0.4, 0, 0.6, 1], ['to-number', ['get', 'faded']], 0, 1, 17, 0];
   return ['low', '0', '1', '2', '3', '4'].flatMap((level) => {
     const only = { filter: ['==', ['get', 'level'], level], layout: { 'line-join': 'round', 'line-cap': 'butt' } };
     return [
-      line(`street_bridge_shadow_${level}`, 'deck_shade', { ...shadow, 'line-width': wide, 'line-opacity': faded }, { ...only, layout: { ...only.layout, 'line-join': 'bevel' } }),
+      line(`street_bridge_shadow_${level}`, 'deck_shade', { ...shadow, 'line-width': wide, 'line-blur': soft, 'line-opacity': faded }, { ...only, layout: { ...only.layout, 'line-join': 'miter' } }),
       // A whole bridge, where its outline is mapped, lies under all the streets on it. A low one has only paths, and goes under those.
-      ...(level === 'low' || level === '0' ? [{ ...area(`street_span_${level}`, 'span', palette.pedestrian), filter: only.filter } as LayerSpecification] : []),
+      // A footbridge's own outline has the colour of its path.
+      ...(level === 'low' || level === '0' ? [{ ...area(`street_span_${level}`, 'span',
+        ['case', ['has', 'narrow'], palette.footpathBand, palette.pedestrian]), filter: only.filter } as LayerSpecification] : []),
       ...(level === 'low' ? lowPathLayers(palette) : [{ ...area(`street_bridge_${level}`, 'deck', palette.streetClose), filter: only.filter } as LayerSpecification]),
       line(`street_bridge_edge_${level}`, 'deck_edge', {
-        'line-color': palette.streetCloseBridgeCasing, 'line-width': bridgeEdgeWidth, 'line-opacity': faded,
+        'line-color': ['case', ['has', 'narrow'], palette.footbridgeRail, palette.streetCloseBridgeCasing],
+        'line-width': footbridgeOr(bridgeEdgeWidth, 2.6), 'line-opacity': faded,
       }, only),
     ];
   });

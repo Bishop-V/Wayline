@@ -35,8 +35,8 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
     // Every map label takes part in collisions, so two names never draw on top of each other.
     for (const layer of style.layers) {
-      // The wheelchair sign is painted on its spot, so names go over it.
-      if (layer.type !== 'symbol' || layer.id === 'parking_spot_signs') continue;
+      // The wheelchair sign is painted on its spot, so names go over it. What holds arrows off draws nothing.
+      if (layer.type !== 'symbol' || ['parking_spot_signs', 'arrows_clear_under'].includes(layer.id)) continue;
       for (const key of ['text-allow-overlap', 'text-ignore-placement', 'icon-ignore-placement', 'text-overlap'] as const) {
         assert.ok(!layer.layout?.[key], `${layer.id} sets ${key}`);
       }
@@ -363,6 +363,9 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
     assert.ok(at('bridge_cycle_line') > at('bridge_paths'));
     const bridgeOther = style.layers[at('roads_bridges_other')];
     assert.ok(bridgeOther.type === 'line' && !bridgeOther.paint?.['line-dasharray']);
+    // From the zoom the tiles have their own decks, the basemap's bridges are gone, fills and all.
+    const gone = ['roads_bridges_other', 'roads_bridges_minor', 'roads_bridges_highway', 'roads_bridges_minor_casing'];
+    assert.deepEqual(gone.map((id) => style.layers[at(id)].maxzoom), [17, 17, 17, 17]);
     // Bridges take the streets' own colour, with a clear butt-capped edge along each side and a soft shadow beneath.
     for (const id of ['roads_bridges_other', 'roads_bridges_minor', 'roads_bridges_link', 'roads_bridges_major', 'roads_bridges_highway']) {
       const shadowId = `${id}_shadow`;
@@ -530,7 +533,7 @@ test('where main roads cross, a numbered route lies over a pale main street', ()
 test('every kind of path is the same pale band at every zoom, told apart by its width and the mark inside', () => {
   for (const theme of ['light', 'dark'] as const) {
     const { layers } = mapStyle(theme);
-    const { footpathBand, sidewalkEdge } = mapPalette(theme);
+    const { footpathBand, footbridgeRail, sidewalkEdge } = mapPalette(theme);
     const find = (id: string) => layers.find((layer) => layer.id === id)! as { id: string; filter: never; paint: Record<string, unknown> };
     const width = (id: string, zoom: number, properties: Record<string, unknown>) => {
       const parsed = createExpression(find(id).paint['line-width'] as never, { type: 'number',
@@ -542,7 +545,9 @@ test('every kind of path is the same pale band at every zoom, told apart by its 
       featureFilter(find(id).filter, 'filter').filter({ zoom } as never, { type: 2, properties } as never);
     for (const id of ['far_paths', 'far_bridge_paths', 'street_paths', 'bridge_paths', 'low_paths']) {
       assert.equal(find(id).paint['line-color'], footpathBand, id);
-      assert.equal(find(id + '_edge').paint['line-color'], sidewalkEdge, id);
+      // A footbridge's edge is its railing; only the streets' tiles say which paths are on one.
+      const railed = id === 'bridge_paths' || id === 'low_paths';
+      assert.deepEqual(find(id + '_edge').paint['line-color'], railed ? ['case', ['has', 'rail'], footbridgeRail, sidewalkEdge] : sidewalkEdge, id);
     }
     // No step where the lines give way to the streets' own tiles.
     for (const [kind_detail, style] of [['footway', 'footway'], ['cycleway', 'cycle'], ['path', 'trail']]) {
