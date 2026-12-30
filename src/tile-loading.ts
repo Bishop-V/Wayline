@@ -25,7 +25,8 @@ function clearPendingTimer(state: LoadingState) {
 
 function canShowLoading(map: StatusMap, state: LoadingState): boolean {
   if (!state.initialReady || state.failed) return false;
-  return !state.showing && state.timer === undefined && !map.areTilesLoaded();
+  if (state.showing || state.timer !== undefined) return false;
+  return !map.areTilesLoaded();
 }
 
 function showDelayedLoading(map: StatusMap, state: LoadingState, showStatus: (text: string) => void, delayMs: number) {
@@ -45,12 +46,16 @@ function clearLoadingCue(state: LoadingState, showStatus: (text: string) => void
   if (!state.failed) showStatus('');
 }
 
+function hasRecovered(event: { sourceDataType?: string; tile?: { state?: string } }): boolean {
+  return event.sourceDataType === 'metadata' || event.tile?.state === 'loaded';
+}
+
 function onSourceLoaded(
   map: StatusMap, state: LoadingState, showStatus: (text: string) => void,
   event: { sourceId?: string; sourceDataType?: string; tile?: { state?: string } },
 ) {
   if (event.sourceId !== 'basemap') return;
-  if (state.failed && (event.sourceDataType === 'metadata' || event.tile?.state === 'loaded')) {
+  if (state.failed && hasRecovered(event)) {
     state.failed = false;
     showStatus('');
   }
