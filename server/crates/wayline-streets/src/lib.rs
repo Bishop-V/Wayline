@@ -797,7 +797,10 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let ends = crossing::walked_to(ways, &crossing);
     let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
-    let paved = paving(&curbs, &solid);
+    // A traffic island is paved like the sidewalks it lies between.
+    let mut paved = paving(&curbs, &solid);
+    paved.extend(mapped.islands.iter().cloned());
+    let paved = union(&paved);
 
     let passages = passage::passages(ways);
     // A crosswalk that a sidewalk was carried to has a ramp at both its ends.

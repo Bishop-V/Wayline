@@ -32,7 +32,9 @@ const BACK: f64 = 4.5;
 /// and how round the corners of that are.
 const ROUNDED: f64 = 1.2;
 /// A notch in the curb narrower than twice this is filled.
-const FILL: f64 = 3.0;
+const FILL: f64 = 4.5;
+/// Road reaching into a curb that is narrower than twice this is made curb.
+const BITE: f64 = 1.0;
 /// Curb thinner than twice this, left where two crosswalks meet, is taken off round.
 const SLIVER: f64 = 0.7;
 /// A footway this short between two crossings is a traffic island.
@@ -134,6 +136,8 @@ pub(crate) struct Mapped {
     add: Vec<Shape>,
     /// The road past the kerb beyond an island, and which way out of the road that is.
     past: Vec<(Vec<Shape>, Point, Point)>,
+    /// Every crosswalk end on a sidewalk, and which way out of the road it goes.
+    ends: Vec<(Point, Point)>,
     /// The road past the kerbs that crossings come to.
     pub(crate) cut: Vec<Shape>,
     /// Where the crosswalks' paint lies.
@@ -274,6 +278,44 @@ fn nearest_on(line: &Line, at: Point) -> f64 {
         .fold(f64::MAX, f64::min)
 }
 
+/// The curbs that come out to crosswalks. Where one comes out near the end of another crosswalk
+/// round the corner, both are one curb, so no notch is left between them.
+fn rounded_corners(past: &[(Vec<Shape>, Point, Point)], ends: &[(Point, Point)]) -> Vec<Shape> {
+    let mut out: Vec<Shape> = past.iter().flat_map(|(shape, ..)| shape.clone()).collect();
+    for (shape, kerb, way) in past {
+        let round_it = ends.iter().filter(|(other, its)| {
+            length(sub(*kerb, *other)) < CORNER && dot(*way, *its).abs() < 0.75
+        });
+        for (other, its) in round_it {
+            let there = rounded_box(*other, *its, BACK);
+            let points = shape.iter().chain(&there).flatten().flatten();
+            out.push(vec![hull(points.copied().collect())]);
+        }
+    }
+    out
+}
+
+/// The smallest ring with no inward corner that holds all the points.
+fn hull(mut points: Vec<Point>) -> Line {
+    points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    let half = |points: &mut dyn Iterator<Item = &Point>| {
+        let mut ring: Line = Vec::new();
+        for &p in points {
+            while let [.., a, b] = ring[..]
+                && cross(sub(b, a), sub(p, a)) <= 0.0
+            {
+                ring.pop();
+            }
+            ring.push(p);
+        }
+        ring.pop();
+        ring
+    };
+    let mut ring = half(&mut points.iter());
+    ring.extend(half(&mut points.iter().rev()));
+    ring
+}
+
 /// Whether a crossing of this style has paint.
 fn is_painted(style: &Option<String>) -> bool {
     style.as_deref() != Some("none")
@@ -315,6 +357,7 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
         pieces: Vec::new(),
         add: Vec::new(),
         past: Vec::new(),
+        ends: Vec::new(),
         cut: Vec::new(),
         painted: Vec::new(),
         islands: islands.iter().flat_map(|i| island(i)).collect(),
@@ -363,7 +406,7 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
     out.painted = union(&out.painted);
     // All the way in on the street crossed, but never into one that runs alongside.
     let kept = middles_of(ways.streets.iter(), SHIFT);
-    let past: Vec<Shape> = out
+    let past: Vec<(Vec<Shape>, Point, Point)> = out
         .past
         .drain(..)
         .flat_map(|(past, way, at)| {
@@ -374,10 +417,10 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
                 ends.and_then(|[a, b]| unit(sub(b, a)))
                     .is_some_and(|along| dot(along, way).abs() > 0.7)
             });
-            difference(&past, &middles_of(beside, SHIFT))
+            vec![(difference(&past, &middles_of(beside, SHIFT)), at, way)]
         })
         .collect();
-    let past = difference(&union(&past), &kept);
+    let past = difference(&union(&rounded_corners(&past, &out.ends)), &kept);
     out.cut = difference(&past, &out.painted);
     out
 }
@@ -397,6 +440,7 @@ impl Mapped {
             let Some(way) = way else {
                 continue;
             };
+            self.ends.push((kerb, way));
             let far = as_mapped[1 - end];
             // Where an island is mapped, so is the whole road: the curb comes to the kerb. Elsewhere
             // a crosswalk's end says where people step off, not how wide the street is all along,
@@ -431,7 +475,11 @@ impl Mapped {
         let filled = difference(&filled, &self.painted);
         // Nor does it keep the slivers that leaves.
         let filled = grow(&grow(&filled, -SLIVER), SLIVER);
-        difference(&whole, &intersection(&filled, &near))
+        let road = difference(&whole, &intersection(&filled, &near));
+        // No narrow bite is left in a curb, where two crosswalks meet or a box ends.
+        let smooth = grow(&grow(&road, -BITE), BITE);
+        let bites = intersection(&difference(&road, &smooth), &grow(&self.cut, FILL));
+        difference(&road, &bites)
     }
 }
 
