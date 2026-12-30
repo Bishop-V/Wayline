@@ -46,7 +46,7 @@ import { parseAvoid, readAvoid, saveAvoid } from './route-avoid';
 import type { AvoidOption } from './route-avoid';
 import { panelKey, parseAddress, readLinkedStop, writeLinkedStop } from './address';
 import type { AddressPanel } from './address';
-import { accountInAddress, createAddressBar, editorInAddress } from './address-bar';
+import { accountInAddress, cameraDiffers, createAddressBar, editorInAddress } from './address-bar';
 import { parseRouteLink, routeLinkHash } from './route-link';
 import type { LinkStop, RouteLink } from './route-link';
 import { createRouteSearchPanel, journeyRouteLine } from './route-search';
@@ -2554,10 +2554,7 @@ function openFromAddress() {
   if (opened.camera && onMap(opened.camera.center)) {
     whereabouts.cancelCentering();
     const current = mapView?.browseViewport();
-    if (current && (Math.abs(current.zoom - opened.camera.zoom) > 0.01
-      || Math.hypot(current.center[0] - opened.camera.center[0], current.center[1] - opened.camera.center[1]) > 1e-4)) {
-      mapView?.jumpTo?.(opened.camera.center, opened.camera.zoom);
-    }
+    if (current && cameraDiffers(current, opened.camera)) mapView?.jumpTo?.(opened.camera.center, opened.camera.zoom);
   }
   if (parseRouteLink(location.hash)) void openSharedRoute();
   else if (opened.panel.kind !== 'none' && !selected && !finishPlaceLoading && view === 'explore') {
