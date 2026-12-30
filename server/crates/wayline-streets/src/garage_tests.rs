@@ -18,17 +18,25 @@ fn entrance() -> Ways {
     }
 }
 
+/// The step of the fade at a place, the wall's being 0.
+fn step(drawn: &Shapes, x: f64, y: f64) -> Option<usize> {
+    drawn
+        .garage_fade
+        .iter()
+        .position(|shapes| Cutter::new(shapes).holds([x, y]))
+}
+
 fn tinted(drawn: &Shapes, x: f64, y: f64) -> bool {
-    Cutter::new(&drawn.passage).holds([x, y])
+    step(drawn, x, y).is_some()
 }
 
 #[test]
 fn the_driveway_goes_on_a_short_way_under_the_building_with_a_sign_at_the_wall() {
     let drawn = shapes(&entrance());
     assert_eq!(drawn.garage_sign, [[0.0, 0.0]]);
-    assert!(tinted(&drawn, 0.0, 4.0) && tinted(&drawn, 1.9, 7.0));
-    assert!(!tinted(&drawn, 0.0, -1.0) && !tinted(&drawn, 0.0, 10.0));
-    assert_eq!(drawn.garage_side.len(), 2);
+    assert_eq!(step(&drawn, 0.0, 0.25), Some(0));
+    assert_eq!(step(&drawn, 1.9, 4.3), Some(8));
+    assert!(!tinted(&drawn, 0.0, -1.0) && !tinted(&drawn, 0.0, 5.5));
 }
 
 #[test]
@@ -40,8 +48,9 @@ fn a_lane_past_the_wall_is_followed_and_stays_inside_the_building() {
     }];
     ways.garages[0].towards.push([0.0, 10.0]);
     let drawn = shapes(&ways);
-    assert!(tinted(&drawn, 10.0, 10.0));
-    assert!(!tinted(&drawn, 22.0, 10.0));
+    // Along the lane, for as far as the fade goes.
+    assert!(tinted(&drawn, 0.0, 3.0));
+    assert!(!tinted(&drawn, 10.0, 10.0));
 }
 
 #[test]

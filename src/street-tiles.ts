@@ -250,11 +250,14 @@ export function streetPassageLayers(palette: Palette, closeTiles: boolean): Laye
   const through = area('street_passage', 'passage', palette.streetClose);
   return [
     { ...through, paint: { 'fill-color': palette.streetClose, 'fill-opacity': 0.45 } } as LayerSpecification,
-    // The sides of the driveway under a parking garage's entrance, dashed as what is out of sight.
+    // The driveway under a parking garage's entrance, in the road's colour at the wall and soon gone.
     {
-      id: 'street_garage_sides', type: 'line', source: streetTilesSource, 'source-layer': 'garage_side', minzoom: streetTilesZoom,
-      paint: { 'line-color': palette.streetGarageSide, 'line-width': 1.2, 'line-dasharray': [3, 2.5] },
-    },
+      ...area('street_garage_fade', 'garage_fade', palette.streetClose),
+      paint: {
+        'fill-color': palette.streetClose, 'fill-antialias': false,
+        'fill-opacity': ['interpolate', ['linear'], ['to-number', ['get', 'step']], 0, 0.96, 8, 0.06],
+      },
+    } as LayerSpecification,
     // The sign at the entrance. It is below every name in the style, so names are placed first and it gives way to them.
     {
       id: 'street_garage_signs', type: 'symbol', source: streetTilesSource, 'source-layer': 'garage', minzoom: 17.5,

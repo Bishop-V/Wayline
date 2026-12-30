@@ -55,7 +55,13 @@ pub(crate) fn outlines(mapped: &mut Vec<Shape>, ways: &Ways, decks: &[Deck]) {
     if orphaned.is_empty() {
         return;
     }
-    let far = difference(mapped, &grow(&streets, KEPT));
+    // An outline with no road on it is a footbridge's own, and its sidewalks never had a road to lose.
+    let far = mapped
+        .iter()
+        .filter(|shape| !intersection(&vec![(*shape).clone()], &streets).is_empty())
+        .cloned()
+        .collect();
+    let far = difference(&far, &grow(&streets, KEPT));
     let lost: Vec<Shape> = far
         .into_iter()
         .filter(|part| {
@@ -217,6 +223,23 @@ mod tests {
         let mut plaza = outline(&[[0.0, -30.0], [200.0, -30.0], [200.0, 6.0], [0.0, 6.0]]);
         outlines(&mut plaza, &Ways::default(), &decks);
         assert!((total(&plaza) - 7200.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_footbridge_with_sidewalks_keeps_its_outline() {
+        // A road on a bridge of its own, and a path-only bridge well away from it.
+        let decks = [deck(&[[0.0, 0.0], [200.0, 0.0]], 8.0)];
+        let sidewalks = [46.0, 54.0].map(|north| Styled {
+            of: vec![[0.0, north], [130.0, north]],
+            style: Some("sidewalk".to_owned()),
+        });
+        let ways = Ways {
+            walkways: sidewalks.to_vec(),
+            ..Ways::default()
+        };
+        let mut mapped = outline(&[[0.0, 44.0], [130.0, 44.0], [130.0, 56.0], [0.0, 56.0]]);
+        outlines(&mut mapped, &ways, &decks);
+        assert!((total(&mapped) - 1560.0).abs() < 1.0, "{mapped:?}");
     }
 
     #[test]
