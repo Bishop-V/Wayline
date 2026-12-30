@@ -60,8 +60,8 @@ fn paved(shapes: &Shapes, x: f64, y: f64) -> bool {
 
 #[test]
 fn a_sidewalk_lies_against_the_curb_wherever_it_was_mapped() {
-    // Too near or too far to say where the curb is, or with its near side right on it.
-    for gap in [-1.0, SIDEWALK / 2.0, 4.0, 5.0] {
+    // Just inside the curb it takes the curb with it: see edges.rs.
+    for gap in [-1.0, SIDEWALK / 2.0, 2.0, 5.0] {
         let drawn = shapes(&crossroads(gap));
         for (x, y) in [(30.0, 1.0), (-30.0, 1.0), (30.0, -1.0), (-30.0, -1.0)] {
             let curb = WIDTH / 2.0;
@@ -175,7 +175,7 @@ fn a_sidewalk_runs_on_past_a_lane_and_the_lane_does_not_cut_it() {
 
 #[test]
 fn a_crosswalk_mapped_twice_is_drawn_once_from_curb_to_curb() {
-    let mut ways = crossroads(SIDEWALK / 2.0);
+    let mut ways = crossroads(2.0);
     for x in [12.0, 13.5] {
         ways.crossings.push(Crossing {
             line: vec![[x, -7.0], [x, 0.0], [x, 6.0]],
@@ -264,7 +264,7 @@ fn a_square_is_paved_up_to_the_sidewalk_beside_it() {
         [near, far],
         [near, near + 5.0],
     ];
-    let mut ways = crossroads(SIDEWALK / 2.0);
+    let mut ways = crossroads(2.0);
     ways.squares.push(Styled {
         of: vec![outline],
         style: Some("brick".into()),
@@ -722,7 +722,7 @@ fn a_lane_opens_the_sidewalk_round_a_block() {
 
 #[test]
 fn a_kerb_is_lowered_for_people_only_where_it_is_mapped() {
-    let mut ways = crossroads(SIDEWALK / 2.0);
+    let mut ways = crossroads(2.0);
     assert!(shapes(&ways).kerb.is_empty());
     ways.kerbs.push(Kerb {
         at: [30.0, 5.2],
@@ -736,7 +736,7 @@ fn a_kerb_is_lowered_for_people_only_where_it_is_mapped() {
 
 #[test]
 fn a_kerb_for_people_is_in_the_middle_of_the_crosswalk_it_is_for() {
-    let mut ways = crossroads(SIDEWALK / 2.0);
+    let mut ways = crossroads(2.0);
     ways.crossings.push(Crossing {
         line: vec![[30.0, -6.0], [30.0, 6.0]],
         style: Some("zebra".to_owned()),

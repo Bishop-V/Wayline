@@ -26,6 +26,9 @@ const IN: (f64, f64) = (1.5, 0.3);
 const OUT: (f64, f64) = (2.0, 0.4);
 /// How fast a side moves where an edge starts or stops counting: metres out for each along.
 const EASE: f64 = 0.25;
+/// A mapped sidewalk takes the road out no further than this: it is drawn against the curb
+/// wherever it was mapped, so only a sliver between the two goes to the road.
+const SLIVER: f64 = 0.5;
 /// How far into the road as set the added and the cut ground reach, so that no seam shows.
 const SEAM: f64 = 0.5;
 
@@ -153,8 +156,15 @@ fn edge_grid(ways: &Ways) -> Grid {
     grid
 }
 
-/// How far from `look` the nearest edge is that runs along the road on the side `out`.
-fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<f64> {
+/// An edge beside the road: how far from its line, and whether it is a sidewalk's.
+#[derive(Clone, Copy)]
+struct Hit {
+    far: f64,
+    walk: bool,
+}
+
+/// The nearest edge from `look` that runs along the road on the side `out`.
+fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<Hit> {
     let forward = [look.left[1], -look.left[0]];
     // Around the middle of the way out that an edge could be.
     edges
@@ -167,9 +177,12 @@ fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<f64> {
             let turn = cross(out, edge);
             let gap = sub(step.from, look.at);
             let (far, share) = (cross(gap, edge) / turn, cross(gap, out) / turn);
-            (far > 0.0 && (0.0..=1.0).contains(&share)).then_some(far - step.inset)
+            (far > 0.0 && (0.0..=1.0).contains(&share)).then_some(Hit {
+                far: far - step.inset,
+                walk: step.inset > 0.0,
+            })
         })
-        .min_by(f64::total_cmp)
+        .min_by(|a, b| a.far.total_cmp(&b.far))
 }
 
 /// Fills the short gaps in what was found, such as where an edge has a notch, along a straight
@@ -194,12 +207,20 @@ fn bridge(found: &mut [Option<f64>], clear: &[bool]) {
 }
 
 /// How far the road's edge moves out from `half` at each look: nothing where no edge counts.
-fn moves(found: &[Option<f64>], clear: &[bool], half: f64) -> Vec<f64> {
+fn moves(found: &[Option<Hit>], clear: &[bool], half: f64) -> Vec<f64> {
     let narrowest = (half - IN.0).max(half * (1.0 - IN.1));
     let widest = (half + OUT.0).min(half * (1.0 + OUT.1));
     let mut found: Vec<Option<f64>> = found
         .iter()
-        .map(|d| d.filter(|d| (narrowest..=widest).contains(d)))
+        .map(|hit| {
+            let hit = (*hit)?;
+            let most = if hit.walk {
+                widest.min(half + SLIVER)
+            } else {
+                widest
+            };
+            (narrowest..=most).contains(&hit.far).then_some(hit.far)
+        })
         .collect();
     bridge(&mut found, clear);
     let mut out = vec![0.0; found.len()];
@@ -314,7 +335,7 @@ pub(crate) fn mapped(ways: &Ways) -> Edges {
             .map(|look| !junction(ways, &streets, at, *look, half, widest))
             .collect();
         for side in [1.0, -1.0] {
-            let found: Vec<Option<f64>> = looks
+            let found: Vec<Option<Hit>> = looks
                 .iter()
                 .zip(&clear)
                 .map(|(look, clear)| {

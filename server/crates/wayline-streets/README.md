@@ -14,7 +14,7 @@ Works out what lies on the ground of a street from its centre lines: the roadbed
 Around those:
 
 - **Bends are curved.** A street mapped with few points gets a curve where it turns gently, before it has its width. It passes a mapped point by a metre at most, sharper turns and junctions stay, and lines cut at a tile's edge get the same curve.
-- **The road's edges go where the map shows them.** Each side of a street, by itself, follows the edge of grass or a garden, or the near side of a sidewalk mapped as its own line, where one runs along it for 10 metres or more. It comes in by 1.5 metres at most and goes out by 2, starts and stops along a slant, and keeps its set width at junctions. Lanes, bridges and tunnels keep theirs.
+- **The road's edges go where the map shows them.** Each side of a street, by itself, follows the edge of grass or a garden where one runs along it for 10 metres or more, coming in by 1.5 metres at most and going out by 2. A sidewalk mapped as its own line counts by its near side, but takes the road out only by half a metre: further off than that, it is drawn against the curb as before. An edge starts and stops along a slant, and junctions, lanes, bridges and tunnels keep their set width.
 - **No slivers.** Ground narrower than 2 metres between roads or lanes side by side is road, and the ends of medians are round.
 - **Lanes have a shape too,** outside the roadbed and the sidewalks. The web app draws the basemap's road lines narrower from zoom 17, so their corners stay inside the curves.
 - **A sidewalk goes on to its crosswalk.** Where a mapped one ends at a crossing and the curb there has none, the curb carries it on for up to 14 metres, and the kerb is lowered at both ends.
