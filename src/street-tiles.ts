@@ -3,6 +3,7 @@ import type { ExpressionSpecification, LayerSpecification, LineLayerSpecificatio
 import { garageSignImage } from './ground-areas';
 import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
 import type { mapPalette } from './map-palette';
+import { surfaceLayers } from './path-style';
 import { asset, serverData } from './region';
 
 /**
@@ -94,6 +95,17 @@ export function pathLayers(
     line(`${id}_treads`, `${layer}_treads`, { 'line-color': palette.sidewalkDot, 'line-width': pathWidth((value) => value * 0.85), 'line-dasharray': [0.09, 0.21] },
       { minzoom: 17.5, filter: ['all', of, is(steps)] }),
   ];
+}
+
+/**
+ * What the paths' own shapes are made of, over their band and at its width, so no path is drawn twice. The server says
+ * it on each line, cut where it changes.
+ */
+export function streetPathSurfaces(palette: Palette): LayerSpecification[] {
+  const trail: ExpressionSpecification = ['==', ['get', 'style'], 'trail'];
+  const width = (size: (width: number) => number) =>
+    pathWidth((value) => ['case', trail, size(value * trailShare), size(value)] as unknown as number);
+  return surfaceLayers(line('path_surface', 'path', {}, { filter: ['has', 'surface'] }) as LineLayerSpecification, palette, width);
 }
 
 /** How the server names the kinds of the paths on bridges. */

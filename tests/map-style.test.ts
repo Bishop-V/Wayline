@@ -771,3 +771,11 @@ test('the web map fills paved squares over the zoomed-out paths, and the phones 
   assert.equal(at(false, 'square_paths'), -1);
   assert.ok(at(false, 'landuse_pedestrian') < at(false, 'buildings'));
 });
+
+test('a path with a surface is drawn once, on the shape the street tiles give it', () => {
+  const web = mapStyle('light').layers.filter((layer) => layer.id.startsWith('path_surface'));
+  assert.ok(web.length > 1);
+  for (const layer of web) {
+    assert.ok(layer.type === 'line' && layer.source === 'streets' && layer['source-layer'] === 'path', layer.id);
+  }
+});
