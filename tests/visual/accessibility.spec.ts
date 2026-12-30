@@ -47,7 +47,14 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
     await page.reload();
     await openTown(page);
     await openView(page, 'route');
+    await page.evaluate(() => document.addEventListener('click', (event) => {
+      const at = event.target as Element;
+      console.error('click reached', at.tagName, at.closest('button')?.className ?? '(no button)');
+    }, true));
     await page.getByRole('button', { name: '2 saved turns to report' }).click();
+    await page.waitForTimeout(2000);
+    console.log('saved turns after the click:', await page.evaluate(() => [...document.querySelectorAll('dialog')]
+      .filter((dialog) => dialog.open || dialog.id === 'contribute').map((dialog) => dialog.id + (dialog.open ? ' open' : ' shut')).join(', ') || 'no dialog'));
     await expect(page.getByRole('dialog', { name: 'Saved turns' })).toBeVisible();
   },
   layers: async (page) => {
