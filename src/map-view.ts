@@ -205,11 +205,13 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     updateNeighbourhoodLabels();
   });
 
-  // The map's own stop names, shown outside Wayline's place list, follow the same Bus stop names switch.
+  // Stop names show in the transit view, unless its Stop names switch is off. The selected stop and search results
+  // keep theirs either way. The map's own stop names, outside Wayline's place list, follow the same rule.
+  const stopNamesShown = () => showTrains && stopNames;
   let placeNames: unknown;
   function updateStopNames() {
     if (placeNames === undefined) return;
-    const field = (stopNames ? placeNames : ['case', ['==', ['get', 'kind'], 'bus_stop'], '', placeNames]) as ExpressionSpecification;
+    const field = (stopNamesShown() ? placeNames : ['case', ['==', ['get', 'kind'], 'bus_stop'], '', placeNames]) as ExpressionSpecification;
     for (const layer of poiLayers) {
       if (map.getLayer(layer)) map.setLayoutProperty(layer, 'text-field', field);
     }
@@ -926,11 +928,13 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     showTrains(value: boolean) {
       showTrains = value;
       poi.setTransit(value);
+      poi.setStopNames(stopNamesShown());
+      updateStopNames();
       updateTrainLayer();
     },
     showStopNames(value: boolean) {
       stopNames = value;
-      poi.setStopNames(value);
+      poi.setStopNames(stopNamesShown());
       updateStopNames();
     },
     setVehicles(data) {
