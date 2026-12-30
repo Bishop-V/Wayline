@@ -304,7 +304,8 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
             let Some(way) = unit(sub(kerb, inner)) else {
                 continue;
             };
-            if ends[end] != End::Sidewalk {
+            // Nothing is built for a crossing with no paint.
+            if ends[end] != End::Sidewalk || crossing.style.as_deref() == Some("none") {
                 continue;
             }
             let far = if end == 0 { line[n - 1] } else { line[0] };
@@ -566,9 +567,6 @@ pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Cros
     };
     let mut out = Vec::new();
     for piece in &pieces {
-        if piece.style.as_deref() == Some("none") {
-            continue;
-        }
         let on = tips(&piece.line).map(|end| goes_on(piece, end));
         for line in painted(&piece.line, piece.kerbs, on, road) {
             taken.add_line(&line, 0);

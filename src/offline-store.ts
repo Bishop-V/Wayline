@@ -205,8 +205,9 @@ export function installPack(id: string, progress: (received: number, total: numb
     }
     changed();
     await tidy();
-    // Asks the browser not to clear the maps when the device runs low on space.
-    await navigator.storage?.persist?.().catch(() => false);
+    // Asks the browser not to clear the maps when the device runs low on space. Some browsers put that to the
+    // person, so the finished download doesn't wait for an answer.
+    void navigator.storage?.persist?.().catch(() => false);
   });
 }
 

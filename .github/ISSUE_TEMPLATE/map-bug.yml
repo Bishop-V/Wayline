@@ -1,0 +1,45 @@
+name: Map bug
+description: Something on the map looks wrong or is in the wrong place.
+title: "Map: "
+body:
+  - type: input
+    id: place
+    attributes:
+      label: Where is it?
+      description: A Wayline map link, or the coordinates and zoom.
+      placeholder: "#map=17/52.52000/13.40500"
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What's wrong?
+      description: A screenshot helps. Drag it into this box.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to see?
+    validations:
+      required: true
+  - type: dropdown
+    id: theme
+    attributes:
+      label: Light or dark map?
+      options:
+        - Light
+        - Dark
+        - Both
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser (optional)
+      placeholder: Phone or computer, and which browser
+  - type: input
+    id: osm
+    attributes:
+      label: OpenStreetMap link (optional)
+      description: The way, node or relation on openstreetmap.org, if you know which one it is.
