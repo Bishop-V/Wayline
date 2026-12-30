@@ -23,8 +23,13 @@ function clearPendingTimer(state: LoadingState) {
   state.timer = undefined;
 }
 
+function canShowLoading(map: StatusMap, state: LoadingState): boolean {
+  if (!state.initialReady || state.failed) return false;
+  return !state.showing && state.timer === undefined && !map.areTilesLoaded();
+}
+
 function showDelayedLoading(map: StatusMap, state: LoadingState, showStatus: (text: string) => void, delayMs: number) {
-  if (!state.initialReady || state.showing || state.timer !== undefined || state.failed || map.areTilesLoaded()) return;
+  if (!canShowLoading(map, state)) return;
   state.timer = setTimeout(() => {
     state.timer = undefined;
     if (state.failed || map.areTilesLoaded()) return;
