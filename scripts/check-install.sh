@@ -31,7 +31,11 @@ id=$(jq -r 'first(.results[] | select(.type == "place") | .id) // empty' "$work/
 
 echo "Its place page: $id"
 encoded=$(jq -rn --arg id "$id" '$id | @uri')
-ask "$base/api/wayline/v1/places/$encoded" -o "$work/place.json" || fail "The API has no place $id, which the search returned."
+ask "$base/api/wayline/v1/places/$encoded" -o "$work/place.json" || {
+  curl --silent --max-time 60 "$base/api/wayline/v1/places/$encoded" >&2; echo >&2
+  jq -c '.results[:3]' "$work/search.json" >&2
+  fail "The API has no place $id, which the search returned."
+}
 jq -e '.name and .lat and .lon' "$work/place.json" > /dev/null || fail "The place has no name or position."
 ask "$base/place/$encoded" -o "$work/place.html" || fail "/place/$encoded did not load."
 grep -q 'assets/' "$work/place.html" || fail "The place's page is not the web app."
