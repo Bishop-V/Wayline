@@ -822,7 +822,6 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     let mut span = spans(true, &lower, &covered);
     span.extend(spans(false, &covered, &lower));
     let landings = Cutter::new(&landings);
-    let landings = Cutter::new(&landings);
     let mut out: Vec<Bridge> = Vec::new();
     for (at, deck) in decks.iter().enumerate() {
         let mut open: Vec<Shape> = Vec::new();
