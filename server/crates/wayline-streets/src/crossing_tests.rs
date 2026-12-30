@@ -204,3 +204,23 @@ fn a_slanted_island_does_not_widen_the_street_behind_its_crosswalk() {
     let road = Cutter::new(&shapes(&ways).road);
     assert!(!road.holds([-5.5, 0.0]), "road past the curb");
 }
+
+/// Two pieces mapped a little short of each other in the road are one line of paint.
+#[test]
+fn pieces_just_short_of_each_other_are_painted_as_one() {
+    let ways = Ways {
+        streets: vec![Street {
+            line: vec![[0.0, -40.0], [0.0, 40.0]],
+            width: 12.0,
+        }],
+        crossings: [[[-7.0, 0.0], [-0.3, 0.0]], [[0.3, 0.0], [7.0, 0.0]]]
+            .iter()
+            .map(|ends| Crossing {
+                line: ends.to_vec(),
+                style: None,
+            })
+            .collect(),
+        ..Ways::default()
+    };
+    assert_eq!(shapes(&ways).crossing.len(), 1);
+}

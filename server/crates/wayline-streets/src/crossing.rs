@@ -515,7 +515,7 @@ fn join(mut pieces: Vec<Piece>, road: &Cutter) -> Vec<Piece> {
                 // Pieces that share a point are drawn as they are mapped.
                 let apart = !tips(&piece.line)
                     .iter()
-                    .any(|p| tips(&other.line).iter().any(|q| meets(*p, *q)));
+                    .any(|p| tips(&other.line).iter().any(|q| length(sub(*p, *q)) < 0.1));
                 let line = joined(&piece.line, &other.line, road).filter(|_| alike && apart)?;
                 Some((at, line))
             })
