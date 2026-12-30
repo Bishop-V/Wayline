@@ -51,6 +51,16 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
       const at = event.target as Element;
       console.error('click reached', at.tagName, at.id, at.className, event.clientX, event.clientY, at.closest('button')?.className ?? '(no button)');
     }, true));
+    await page.evaluate(() => {
+      for (const type of ['pointerdown', 'mousedown', 'focusout', 'pointerup', 'mouseup']) {
+        document.addEventListener(type, (event) => {
+          const at = event.target as Element;
+          const box = document.querySelector('.saved-turns-open')!.getBoundingClientRect();
+          console.error(type, at.tagName, at.id, at.getAttribute('class'), 'button at', Math.round(box.x), Math.round(box.y), box.height,
+            'under pointer', event instanceof MouseEvent ? document.elementFromPoint(event.clientX, event.clientY)?.tagName : '-');
+        }, true);
+      }
+    });
     console.log('saved turns button:', await page.locator('.saved-turns-open').evaluate((button) => {
       const box = button.getBoundingClientRect();
       const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
