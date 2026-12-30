@@ -9,7 +9,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
   '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm', '.pbf': 'application/x-protobuf' };
 
 /** Answers with what the site has at this address. With `kept`, an answer is fetched once and then given from memory. */
-async function passOn(site, kept, request, url, response) {
+async function passOn({ site, kept }, request, url, response) {
   try {
     // Set part by part, so no path can lead to another host.
     const target = new URL(site);
@@ -52,7 +52,7 @@ export async function serveBuild(folder, site, { kept } = {}) {
     }
     // The site's own street tiles would hide what the build does, so the build works streets out itself.
     if (url.pathname.startsWith(site.pathname + 'maps/streets/')) { response.writeHead(404).end(); return; }
-    await passOn(site, kept, request, url, response);
+    await passOn({ site, kept }, request, url, response);
   });
   await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });
   return { server, address: `http://127.0.0.1:${server.address().port}${site.pathname}` };
