@@ -161,7 +161,8 @@ fn trimmed(line: &Line, from: f64, to: f64) -> Option<Line> {
     Some(out)
 }
 
-/// The traffic islands: short footways from one crossing to another.
+/// The traffic islands: short footways from one crossing to another, that no longer walk joins. One
+/// that does join is how people get round a corner, not a refuge in the road.
 fn island_ways(ways: &Ways) -> Vec<&Line> {
     let crossed = |end: Point| {
         let mut all = ways.crossings.iter().filter(|c| c.line.len() >= 2);
@@ -169,12 +170,43 @@ fn island_ways(ways: &Ways) -> Vec<&Line> {
     };
     let footways = ways.paths.iter().filter(|p| p.footing == Footing::Foot);
     let walks = ways.sidewalks.iter().map(|walk| &walk.line);
-    footways
+    let (short, long): (Vec<&Line>, Vec<&Line>) = footways
         .map(|path| &path.line)
         .chain(walks)
-        .filter(|line| line.len() >= 2 && line_length(line) < ISLAND)
-        .filter(|line| tips(line).into_iter().all(crossed))
+        .filter(|line| line.len() >= 2)
+        .partition(|line| line_length(line) < ISLAND);
+    let joined = |line: &Line| {
+        let mut points = long.iter().flat_map(|other| other.iter());
+        points.any(|p| line.iter().any(|q| meets(*p, *q)))
+    };
+    short
+        .into_iter()
+        .filter(|line| tips(line).into_iter().all(crossed) && !joined(line))
         .collect()
+}
+
+/// Whether another crossing carries straight on from the island that this one ends on at `end`,
+/// heading `way`: the island is then a refuge part way over, not one cut off at a corner.
+fn carries_on(ways: &Ways, islands: &[&Line], end: Point, way: Point) -> bool {
+    let on_it = |p: Point| {
+        islands.iter().any(|i| {
+            [end, p]
+                .iter()
+                .all(|q| tips(i).iter().any(|t| meets(*t, *q)))
+        })
+    };
+    ways.crossings
+        .iter()
+        .filter(|crossing| crossing.line.len() >= 2)
+        .any(|crossing| {
+            let line = &crossing.line;
+            let n = line.len();
+            [(line[0], line[1]), (line[n - 1], line[n - 2])]
+                .iter()
+                .any(|(tip, next)| {
+                    on_it(*tip) && unit(sub(*next, *tip)).is_some_and(|on| dot(on, way) > 0.9)
+                })
+        })
 }
 
 /// The sidewalks and footways, filed by place.
@@ -275,10 +307,11 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
             if ends[end] != End::Sidewalk {
                 continue;
             }
+            let far = if end == 0 { line[n - 1] } else { line[0] };
             // Where an island is mapped, so is the whole road: the curb comes to the kerb. Elsewhere
             // a crosswalk's end says where people step off, not how wide the street is all along,
             // and its paint goes on to the curb instead.
-            if ends[1 - end] == End::Kerb {
+            if ends[1 - end] == End::Kerb && carries_on(ways, &islands, far, [-way[0], -way[1]]) {
                 out.past.push((rounded_box(kerb, way, BACK), way, kerb));
                 let long = line_length(&line).max(ROUNDED * 2.0 + 0.5);
                 out.add.extend(rounded_box(kerb, [-way[0], -way[1]], long));

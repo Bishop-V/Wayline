@@ -130,3 +130,77 @@ fn a_line_across_an_island_is_painted_on_both_sides_of_it() {
     let painted = shapes(&ways).crossing;
     assert_eq!(painted.len(), 2, "{painted:?}");
 }
+
+/// Two streets at right angles, a crosswalk over each, and the short bit of sidewalk that leads
+/// round the corner between them, with a walk going on from it.
+#[test]
+fn the_walk_round_a_corner_is_no_island() {
+    let line = |points: &[Point]| points.to_vec();
+    let street = |points: &[Point]| Street {
+        line: line(points),
+        width: 10.0,
+    };
+    let ways = Ways {
+        streets: vec![
+            street(&[[0.0, -60.0], [0.0, 60.0]]),
+            street(&[[-60.0, 0.0], [60.0, 0.0]]),
+        ],
+        sidewalks: [
+            [[7.0, 7.0], [8.0, 5.5]],
+            [[-7.0, 7.0], [-40.0, 7.0]],
+            [[8.0, -7.0], [8.0, -40.0]],
+        ]
+        .iter()
+        .map(|ends| Walk {
+            line: line(ends),
+            surface: None,
+        })
+        .collect(),
+        paths: vec![Path {
+            line: line(&[[7.0, 7.0], [40.0, 40.0]]),
+            footing: Footing::Foot,
+            surface: None,
+        }],
+        crossings: [[[-7.0, 7.0], [7.0, 7.0]], [[8.0, -7.0], [8.0, 5.5]]]
+            .iter()
+            .map(|ends| Crossing {
+                line: line(ends),
+                style: None,
+            })
+            .collect(),
+        ..Ways::default()
+    };
+    let road = Cutter::new(&shapes(&ways).road);
+    assert!(!road.holds([6.3, 7.0]), "past the kerb of the north leg");
+    assert!(!road.holds([8.0, 6.0]), "past the kerb of the east leg");
+}
+
+/// A crosswalk to an island at a corner, where the way on leaves at an angle, says nothing about
+/// how wide the street is: the curb behind it stays where it was.
+#[test]
+fn a_slanted_island_does_not_widen_the_street_behind_its_crosswalk() {
+    let walk = |ends: [Point; 2]| Walk {
+        line: ends.to_vec(),
+        surface: None,
+    };
+    let ways = Ways {
+        streets: vec![Street {
+            line: vec![[0.0, -40.0], [0.0, 40.0]],
+            width: 10.0,
+        }],
+        sidewalks: vec![
+            walk([[-7.0, 0.0], [-7.0, -30.0]]),
+            walk([[7.0, 0.0], [8.0, 2.0]]),
+        ],
+        crossings: [[[-7.0, 0.0], [7.0, 0.0]], [[8.0, 2.0], [8.0, 20.0]]]
+            .iter()
+            .map(|ends| Crossing {
+                line: ends.to_vec(),
+                style: None,
+            })
+            .collect(),
+        ..Ways::default()
+    };
+    let road = Cutter::new(&shapes(&ways).road);
+    assert!(!road.holds([-5.5, 0.0]), "road past the curb");
+}
