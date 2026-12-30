@@ -798,3 +798,11 @@ test('a path with a surface is drawn once, on the shape the street tiles give it
     assert.ok(layer.type === 'line' && layer.source === 'streets' && layer['source-layer'] === 'path', layer.id);
   }
 });
+
+test('the web map draws its own one-way arrows, and the native apps keep the basemap sprite arrow', () => {
+  const arrows = (webPins: boolean) => mapStyle('light', { webPins }).layers
+    .filter((layer) => layer.type === 'symbol' && layer.id.startsWith('roads_oneway'))
+    .map((layer) => layer.type === 'symbol' ? layer.layout?.['icon-image'] : undefined);
+  assert.deepEqual([...new Set(arrows(true))], ['wayline-oneway-arrow']);
+  assert.deepEqual([...new Set(arrows(false))], ['arrow']);
+});

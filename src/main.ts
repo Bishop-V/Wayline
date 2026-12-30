@@ -2197,8 +2197,8 @@ byId('reset-map').addEventListener('click', () => {
   droppedPin.dismiss();
   mapView?.reset();
 });
-// Bus stops show as pins alone unless the person turns their names on; the choice is remembered.
-let stopNames = readLocal<boolean>('stop-names', false) === true;
+// The transit view names its bus stops unless the person turns that off; the choice is remembered.
+let stopNames = readLocal<boolean>('stop-names', true) !== false;
 function applyStopNames() {
   byId('toggle-stop-names').setAttribute('aria-pressed', String(stopNames));
   mapView?.showStopNames(stopNames);

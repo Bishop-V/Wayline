@@ -12,7 +12,7 @@ import {
   streetTilesSpec, streetTilesZoom, trailShare,
 } from './street-tiles';
 import { mapLabelLanguage } from './language';
-import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
+import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer, onewayArrowImage } from './map-details';
 import { microDetailGroundLayers, microDetailsSourceEntry, microDetailSymbolLayers } from './micro-details';
 import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
 import { farLotLayers, lotLayers, spotSignLayer, squareLayers } from './ground-areas';
@@ -818,6 +818,13 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
   }).concat(trafficSignalLayer(), restroomLayer(webPins), ...microDetailSymbolLayers(theme, lazyDetails), ferryNames);
+  // The web map draws its own one-way arrows, as the basemap's pale ones are lost on a parking lot. The native apps
+  // keep those.
+  for (const layer of webPins ? styled : []) {
+    if (layer.type === 'symbol' && layer.id.startsWith('roads_oneway')) {
+      layer.layout = { ...layer.layout, 'icon-image': onewayArrowImage };
+    }
+  }
   // Sidewalks and footpaths lie under the buildings as well as the roads, so neither is ever covered by them.
   const sidewalkIndex = styled.findIndex((layer) => layer.id === 'roads_other_sidewalk');
   const [sidewalkLine] = styled.splice(sidewalkIndex, 1);
