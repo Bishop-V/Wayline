@@ -45,6 +45,7 @@ import type { StartView } from './start-view';
 import { createMapOverlays } from './map-overlays';
 import { serveStreetTiles, streetTilesSource } from './street-tiles';
 import { serverPlacesArea } from './server-area';
+import { watchBasemapStatus } from './tile-loading';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
 const [west, south, east, north] = mapBounds;
@@ -772,23 +773,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       run();
     }
   });
-  let basemapFailed = false;
-  map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
-  map.on('error', (event) => {
-    // Without the zoomed-out highways the map still works, with the basemap's own main roads, and without the side
-    // streets as it was before them. A street whose shapes didn't come is still drawn as a line.
-    if ('sourceId' in event && (event.sourceId === mainRoadsSource || event.sourceId === sideStreetsSource || event.sourceId === streetTilesSource)) return;
-    if (('sourceId' in event && event.sourceId === 'basemap') || /pmtiles|magic number|206|range.*request/i.test(event.error.message)) {
-      basemapFailed = true;
-      showMapStatus('Basemap unavailable. Run the data setup and use a host with byte-range support.');
-    }
-  });
-  map.on('sourcedata', ({ sourceId, sourceDataType, tile }) => {
-    if (basemapFailed && sourceId === 'basemap' && (sourceDataType === 'metadata' || tile?.state === 'loaded')) {
-      basemapFailed = false;
-      showMapStatus('');
-    }
-  });
+  watchBasemapStatus(map, showMapStatus, [mainRoadsSource, sideStreetsSource, streetTilesSource]);
   // Start in the unit the routing config uses, until someone clicks the bar.
   const scaleBar = createScaleBar(distanceUnits === 'miles' ? 'imperial' : 'metric', {
     read: () => (resolveDistanceUnits() === 'miles' ? 'imperial' : 'metric'),
