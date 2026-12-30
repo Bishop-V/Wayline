@@ -15,7 +15,7 @@ node tests/visual/demo-server.mjs
 
 Then open <http://127.0.0.1:8199/#map=17/0.0006/0.001> and search for "Harbour Light". You get the real server and web app, with the town's places, search, place pages and accounts. The map behind them is blank on purpose, and routing, transit and live vehicles answer from stand-ins in [demo-server.mjs](../tests/visual/demo-server.mjs). Some things, such as satellite imagery and reviews, still come from their providers on the internet.
 
-After a change to the web app, run the `npm run build` line again and restart the server. After a change to the server, run `cargo build` again and restart it. The browser checks use the same town: `npm run test:browser`. A weekly job ([fresh-install.yml](../.github/workflows/fresh-install.yml)) installs a server from containers for one real area and asks it for the site, tiles, a search and a place page.
+After a change to the web app, run the `npm run build` line again and restart the server. After a change to the server, run `cargo build` again and restart it. The browser checks use the same town: `npm run test:browser`. A weekly job ([fresh-install.yml](../.github/workflows/fresh-install.yml)) installs a server from containers for one real area and asks it for the site, tiles, a search and a place page. Another ([broken-input.yml](../.github/workflows/broken-input.yml)) sends broken requests to the demo town's server, and broken files and links to the app.
 
 For real map data, follow [Run it locally](../README.md#run-it-locally).
 
