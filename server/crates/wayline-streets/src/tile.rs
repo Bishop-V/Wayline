@@ -355,32 +355,32 @@ const TURN: f64 = 0.6;
 /// The treads stop this far short of a turn, which leaves a plain landing.
 const LANDING: f64 = 1.1;
 
-/// Where `stairs` cross or meet other stairs at an angle: how far along, and how much is left plain
-/// on each side of there, which is more where they meet aslant.
+/// Where a step of some stairs meets a step of others at an angle: how far along the first, and how
+/// much is left plain on each side of there, which is more where they meet aslant.
+fn meeting(own: &[Point], other: &[Point]) -> Option<(f64, f64)> {
+    let way = unit(sub(own[1], own[0]))?;
+    let their = unit(sub(other[1], other[0]))?;
+    // One that goes straight on from another keeps its treads.
+    let straight = dot(way, their).abs();
+    if straight > TURN.cos() {
+        return None;
+    }
+    let at = crossing_at(own, other)?;
+    let reach = LANDING * (1.0 + straight) / cross(way, their).abs();
+    Some((length(sub(at, own[0])), reach))
+}
+
+/// Where `stairs` cross or meet other stairs, along them.
 fn meetings<'a>(stairs: &Line, others: impl Iterator<Item = &'a Line>) -> Vec<(f64, f64)> {
     let along = Measured::new(stairs);
     let others: Vec<&[Point]> = others.flat_map(|other| other.windows(2)).collect();
-    let mut out = Vec::new();
-    for (i, own) in stairs.windows(2).enumerate() {
-        let Some(way) = unit(sub(own[1], own[0])) else {
-            continue;
-        };
-        for step in &others {
-            let Some(their) = unit(sub(step[1], step[0])) else {
-                continue;
-            };
-            // One that goes straight on from another keeps its treads.
-            let straight = dot(way, their).abs();
-            if straight > TURN.cos() {
-                continue;
-            }
-            if let Some(at) = crossing_at(own, step) {
-                let reach = LANDING * (1.0 + straight) / cross(way, their).abs();
-                out.push((along.at[i] + length(sub(at, own[0])), reach));
-            }
-        }
-    }
-    out
+    let steps = stairs.windows(2).zip(&along.at);
+    steps
+        .flat_map(|(own, from)| {
+            let met = others.iter().filter_map(|other| meeting(own, other));
+            met.map(move |(far, reach)| (from + far, reach))
+        })
+        .collect()
 }
 
 /// The straight flights of a line of stairs, each cut back from the turns at its ends and from
