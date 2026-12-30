@@ -660,7 +660,14 @@ pub fn shapes(ways: &Ways) -> Shapes {
     } = roadbed::roadbed(ways);
     // The road's edges go where grass and sidewalks beside it are mapped.
     let ground = edges::mapped(ways);
-    let (road, solid) = (ground.shape(road), ground.shape(solid));
+    // Without bridges the two are one, and need working out once.
+    let one = road == solid;
+    let road = ground.shape(road);
+    let solid = if one {
+        road.clone()
+    } else {
+        ground.shape(solid)
+    };
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
     let crossing = crossing::crossings(ways, &Cutter::new(&road));

@@ -1,8 +1,10 @@
 //! Road edges from what is mapped beside them: grass and gardens, and sidewalks mapped as lines of
 //! their own. Each side of a street goes by itself, where an edge runs along it for a good stretch.
 
+use std::collections::HashMap;
+
 use crate::{
-    Line, Point, SIDEWALK, Shape, Street, Ways,
+    Line, Point, SIDEWALK, Shape, Ways,
     plane::{along, cross, difference, dot, length, nearest, sub, union, unit},
 };
 
@@ -46,6 +48,8 @@ struct Step {
     from: Point,
     to: Point,
     inset: f64,
+    /// The street it is a step of, for one of a street's.
+    of: usize,
 }
 
 /// Every [`STEP`] along a line, its ends included.
@@ -75,47 +79,86 @@ fn looks(line: &Line) -> Vec<Look> {
     out
 }
 
-/// The steps of the mapped edges that could be any of this street's.
-fn near(ways: &Ways, street: &Street) -> Vec<Step> {
-    let reach = street.width / 2.0 + OUT.0 + SIDEWALK;
-    let bound = |axis: usize| {
-        let along = street.line.iter().map(|p| p[axis]);
-        let low = along.clone().fold(f64::MAX, f64::min);
-        (low - reach, along.fold(f64::MIN, f64::max) + reach)
+/// The side of a square of the [`Grid`], in metres.
+const SQUARE: f64 = 12.0;
+
+/// Steps filed by the squares they pass, so that each look asks only those around it.
+#[derive(Default)]
+struct Grid {
+    steps: Vec<Step>,
+    squares: HashMap<(i32, i32), Vec<usize>>,
+}
+
+/// The squares around a box.
+fn squares(low: Point, high: Point) -> impl Iterator<Item = (i32, i32)> {
+    #[allow(clippy::cast_possible_truncation, reason = "grid squares")]
+    let span = move |axis: usize| {
+        (low[axis] / SQUARE).floor() as i32..=(high[axis] / SQUARE).floor() as i32
     };
-    let (across, down) = (bound(0), bound(1));
-    let inside =
-        |p: Point| (across.0..=across.1).contains(&p[0]) && (down.0..=down.1).contains(&p[1]);
-    let grass = ways.grass.iter().map(|line| (line, 0.0));
-    let walks = ways.sidewalks.iter().map(|w| (&w.line, SIDEWALK / 2.0));
-    grass
-        .chain(walks)
-        .flat_map(|(line, inset)| {
-            line.windows(2).map(move |s| Step {
-                from: s[0],
-                to: s[1],
+    span(0).flat_map(move |x| span(1).map(move |y| (x, y)))
+}
+
+impl Grid {
+    fn add(&mut self, line: &Line, inset: f64, of: usize) {
+        for s in line.windows(2) {
+            let (from, to) = (s[0], s[1]);
+            // A long step is filed piece by piece, not by the whole box around it.
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a step's length in squares"
+            )]
+            let pieces = (length(sub(to, from)) / SQUARE).ceil().max(1.0) as u32;
+            for i in 0..pieces {
+                let at = |i: u32| along(from, sub(to, from), f64::from(i) / f64::from(pieces));
+                let (a, b) = (at(i), at(i + 1));
+                let low = [a[0].min(b[0]), a[1].min(b[1])];
+                let high = [a[0].max(b[0]), a[1].max(b[1])];
+                for square in squares(low, high) {
+                    self.squares
+                        .entry(square)
+                        .or_default()
+                        .push(self.steps.len());
+                }
+            }
+            self.steps.push(Step {
+                from,
+                to,
                 inset,
-            })
-        })
-        .filter(|s| {
-            // A long step may pass by with both its ends outside.
-            let low = |axis: usize| s.from[axis].min(s.to[axis]);
-            let high = |axis: usize| s.from[axis].max(s.to[axis]);
-            inside(s.from)
-                || inside(s.to)
-                || low(0) <= across.1
-                    && high(0) >= across.0
-                    && low(1) <= down.1
-                    && high(1) >= down.0
-        })
-        .collect()
+                of,
+            });
+        }
+    }
+
+    /// The steps that pass within `reach` of `at`, some of them more than once.
+    fn around(&self, at: Point, reach: f64) -> impl Iterator<Item = &Step> {
+        let low = [at[0] - reach, at[1] - reach];
+        let high = [at[0] + reach, at[1] + reach];
+        squares(low, high)
+            .filter_map(|square| self.squares.get(&square))
+            .flatten()
+            .map(|i| &self.steps[*i])
+    }
+}
+
+/// The edges that are mapped: grass, and the sidewalks mapped as their own lines.
+fn edge_grid(ways: &Ways) -> Grid {
+    let mut grid = Grid::default();
+    for line in &ways.grass {
+        grid.add(line, 0.0, 0);
+    }
+    for walk in &ways.sidewalks {
+        grid.add(&walk.line, SIDEWALK / 2.0, 0);
+    }
+    grid
 }
 
 /// How far from `look` the nearest edge is that runs along the road on the side `out`.
-fn hit(look: Look, out: Point, steps: &[Step]) -> Option<f64> {
+fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<f64> {
     let forward = [look.left[1], -look.left[0]];
-    steps
-        .iter()
+    // Around the middle of the way out that an edge could be.
+    edges
+        .around(along(look.at, out, reach / 2.0), reach / 2.0)
         .filter_map(|step| {
             let edge = sub(step.to, step.from);
             if dot(unit(edge)?, forward).abs() < PARALLEL {
@@ -203,27 +246,48 @@ fn moves(found: &[Option<f64>], clear: &[bool], half: f64) -> Vec<f64> {
 }
 
 /// Whether another street crosses or leaves at `look`, so near that the road there is both's.
-fn junction(ways: &Ways, at: usize, look: Look, half: f64) -> bool {
+fn junction(ways: &Ways, streets: &Grid, at: usize, look: Look, half: f64, widest: f64) -> bool {
     let forward = [look.left[1], -look.left[0]];
-    let others = ways.streets.iter().enumerate();
-    others.filter(|(other, _)| *other != at).any(|(_, other)| {
-        let reach = other.width / 2.0 + half + 1.0;
-        other.line.windows(2).any(|s| {
-            unit(sub(s[1], s[0])).is_some_and(|way| dot(way, forward).abs() < PARALLEL)
-                && nearest(look.at, s[0], s[1]).1 < reach
+    streets
+        .around(look.at, widest / 2.0 + half + 1.0)
+        .filter(|step| step.of != at)
+        .any(|step| {
+            let reach = ways.streets[step.of].width / 2.0 + half + 1.0;
+            unit(sub(step.to, step.from)).is_some_and(|way| dot(way, forward).abs() < PARALLEL)
+                && nearest(look.at, step.from, step.to).1 < reach
         })
-    })
 }
 
-/// The ground between two looks, from `near` to `far` out on one side, as a counterclockwise ring.
-fn quad(looks: [Look; 2], side: f64, near: f64, far: [f64; 2]) -> Shape {
-    let at = |i: usize, out: f64| along(looks[i].at, looks[i].left, side * out);
-    let mut ring = vec![at(0, near), at(0, far[0]), at(1, far[1]), at(1, near)];
-    let area: f64 = (0..4).map(|i| cross(ring[i], ring[(i + 1) % 4])).sum();
-    if area < 0.0 {
-        ring.reverse();
+/// The ground along one side, from `near` out to where each look's edge is, as one ring for each
+/// stretch that moves out, or in with `by` the other way round. Counterclockwise.
+fn strips(looks: &[Look], side: f64, half: f64, by: &[f64]) -> Vec<Shape> {
+    let near = half - SEAM.copysign(by.iter().sum());
+    let moved: Vec<bool> = by.iter().map(|by| by.abs() > 0.05).collect();
+    let mut out = Vec::new();
+    let mut first = 0;
+    while first < moved.len() {
+        if !moved[first] {
+            first += 1;
+            continue;
+        }
+        let end = (first..moved.len())
+            .find(|i| !moved[*i])
+            .unwrap_or(moved.len());
+        // With the look on each side of the stretch, where the edge is back at its set place.
+        let stretch = first.saturating_sub(1)..(end + 1).min(moved.len());
+        let at = |i: usize, far: f64| along(looks[i].at, looks[i].left, side * far);
+        let inner = stretch.clone().map(|i| at(i, near));
+        let outer = stretch.rev().map(|i| at(i, half + by[i]));
+        let mut ring: Line = inner.chain(outer).collect();
+        let next = ring.iter().cycle().skip(1);
+        let area: f64 = ring.iter().zip(next).map(|(a, b)| cross(*a, *b)).sum();
+        if area < 0.0 {
+            ring.reverse();
+        }
+        out.push(vec![ring]);
+        first = end;
     }
-    vec![ring]
+    out
 }
 
 /// What the mapped edges change about the road.
@@ -232,17 +296,22 @@ pub(crate) fn mapped(ways: &Ways) -> Edges {
         add: Vec::new(),
         cut: Vec::new(),
     };
-    let streets = ways.streets.iter().enumerate();
-    for (at, street) in streets.filter(|(_, street)| street.line.len() >= 2) {
-        let steps = near(ways, street);
-        if steps.is_empty() {
-            continue;
-        }
+    let walls = edge_grid(ways);
+    if walls.steps.is_empty() {
+        return edges;
+    }
+    let mut streets = Grid::default();
+    for (at, street) in ways.streets.iter().enumerate() {
+        streets.add(&street.line, 0.0, at);
+    }
+    let widest = ways.streets.iter().map(|s| s.width).fold(0.0, f64::max);
+    let all = ways.streets.iter().enumerate();
+    for (at, street) in all.filter(|(_, street)| street.line.len() >= 2) {
         let looks = looks(&street.line);
         let half = street.width / 2.0;
         let clear: Vec<bool> = looks
             .iter()
-            .map(|look| !junction(ways, at, *look, half))
+            .map(|look| !junction(ways, &streets, at, *look, half, widest))
             .collect();
         for side in [1.0, -1.0] {
             let found: Vec<Option<f64>> = looks
@@ -250,22 +319,16 @@ pub(crate) fn mapped(ways: &Ways) -> Edges {
                 .zip(&clear)
                 .map(|(look, clear)| {
                     let out = [look.left[0] * side, look.left[1] * side];
-                    hit(*look, out, &steps).filter(|_| *clear)
+                    clear
+                        .then(|| hit(*look, out, &walls, half + OUT.0 + SIDEWALK))
+                        .flatten()
                 })
                 .collect();
             let moved = moves(&found, &clear, half);
-            for (pair, by) in looks.windows(2).zip(moved.windows(2)) {
-                let pair = [pair[0], pair[1]];
-                let far = [half + by[0], half + by[1]];
-                if by[0].max(by[1]) > 0.05 {
-                    let far = far.map(|far| far.max(half));
-                    edges.add.push(quad(pair, side, half - SEAM, far));
-                }
-                if by[0].min(by[1]) < -0.05 {
-                    let far = far.map(|far| far.min(half));
-                    edges.cut.push(quad(pair, side, half + SEAM, far));
-                }
-            }
+            let wider: Vec<f64> = moved.iter().map(|by| by.max(0.0)).collect();
+            let narrower: Vec<f64> = moved.iter().map(|by| by.min(0.0)).collect();
+            edges.add.extend(strips(&looks, side, half, &wider));
+            edges.cut.extend(strips(&looks, side, half, &narrower));
         }
     }
     edges
@@ -278,6 +341,9 @@ impl Edges {
             return road;
         }
         let wider: Vec<Shape> = road.into_iter().chain(self.add.iter().cloned()).collect();
-        difference(&union(&wider), &union(&self.cut))
+        if self.cut.is_empty() {
+            return union(&wider);
+        }
+        difference(&wider, &union(&self.cut))
     }
 }
