@@ -135,8 +135,8 @@ export function streetPathSurfaces(palette: Palette): LayerSpecification[] {
     ...surfaceLayers(made, palette, width, 'butt'),
     line('path_surface_ends', 'path', { 'line-color': surfaceColor(palette), 'line-width': width((value) => value) },
       layout('round', ['all', ['has', 'surface'], ['has', 'end']])),
-    beside('path_surface_beside', { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, layout('butt', ['literal', true])),
-    beside('path_surface_beside_dots', { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
+    beside('path_over', { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, layout('butt', ['literal', true])),
+    beside('path_over_dots', { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
       { ...layout('round', ['!=', ['get', 'style'], 'cycle']), minzoom: 17.5 }),
   ];
 }
