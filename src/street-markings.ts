@@ -13,6 +13,8 @@ export const streetMarkingsFile = 'street-markings.geojson';
 // MapLibre zoom levels. Google shows lane lines, turn arrows and crosswalks one step later on its scale, from about its
 // zoom 18 when a junction fills the screen, so they come in here over the half step before 17.5 and 18.
 export const streetMarkingZoom = { crossing: 17, lanes: 17.5, arrows: 18 };
+/** Where crossings with no paint show, faintly. */
+const unmarkedCrossingZoom = 18;
 /** The web map fetches markings once the view nears the first zoom that shows them. */
 export const streetMarkingsFetchZoom = streetMarkingZoom.crossing - 0.5;
 /** The most lanes a road can have and still get a line between each, as scripts/prepare-street-markings.mjs keeps. */
@@ -121,7 +123,7 @@ const crossingDepth: [number, number][] = [[17, 5.5], [18, 10], [20, 38]];
 
 /**
  * Crosswalks as they are painted. Each feature is a line from curb to curb, so dashes along it are bars that run the
- * way the traffic does. Nothing is painted on an unmarked crossing, which has no layer here.
+ * way the traffic does. Nothing is painted on an unmarked crossing: two faint broken lines only say where it is.
  */
 function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionSpecification }, fromTiles: boolean): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
@@ -151,5 +153,14 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
     layer('street_crossings_plain', crossings(['match', ['get', 'style'],
       ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'none'], false, true]),
       { 'line-color': plain.color, 'line-width': plain.width }),
+    // Much fainter than any paint, and only closer in, so the two can't be taken for each other.
+    ...[-0.5, 0.5].map((side, i) => ({
+      ...layer(`street_crossings_unmarked_${i + 1}`,
+        fromTiles ? styles('none') : marking('crossing_unmarked'), {
+          'line-width': depth((width) => width / 14), 'line-offset': depth((width) => side * width),
+          'line-dasharray': [2.5, 3.5], 'line-opacity': 0.4,
+        }),
+      minzoom: unmarkedCrossingZoom,
+    })),
   ];
 }

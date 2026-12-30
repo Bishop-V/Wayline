@@ -10252,6 +10252,120 @@
    }
   },
   {
+   "id": "street_crossings_unmarked_1",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 18,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "crossing_unmarked"
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#8b97a8",
+    "line-opacity": 0.4,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0.39285714285714285,
+     18,
+     0.7142857142857143,
+     20,
+     2.7142857142857144
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     -2.75,
+     18,
+     -5,
+     20,
+     -19
+    ],
+    "line-dasharray": [
+     2.5,
+     3.5
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_unmarked_2",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 18,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "crossing_unmarked"
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#8b97a8",
+    "line-opacity": 0.4,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0.39285714285714285,
+     18,
+     0.7142857142857143,
+     20,
+     2.7142857142857144
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     2.75,
+     18,
+     5,
+     20,
+     19
+    ],
+    "line-dasharray": [
+     2.5,
+     3.5
+    ]
+   }
+  },
+  {
    "id": "roads_rail",
    "type": "line",
    "source": "basemap",
