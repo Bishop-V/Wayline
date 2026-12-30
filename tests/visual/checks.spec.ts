@@ -924,6 +924,8 @@ test('without WebGL a notice takes the map’s place, and search, places and dir
 });
 
 test('an area downloaded from the menu opens the map without a connection', async ({ page, context }, testInfo) => {
+  // Playwright's Firefox fails a reload while offline (NS_ERROR_OFFLINE) before the saved app can answer it.
+  test.skip(testInfo.project.name.includes('firefox'), 'Firefox can’t reload offline in Playwright.');
   await openTown(page);
   await page.getByRole('button', { name: 'Open menu' }).first().click();
   await page.getByRole('button', { name: 'Offline maps' }).click();
