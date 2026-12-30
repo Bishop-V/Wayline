@@ -52,5 +52,8 @@
   { "name": "vancouver-henshaw-garages", "map": "19.6/49.28128/-123.12729" },
   { "name": "vancouver-viaducts-split", "map": "17.3/49.27745/-123.10100" },
   { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true },
-  { "name": "calgary-3rd-ave-unmarked", "map": "19.6/51.055410/-114.086070" }
+  { "name": "calgary-3rd-ave-unmarked", "map": "19.6/51.055410/-114.086070" },
+  { "name": "vancouver-cambie-bridge-opening", "map": "19.6/49.27389/-123.11455" },
+  { "name": "vancouver-cambie-bridge-wedge", "map": "19.6/49.27352/-123.11480" },
+  { "name": "vancouver-cambie-bridge-wedge-night", "map": "19.6/49.27352/-123.11480", "dark": true }
 ]
