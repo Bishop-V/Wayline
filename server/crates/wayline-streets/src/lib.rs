@@ -276,8 +276,11 @@ pub struct Shapes {
     pub bridge: Vec<Bridge>,
 }
 
+/// How wide a separated bike path is kept clear of sidewalk paving, in metres.
+const CYCLE_BAND: f64 = 2.0;
+
 /// The sidewalks as one shape, whatever they are made of.
-fn paving(curbs: &Curbs, solid: &Vec<Shape>) -> Vec<Shape> {
+fn paving(ways: &Ways, curbs: &Curbs, solid: &Vec<Shape>) -> Vec<Shape> {
     let along_curbs = curbs
         .runs
         .iter()
@@ -286,7 +289,17 @@ fn paving(curbs: &Curbs, solid: &Vec<Shape>) -> Vec<Shape> {
         .elsewhere
         .iter()
         .flat_map(|line| stroke(line, SIDEWALK));
-    difference(&union(&along_curbs.chain(elsewhere).collect()), solid)
+    let mut paved = difference(&union(&along_curbs.chain(elsewhere).collect()), solid);
+    let cycles: Vec<Shape> = ways
+        .paths
+        .iter()
+        .filter(|path| path.footing == Footing::Cycle && path.line.len() >= 2)
+        .flat_map(|path| stroke(&path.line, CYCLE_BAND))
+        .collect();
+    if !cycles.is_empty() {
+        paved = difference(&paved, &union(&cycles));
+    }
+    paved
         .into_iter()
         .filter(|shape| area(shape) > 2.0)
         .collect()
@@ -409,7 +422,12 @@ fn footpaths(
     ways.paths
         .iter()
         .flat_map(|path| {
-            bed.clip(&curbs.joined(&path.line, &walks.near), false)
+            let line = if path.footing == Footing::Cycle {
+                path.line.clone()
+            } else {
+                curbs.joined(&path.line, &walks.near)
+            };
+            bed.clip(&line, false)
                 .into_iter()
                 .flat_map(|line| squared.showing(&line, hidden))
                 .map(|line| Path {
@@ -792,7 +810,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let ends = crossing::walked_to(ways, &crossing);
     let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
-    let paved = paving(&curbs, &solid);
+    let paved = paving(ways, &curbs, &solid);
 
     let passages = passage::passages(ways);
     // A crosswalk that a sidewalk was carried to has a ramp at both its ends.
