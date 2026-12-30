@@ -191,6 +191,9 @@ pub struct Ways {
     pub kerbs: Vec<Kerb>,
     /// The outlines of buildings on the ground, holes too.
     pub buildings: Vec<Line>,
+    /// The shores of water and the railway tracks on or above the ground: a footbridge over one of
+    /// them, or over a road, has a shadow.
+    pub below: Vec<Line>,
     /// Entrances to parking garages.
     pub garages: Vec<Garage>,
     /// Car parks that have a name, and so a sign of their own on the map.

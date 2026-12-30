@@ -531,7 +531,7 @@ test('where main roads cross, a numbered route lies over a pale main street', ()
 test('every kind of path is the same pale band at every zoom, told apart by its width and the mark inside', () => {
   for (const theme of ['light', 'dark'] as const) {
     const { layers } = mapStyle(theme);
-    const { footpathBand, sidewalkEdge } = mapPalette(theme);
+    const { footpathBand, footbridgeRail, sidewalkEdge } = mapPalette(theme);
     const find = (id: string) => layers.find((layer) => layer.id === id)! as { id: string; filter: never; paint: Record<string, unknown> };
     const width = (id: string, zoom: number, properties: Record<string, unknown>) => {
       const parsed = createExpression(find(id).paint['line-width'] as never, { type: 'number',
@@ -543,7 +543,9 @@ test('every kind of path is the same pale band at every zoom, told apart by its 
       featureFilter(find(id).filter, 'filter').filter({ zoom } as never, { type: 2, properties } as never);
     for (const id of ['far_paths', 'far_bridge_paths', 'street_paths', 'bridge_paths', 'low_paths']) {
       assert.equal(find(id).paint['line-color'], footpathBand, id);
-      assert.equal(find(id + '_edge').paint['line-color'], sidewalkEdge, id);
+      // A footbridge's edge is its railing; only the streets' tiles say which paths are on one.
+      const railed = id === 'bridge_paths' || id === 'low_paths';
+      assert.deepEqual(find(id + '_edge').paint['line-color'], railed ? ['case', ['has', 'rail'], footbridgeRail, sidewalkEdge] : sidewalkEdge, id);
     }
     // No step where the lines give way to the streets' own tiles.
     for (const [kind_detail, style] of [['footway', 'footway'], ['cycleway', 'cycle'], ['path', 'trail']]) {

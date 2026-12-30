@@ -533,8 +533,8 @@ function closeBridgePathLayers(palette: ReturnType<typeof mapPalette>): LayerSpe
   return [
     ...farPathLayers('far_bridge_paths', palette, 'bridge'),
     ...sidewalkLayers({ id: 'bridge_sidewalk', type: 'line', source: streetTilesSource, 'source-layer': 'walkway', minzoom: streetTilesZoom,
-      filter: ['all', onDeck, ['==', kind, 'sidewalk']] }, palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' }),
-    ...pathLayers('bridge_paths', 'walkway', palette, ['all', onDeck, ['!=', kind, 'sidewalk']], bridgePathKinds),
+      filter: ['all', onDeck, ['==', kind, 'sidewalk'], ['!', ['has', 'rail']]] }, palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' }),
+    ...pathLayers('bridge_paths', 'walkway', palette, ['all', onDeck, ['any', ['!=', kind, 'sidewalk'], ['has', 'rail']]], bridgePathKinds),
     cycleLineLayer('bridge_cycle_line', palette, 'bridge'),
   ];
 }

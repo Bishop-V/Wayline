@@ -57,6 +57,8 @@ const SPECK: f64 = 12.0;
 const RIM: f64 = 0.8;
 /// The share of a street or path that has to be on an outline for it to be the bridge's.
 const CARRIED: f64 = 0.8;
+/// How many square metres of a footbridge are over a road when it doesn't just come down on it.
+const ON_ROAD: f64 = 6.0;
 /// How far to both sides of a street a whole bridge that comes down with it has no edges.
 const FOOT: f64 = 15.0;
 
@@ -78,6 +80,10 @@ pub struct Span {
     pub low: bool,
     /// Whether no street runs along it, so its shadow is thin.
     pub narrow: bool,
+    /// Whether the map gives it an outline. A footbridge without one is only its paths.
+    pub outlined: bool,
+    /// Whether it passes over a road, rails or water.
+    pub over: bool,
     /// Its outline, filled.
     pub shape: Vec<Shape>,
     /// Its edges.
@@ -85,6 +91,11 @@ pub struct Span {
 }
 
 impl Span {
+    /// Whether it is drawn itself. A footbridge without an outline is only its paths.
+    pub(crate) fn is_drawn(&self) -> bool {
+        self.outlined || !self.narrow
+    }
+
     /// Where it is among the streets on bridges, for the tile.
     pub(crate) fn level(&self) -> &'static str {
         if self.low { "low" } else { "0" }
@@ -491,12 +502,19 @@ fn path_ends(shape: &Shape, ways: &Ways) -> Vec<Shape> {
     let inside = Cutter::new(std::slice::from_ref(shape));
     let near = Cutter::new(&grow(&vec![shape.clone()], 0.5));
     let paths = ways.walkways.iter().filter(|path| path.of.len() >= 2);
-    let ends = paths.flat_map(|path| {
+    let ends = paths.clone().enumerate().flat_map(|(at, path)| {
         let line = &path.of;
         let n = line.len();
-        [(line[0], line[1]), (line[n - 1], line[n - 2])]
+        [(at, line[0], line[1]), (at, line[n - 1], line[n - 2])]
     });
-    ends.filter_map(|(end, before)| {
+    // An end on another path is where they meet, such as a way across a wide bridge.
+    let joined = |at: usize, end: Point| {
+        let others = paths.clone().enumerate().filter(|(other, _)| *other != at);
+        let mut lines = others.map(|(_, path)| &path.of);
+        lines.any(|line| apart(end, line) < MEETS)
+    };
+    let ends = ends.filter(|(at, end, _)| !joined(*at, *end));
+    ends.filter_map(|(_, end, before)| {
         let out = unit(sub(end, before))?;
         let off = near.holds(end) && !inside.holds(along(end, out, 2.0));
         off.then(|| boxed(end, out, [-0.5, 3.0], [-2.5, 2.5]))
@@ -589,15 +607,68 @@ fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 3] {
     ]
 }
 
+/// Where paths are a bridge's: beside one of streets, or on a mapped outline.
+fn taken(decks: &[Deck], mapped: &[Shape]) -> Cutter {
+    let streets = |deck: &Deck| stroke(&deck.street.line, deck.street.width);
+    let streets = union(&decks.iter().flat_map(streets).collect());
+    let mut taken = grow(&streets, BESIDE);
+    taken.extend_from_slice(mapped);
+    Cutter::new(&union(&taken))
+}
+
+/// What a footbridge can be seen to pass over.
+struct Below<'a> {
+    road: Vec<Shape>,
+    lines: &'a [Line],
+}
+
+impl Below<'_> {
+    /// Whether any of it is under `shape`. A path that only comes down to a road isn't over it.
+    fn under(&self, shape: &[Shape]) -> bool {
+        let inside = Cutter::new(shape);
+        self.lines
+            .iter()
+            .any(|line| !inside.clip(line, true).is_empty())
+            || total(&intersection(&shape.to_vec(), &self.road)) > ON_ROAD
+    }
+}
+
+/// Says which paths have railings of their own, and which of those pass over something. A bridge
+/// drawn in several lines has its shadow along all of them.
+fn rail(walkway: &mut [Walkway], taken: &Cutter, below: &Below<'_>) {
+    for path in walkway.iter_mut() {
+        path.railed = share(&path.line, taken) < 0.5;
+        path.over = path.railed && below.under(&stroke(&path.line, WALKWAY));
+    }
+    // One ends on the other: at its end, or partway along.
+    let meet = |a: &Line, b: &Line| {
+        let on = |ends: [Point; 2], line: &Line| {
+            ends.iter().any(|p| {
+                line.iter()
+                    .any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) < MEETS)
+            })
+        };
+        on(ends(a), b) || on(ends(b), a)
+    };
+    let mut at: Vec<usize> = (0..walkway.len()).filter(|i| walkway[*i].over).collect();
+    while let Some(one) = at.pop() {
+        for other in 0..walkway.len() {
+            let path = &walkway[other];
+            if path.railed && !path.over && meet(&walkway[one].line, &path.line) {
+                walkway[other].over = true;
+                at.push(other);
+            }
+        }
+    }
+}
+
 /// Where a footbridge has no outline on the map, one as wide as its paths, so it has edges like any
 /// bridge. A path beside a bridge of streets, or on one with an outline, is that bridge's. Those of
 /// one that passes under a street are low, so it stays hidden there.
 fn footbridges(ways: &Ways, decks: &[Deck], mapped: &[Shape]) -> [Vec<Shape>; 2] {
     let streets = |deck: &Deck| stroke(&deck.street.line, deck.street.width);
     let streets = union(&decks.iter().flat_map(streets).collect());
-    let mut taken = grow(&streets, BESIDE);
-    taken.extend_from_slice(mapped);
-    let taken = Cutter::new(&union(&taken));
+    let taken = taken(decks, mapped);
     let free = ways
         .walkways
         .iter()
@@ -676,7 +747,13 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     high.extend(high_paths);
     let covered = closed(&high);
     let carried = Cutter::new(&grow(&covered, 0.2));
-    let (joins, walkway) = paths(ways, &low, &covered);
+    let (joins, mut walkway) = paths(ways, &low, &covered);
+    let below = Below {
+        road: road.to_vec(),
+        lines: &ways.below,
+    };
+    rail(&mut walkway, &taken(&decks, &mapped), &below);
+    let outlines = union(&mapped);
     let mut ramps = landings.clone();
     ramps.extend(down.iter().filter_map(|street| foot(&street.line, FOOT)));
     let mut open = ramps.clone();
@@ -709,9 +786,12 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
             };
             let open = open.as_ref();
             let edge = |ring| around(ring, open.unwrap_or(&all_open), &met, most);
+            let own = vec![shape.clone()];
             Span {
                 low,
                 narrow,
+                outlined: total(&intersection(&own, &outlines)) > total(&own) / 2.0,
+                over: below.under(&own),
                 edge: shape.iter().flat_map(edge).collect(),
                 shape: vec![shape.clone()],
             }
