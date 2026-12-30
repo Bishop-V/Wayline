@@ -130,7 +130,7 @@ export function streetPathSurfaces(palette: Palette): LayerSpecification[] {
   const made = line('path_surface', 'path', {}, { filter: ['has', 'surface'] }) as LineLayerSpecification;
   const layout = (cap: 'butt' | 'round', filter: ExpressionSpecification) => ({ layout: { 'line-join': 'round', 'line-cap': cap }, filter });
   // Where a path with no surface of its own goes on past one that has it, a piece of it lies over what joins it there.
-  const beside = (id: string, paint: object, extra: object) => line(id, 'path_over', paint, extra);
+  const beside = (id: string, paint: Record<string, unknown>, extra: object) => line(id, 'path_over', paint, extra);
   return [
     ...surfaceLayers(made, palette, width, 'butt'),
     line('path_surface_ends', 'path', { 'line-color': surfaceColor(palette), 'line-width': width((value) => value) },
