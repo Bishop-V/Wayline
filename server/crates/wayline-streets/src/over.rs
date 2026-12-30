@@ -2,12 +2,16 @@
 
 use crate::{
     Line, Point, Shape, Ways,
-    plane::{Cutter, Measured, crossing_at, line_length, nearest, stroke, sub},
+    plane::{Cutter, Measured, crossing_at, dot, line_length, nearest, stroke, sub, unit},
     walkway::{WALKWAY, Walkway},
 };
 
 /// A shadow runs this far past what its path crosses, in metres.
 const PAST: f64 = 3.0;
+/// An end with another path this near is rounded off, so no edge shows across it.
+const BESIDE: f64 = 5.0;
+/// Lines that head this much the same way, as the cosine between them, are in line.
+const IN_LINE: f64 = 0.95;
 /// Paths that go on from each other end this near.
 const MEETS: f64 = 0.8;
 /// A path that is this little on an outline only touches it.
@@ -109,6 +113,42 @@ pub(crate) fn shade(walkway: &mut [Walkway], road: &[Shape], lines: &[Line]) {
     }
 }
 
+/// Whether `other` needs this end of a path rounded off: it runs a little to the side of it, or
+/// leaves it at an angle. One that runs on in line with it, or comes a second time from another
+/// tile, does not.
+fn beside(end: Point, way: Point, other: &Line) -> bool {
+    other.windows(2).any(|s| {
+        let off = nearest(end, s[0], s[1]).1;
+        let in_line = unit(sub(s[1], s[0]))
+            .zip(unit(way))
+            .is_some_and(|(a, b)| dot(a, b).abs() > IN_LINE);
+        off < BESIDE && !(off < 0.4 && in_line)
+    })
+}
+
+/// Says which footbridges end square. A round end would stick out past the railings onto the path
+/// it leads to, but several paths side by side need theirs to cover each other's edges.
+pub(crate) fn square_ends(walkway: &mut [Walkway]) {
+    let flat: Vec<bool> = walkway
+        .iter()
+        .enumerate()
+        .map(|(at, path)| {
+            let line = &path.line;
+            let n = line.len();
+            let ends = [(line[n - 1], line[n - 2]), (line[0], line[1])];
+            let others = walkway.iter().enumerate().filter(|(other, _)| *other != at);
+            path.railed
+                && !others.into_iter().any(|(_, other)| {
+                    ends.iter()
+                        .any(|(end, before)| beside(*end, sub(*end, *before), &other.line))
+                })
+        })
+        .collect();
+    for (path, flat) in walkway.iter_mut().zip(flat) {
+        path.flat = flat;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{Area, Line, Shapes, Street, Styled, Ways, shapes};
@@ -172,5 +212,21 @@ mod tests {
             from < -30.0 && from > -36.0 && to > 30.0 && to < 36.0,
             "{from} {to}"
         );
+    }
+
+    #[test]
+    fn a_footbridge_on_its_own_ends_square_and_paths_side_by_side_round() {
+        let mut ways = bridge(Vec::new());
+        assert!(shapes(&ways).walkway.iter().all(|path| path.flat));
+        // A part of it that comes a second time is no path beside it.
+        let mut again = ways.walkways[0].clone();
+        again.of = vec![[10.0, 0.0], [70.0, 0.0]];
+        ways.walkways.push(again);
+        assert!(shapes(&ways).walkway[0].flat);
+        ways.walkways.pop();
+        let mut beside = ways.walkways[0].clone();
+        beside.of = vec![[-50.0, 2.5], [50.0, 2.5]];
+        ways.walkways.push(beside);
+        assert!(shapes(&ways).walkway.iter().all(|path| !path.flat));
     }
 }

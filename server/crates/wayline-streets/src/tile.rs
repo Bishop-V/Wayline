@@ -503,6 +503,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             let mut said = style(path.kind.as_deref()).to_vec();
             said.extend(path.low.then_some(("level", "low")));
             said.extend(path.railed.then_some(("rail", "1")));
+            said.extend(path.flat.then_some(("flat", "1")));
             tile.line(layer, &path.line, &said);
         }
     });

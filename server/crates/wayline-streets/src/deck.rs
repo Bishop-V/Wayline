@@ -646,6 +646,7 @@ fn rail(walkway: &mut [Walkway], taken: &Cutter, below: &Below<'_>) {
         path.over = path.railed && below.under(&stroke(&path.line, WALKWAY));
     }
     over::shade(walkway, &below.road, below.lines);
+    over::square_ends(walkway);
 }
 
 /// Where a footbridge has no outline on the map, one as wide as its paths, so it has edges like any

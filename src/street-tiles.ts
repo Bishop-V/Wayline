@@ -88,6 +88,7 @@ export function pathLayers(
   // A footbridge is its path, with a thin railing along each side: its edge, a little wider and darker.
   const bridge = layer === 'walkway';
   const railed: ExpressionSpecification = ['has', 'rail'];
+  const flat: ExpressionSpecification = ['has', 'flat'];
   return [
     // The shadow of a footbridge over a road, rails or water.
     ...(bridge ? [line(`${id}_shadow`, `${layer}_shade`, {
@@ -99,9 +100,9 @@ export function pathLayers(
       'line-width': bridge ? pathWidth((value) => ['+', ['case', is(trail), value * trailShare, value], ['case', railed, 3, 1.2]] as unknown as number)
         : width((value) => value + 1.2),
     }, all('butt')),
-    line(id, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', railed]] : of)),
+    line(id, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', flat]] : of)),
     // A footbridge's ends where the bridge does, with no round tip past its railings onto the path it leads to.
-    ...(bridge ? [line(`${id}_railed`, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('butt', ['all', of, railed]))] : []),
+    ...(bridge ? [line(`${id}_flat`, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('butt', ['all', of, flat]))] : []),
     line(`${id}_dots`, layer, { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
       { ...all('round', ['all', of, ['!', is([...cycle, ...steps, ...sidewalk])]]), minzoom: 17.5 }),
     // Each flight on its own, so none turns a corner.
