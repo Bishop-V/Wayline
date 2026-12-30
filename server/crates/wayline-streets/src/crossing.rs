@@ -274,6 +274,23 @@ fn nearest_on(line: &Line, at: Point) -> f64 {
         .fold(f64::MAX, f64::min)
 }
 
+/// Whether a crossing of this style has paint.
+fn is_painted(style: &Option<String>) -> bool {
+    style.as_deref() != Some("none")
+}
+
+/// Steps apart the pieces whose paint would touch at a corner.
+fn part_pieces(pieces: &mut [Piece]) {
+    let lines: Vec<(&Line, bool)> = pieces
+        .iter()
+        .map(|piece| (&piece.line, is_painted(&piece.style)))
+        .collect();
+    let steps = steps(&lines);
+    for (piece, step) in pieces.iter_mut().zip(steps) {
+        step_aside(&mut piece.line, step);
+    }
+}
+
 /// Reads the mapped crossings. `road` is the roadbed as the widths draw it.
 pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
     let mut middles = Near::default();
@@ -330,45 +347,19 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
             style: crossing.style.clone(),
         });
     }
-    let lines: Vec<(&Line, bool)> = out
-        .pieces
+    part_pieces(&mut out.pieces);
+    // Where the paint lies: a curb never comes onto it, however two crosswalks meet at a corner.
+    let pieces = std::mem::take(&mut out.pieces);
+    // Nothing is built for a crossing with no paint.
+    for (piece, found) in pieces
         .iter()
-        .map(|piece| (&piece.line, piece.style.as_deref() != Some("none")))
-        .collect();
-    let steps = steps(&lines);
-    for (piece, step) in out.pieces.iter_mut().zip(steps) {
-        step_aside(&mut piece.line, step);
+        .zip(&found)
+        .filter(|(p, _)| is_painted(&p.style))
+    {
+        out.painted.extend(stroke(&piece.line, WIDE));
+        out.reach_curbs(&piece.line, *found, (ways, &islands, road));
     }
-    for (piece, (ends, as_mapped)) in out.pieces.iter().zip(&found) {
-        // Nothing is built for a crossing with no paint.
-        if piece.style.as_deref() == Some("none") {
-            continue;
-        }
-        let line = &piece.line;
-        out.painted.extend(stroke(line, WIDE));
-        let n = line.len();
-        for (end, kerb, inner) in [(0, line[0], line[1]), (1, line[n - 1], line[n - 2])] {
-            let Some(way) = unit(sub(kerb, inner)) else {
-                continue;
-            };
-            if ends[end] != End::Sidewalk {
-                continue;
-            }
-            let far = as_mapped[1 - end];
-            // Where an island is mapped, so is the whole road: the curb comes to the kerb. Elsewhere
-            // a crosswalk's end says where people step off, not how wide the street is all along,
-            // and its paint goes on to the curb instead.
-            if ends[1 - end] == End::Kerb && carries_on(ways, &islands, far, [-way[0], -way[1]]) {
-                out.past.push((rounded_box(kerb, way, BACK), way, kerb));
-                let long = line_length(line).max(ROUNDED * 2.0 + 0.5);
-                out.add.extend(rounded_box(kerb, [-way[0], -way[1]], long));
-            }
-            // An end that its paint could not reach a curb from: the curb comes to it.
-            if goes_on_past(road, kerb, way) {
-                out.past.push((rounded_box(kerb, way, BACK), way, kerb));
-            }
-        }
-    }
+    out.pieces = pieces;
     out.painted = union(&out.painted);
     // All the way in on the street crossed, but never into one that runs alongside.
     let kept = middles_of(ways.streets.iter(), SHIFT);
@@ -392,6 +383,36 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
 }
 
 impl Mapped {
+    /// Brings the curb to the ends of a crosswalk along `line` that need it. `as_mapped` is where
+    /// the map has those ends, before any step aside.
+    fn reach_curbs(
+        &mut self,
+        line: &Line,
+        (ends, as_mapped): ([End; 2], [Point; 2]),
+        (ways, islands, road): (&Ways, &[&Line], &Cutter),
+    ) {
+        let n = line.len();
+        for (end, kerb, inner) in [(0, line[0], line[1]), (1, line[n - 1], line[n - 2])] {
+            let way = unit(sub(kerb, inner)).filter(|_| ends[end] == End::Sidewalk);
+            let Some(way) = way else {
+                continue;
+            };
+            let far = as_mapped[1 - end];
+            // Where an island is mapped, so is the whole road: the curb comes to the kerb. Elsewhere
+            // a crosswalk's end says where people step off, not how wide the street is all along,
+            // and its paint goes on to the curb instead.
+            if ends[1 - end] == End::Kerb && carries_on(ways, islands, far, [-way[0], -way[1]]) {
+                self.past.push((rounded_box(kerb, way, BACK), way, kerb));
+                let long = line_length(line).max(ROUNDED * 2.0 + 0.5);
+                self.add.extend(rounded_box(kerb, [-way[0], -way[1]], long));
+            }
+            // An end that its paint could not reach a curb from: the curb comes to it.
+            if goes_on_past(road, kerb, way) {
+                self.past.push((rounded_box(kerb, way, BACK), way, kerb));
+            }
+        }
+    }
+
     /// Takes the roadbed to the kerbs.
     pub(crate) fn shape(&self, road: Vec<Shape>) -> Vec<Shape> {
         let mut whole = road;
