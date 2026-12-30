@@ -9,6 +9,7 @@ import type { ViteDevServer } from 'vite';
 let server: ViteDevServer;
 let win: Window;
 let rail: typeof import('../src/rail-lines.ts');
+let railLayout: typeof import('../src/rail-line-layout.ts');
 
 before(async () => {
   win = new Window({ url: 'http://127.0.0.1:5173/' });
@@ -21,6 +22,7 @@ before(async () => {
     server: { middlewareMode: true },
   });
   rail = await server.ssrLoadModule('/src/rail-lines.ts') as typeof rail;
+  railLayout = await server.ssrLoadModule('/src/rail-line-layout.ts') as typeof railLayout;
 });
 after(async () => {
   await server?.close();
@@ -101,7 +103,7 @@ test('shared corridors offset different colours side by side while single-line b
     type: 'Feature' as const, properties: { colour: 'blue', route_short_name: '202' },
     geometry: { type: 'MultiLineString' as const, coordinates: [[[-114.05, 51.05], [-114.06, 51.04], [-114.07, 51.04]]] },
   };
-  const laid = rail.layoutRailLines({ type: 'FeatureCollection', features: [blueForward, red, blueReverse] });
+  const laid = railLayout.layoutRailLines({ type: 'FeatureCollection', features: [blueForward, red, blueReverse] });
   const shared = laid.features.filter((f) => f.properties?.offset !== 0);
   assert.equal(shared.length, 2);
   assert.deepEqual(shared.map((f) => [f.properties?.colour, f.properties?.offset]).sort(), [['blue', -0.5], ['red', 0.5]]);
@@ -121,7 +123,7 @@ test('a curved shared corridor chains into one continuous line per colour so off
       { type: 'Feature' as const, properties: { colour: 'blue' }, geometry: { type: 'LineString' as const, coordinates: [...coords].reverse() } },
     ],
   };
-  const laid = rail.layoutRailLines(data);
+  const laid = railLayout.layoutRailLines(data);
   assert.equal(laid.features.length, 2);
   assert.equal(laid.features[0].geometry.coordinates.length, 4);
   assert.deepEqual(laid.features[0].geometry.coordinates, laid.features[1].geometry.coordinates);
@@ -136,8 +138,8 @@ test('railLineCoverage builds separate padded boxes per metro network', () => {
       { type: 'Feature' as const, properties: { colour: '#0060a9' }, geometry: { type: 'LineString' as const, coordinates: [[-123.1, 49.2], [-123.0, 49.3]] } },
     ],
   };
-  const coverage = rail.railLineCoverage(data);
+  const coverage = railLayout.railLineCoverage(data);
   assert.equal(coverage?.geometry.type, 'MultiPolygon');
   assert.equal(coverage?.geometry.coordinates.length, 2);
-  assert.equal(rail.railLineCoverage({ type: 'FeatureCollection', features: [] }), undefined);
+  assert.equal(railLayout.railLineCoverage({ type: 'FeatureCollection', features: [] }), undefined);
 });

@@ -13,7 +13,8 @@ import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyl
 import { sideStreetsSource } from './side-streets';
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
-import { layoutRailLines, railLineColor, railLineCoverage, railLinesOnce } from './rail-lines';
+import { railLineColor, railLinesOnce } from './rail-lines';
+import { layoutRailLines, railLineCoverage } from './rail-line-layout';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import {
