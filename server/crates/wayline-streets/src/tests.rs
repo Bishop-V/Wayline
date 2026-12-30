@@ -60,8 +60,7 @@ fn paved(shapes: &Shapes, x: f64, y: f64) -> bool {
 
 #[test]
 fn a_sidewalk_lies_against_the_curb_wherever_it_was_mapped() {
-    // Just inside the curb it takes the curb with it: see edges.rs.
-    for gap in [-1.0, SIDEWALK / 2.0, 2.0, 5.0] {
+    for gap in [-1.0, 0.5, 2.0, 5.0] {
         let drawn = shapes(&crossroads(gap));
         for (x, y) in [(30.0, 1.0), (-30.0, 1.0), (30.0, -1.0), (-30.0, -1.0)] {
             let curb = WIDTH / 2.0;

@@ -1,17 +1,18 @@
-//! Road edges from what is mapped beside them: grass and gardens, and sidewalks mapped as lines of
-//! their own. Each side of a street goes by itself, where an edge runs along it for a good stretch.
+//! Slivers between a road and what is mapped beside it: grass and gardens, and sidewalks mapped as
+//! lines of their own. Where such an edge runs just outside a side of a street for a good stretch,
+//! the road goes out to it. The road never comes in, so no edge is made lumpy by how it was mapped.
 
 use std::collections::HashMap;
 
 use crate::{
     Line, Point, SIDEWALK, Shape, Ways,
-    plane::{along, cross, difference, dot, length, nearest, sub, union, unit},
+    plane::{along, cross, dot, length, nearest, sub, union, unit},
 };
 
 /// How far apart a street's edge is looked for, in metres.
 const STEP: f64 = 2.0;
 /// An edge counts when it runs along the road for this many looks in a row,
-const GOOD: usize = 6;
+const GOOD: usize = 8;
 /// never further than this from one to the next.
 const EVEN: f64 = 0.8;
 /// A gap in an edge no longer than this many looks is bridged.
@@ -20,25 +21,16 @@ const GAP: usize = 4;
 const SMOOTHED: usize = 4;
 /// How nearly parallel to the road an edge runs: the cosine of the angle between them.
 const PARALLEL: f64 = 0.9;
-/// Grass takes a side in as far as this share of half the road: set widths are generous, and a
-/// quiet street between lawns is often half as wide. A sidewalk takes it in at most this far,
-const GRASS_IN: f64 = 0.3;
-/// and this share of half the road,
-const IN: (f64, f64) = (1.5, 0.3);
-/// and goes out at most this far and this share.
-const OUT: (f64, f64) = (2.0, 0.4);
-/// How fast a side moves where an edge starts or stops counting: metres out for each along.
-const EASE: f64 = 0.25;
-/// A mapped sidewalk takes the road out no further than this: it is drawn against the curb
-/// wherever it was mapped, so only a sliver between the two goes to the road.
+/// The widest gap between the road as set and a mapped edge that goes to the road.
 const SLIVER: f64 = 0.5;
-/// How far into the road as set the added and the cut ground reach, so that no seam shows.
+/// How fast a side moves where an edge starts or stops counting: metres out for each along.
+const EASE: f64 = 0.05;
+/// How far into the road as set the added ground reaches, so that no seam shows.
 const SEAM: f64 = 0.5;
 
-/// What the mapped edges change about the road.
+/// The ground the mapped edges add to the road.
 pub(crate) struct Edges {
     add: Vec<Shape>,
-    cut: Vec<Shape>,
 }
 
 /// A place along a street and which way is left of it.
@@ -159,15 +151,8 @@ fn edge_grid(ways: &Ways) -> Grid {
     grid
 }
 
-/// An edge beside the road: how far from its line, and whether it is a sidewalk's.
-#[derive(Clone, Copy)]
-struct Hit {
-    far: f64,
-    walk: bool,
-}
-
 /// The nearest edge from `look` that runs along the road on the side `out`.
-fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<Hit> {
+fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<f64> {
     let forward = [look.left[1], -look.left[0]];
     // Around the middle of the way out that an edge could be.
     edges
@@ -180,12 +165,9 @@ fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<Hit> {
             let turn = cross(out, edge);
             let gap = sub(step.from, look.at);
             let (far, share) = (cross(gap, edge) / turn, cross(gap, out) / turn);
-            (far > 0.0 && (0.0..=1.0).contains(&share)).then_some(Hit {
-                far: far - step.inset,
-                walk: step.inset > 0.0,
-            })
+            (far > 0.0 && (0.0..=1.0).contains(&share)).then_some(far - step.inset)
         })
-        .min_by(|a, b| a.far.total_cmp(&b.far))
+        .min_by(f64::total_cmp)
 }
 
 /// Whether two finds this much further out, with these looks between them, are one edge with a gap.
@@ -212,17 +194,6 @@ fn bridge(found: &mut [Option<f64>], clear: &[bool]) {
         }
         last = Some((at, next));
     }
-}
-
-/// How far out an edge may be and still be this road's: nothing for one that isn't.
-fn counted(hit: Hit, half: f64) -> Option<f64> {
-    let widest = (half + OUT.0).min(half * (1.0 + OUT.1));
-    let range = if hit.walk {
-        (half - IN.0).max(half * (1.0 - IN.1))..=widest.min(half + SLIVER)
-    } else {
-        half * GRASS_IN..=widest
-    };
-    range.contains(&hit.far).then_some(hit.far)
 }
 
 /// Whether what was found at two looks in a row is one edge.
@@ -269,10 +240,10 @@ fn ease(out: &mut [f64], order: impl Iterator<Item = (usize, usize)>) {
 }
 
 /// How far the road's edge moves out from `half` at each look: nothing where no edge counts.
-fn moves(found: &[Option<Hit>], clear: &[bool], half: f64) -> Vec<f64> {
+fn moves(found: &[Option<f64>], clear: &[bool], half: f64) -> Vec<f64> {
     let mut found: Vec<Option<f64>> = found
         .iter()
-        .map(|hit| hit.and_then(|hit| counted(hit, half)))
+        .map(|far| far.filter(|far| (half..=half + SLIVER).contains(far)))
         .collect();
     bridge(&mut found, clear);
     let mut out = long_runs(&found, half);
@@ -322,10 +293,10 @@ impl<'a> Junctions<'a> {
 }
 
 /// The ground along one side, from `near` out to where each look's edge is, as one ring for each
-/// stretch that moves out, or in with `by` the other way round. Counterclockwise.
+/// stretch that moves out. Counterclockwise.
 fn strips(looks: &[Look], side: f64, half: f64, by: &[f64]) -> Vec<Shape> {
-    let near = half - SEAM.copysign(by.iter().sum());
-    let moved: Vec<bool> = by.iter().map(|by| by.abs() > 0.05).collect();
+    let near = half - SEAM;
+    let moved: Vec<bool> = by.iter().map(|by| *by > 0.05).collect();
     let mut out = Vec::new();
     let mut first = 0;
     while first < moved.len() {
@@ -353,12 +324,9 @@ fn strips(looks: &[Look], side: f64, half: f64, by: &[f64]) -> Vec<Shape> {
     out
 }
 
-/// What the mapped edges change about the road.
+/// The slivers that are road, by the edges mapped beside it.
 pub(crate) fn mapped(ways: &Ways) -> Edges {
-    let mut edges = Edges {
-        add: Vec::new(),
-        cut: Vec::new(),
-    };
+    let mut edges = Edges { add: Vec::new() };
     let walls = edge_grid(ways);
     if walls.steps.is_empty() {
         return edges;
@@ -370,36 +338,30 @@ pub(crate) fn mapped(ways: &Ways) -> Edges {
         let half = street.width / 2.0;
         let clear: Vec<bool> = looks.iter().map(|look| !junctions.at(at, *look)).collect();
         for side in [1.0, -1.0] {
-            let found: Vec<Option<Hit>> = looks
+            let found: Vec<Option<f64>> = looks
                 .iter()
                 .zip(&clear)
                 .map(|(look, clear)| {
                     let out = [look.left[0] * side, look.left[1] * side];
                     clear
-                        .then(|| hit(*look, out, &walls, half + OUT.0 + SIDEWALK))
+                        .then(|| hit(*look, out, &walls, half + SLIVER + SIDEWALK))
                         .flatten()
                 })
                 .collect();
             let moved = moves(&found, &clear, half);
-            let wider: Vec<f64> = moved.iter().map(|by| by.max(0.0)).collect();
-            let narrower: Vec<f64> = moved.iter().map(|by| by.min(0.0)).collect();
-            edges.add.extend(strips(&looks, side, half, &wider));
-            edges.cut.extend(strips(&looks, side, half, &narrower));
+            edges.add.extend(strips(&looks, side, half, &moved));
         }
     }
     edges
 }
 
 impl Edges {
-    /// `road` with its edges where the map has them.
+    /// `road` out to the edges the map has just beside it.
     pub(crate) fn shape(&self, road: Vec<Shape>) -> Vec<Shape> {
-        if self.add.is_empty() && self.cut.is_empty() {
+        if self.add.is_empty() {
             return road;
         }
         let wider: Vec<Shape> = road.into_iter().chain(self.add.iter().cloned()).collect();
-        if self.cut.is_empty() {
-            return union(&wider);
-        }
-        difference(&wider, &union(&self.cut))
+        union(&wider)
     }
 }

@@ -7,14 +7,14 @@ Works out what lies on the ground of a street from its centre lines: the roadbed
 ## How it works
 
 1. **The roadbed is one shape.** Every street is drawn at its width and the drawings are joined, so it doesn't matter how the basemap's tiles cut the lines or whether some come twice. Growing the shape by the corner radius and shrinking it back rounds every corner, whatever the junction looks like.
-2. **The curb is that shape's edge, and a sidewalk is something a stretch of curb has.** Mapped sidewalks say which stretches, and where the curb is (below). A corner has a sidewalk when the curb on both sides of it does. One mapped too far off for the curb is drawn where it is.
+2. **The curb is that shape's edge, and a sidewalk is something a stretch of curb has.** Mapped sidewalks only say which stretches. A corner has a sidewalk when the curb on both sides of it does. One mapped too far off for the curb is drawn where it is.
 3. **Each bit of ground is one thing.** Sidewalks are cut by the roadbed, lowered kerbs are cut out of sidewalks along the lane's own sides, and crosswalks end at the curb. No two areas overlap, so the order they're drawn in can't change the picture.
 4. **Only the ground is joined.** A bridge or a tunnel is no part of the roadbed, but its first metres count as road while the corners and curbs are worked out, so no sidewalk runs across the start of a bridge.
 
 Around those:
 
 - **Bends are curved.** A street mapped with few points gets a curve where it turns gently, before it has its width. It passes a mapped point by a metre at most, sharper turns and junctions stay, and lines cut at a tile's edge get the same curve.
-- **The road's edges go where the map shows them.** Each side of a street, by itself, follows the edge of grass or a garden where one runs along it for 10 metres or more, going out by 2 metres at most and coming in as far as the grass does. A sidewalk mapped as its own line counts by its near side, but takes the road out only by half a metre: further off than that, it is drawn against the curb as before. An edge starts and stops along a slant, and junctions, lanes, bridges and tunnels keep their set width.
+- **Slivers beside the road are road.** Where grass or a garden, or the near side of a sidewalk mapped as its own line, runs within half a metre outside a side of a street for 14 metres or more, the road goes out to it, along a long slant. The road never comes in, and junctions, lanes, bridges and tunnels keep their set width.
 - **No slivers.** Ground narrower than 2 metres between roads or lanes side by side is road, and the ends of medians are round.
 - **Lanes have a shape too,** outside the roadbed and the sidewalks. The web app draws the basemap's road lines narrower from zoom 17, so their corners stay inside the curves.
 - **A sidewalk goes on to its crosswalk.** Where a mapped one ends at a crossing and the curb there has none, the curb carries it on for up to 14 metres, and the kerb is lowered at both ends.
