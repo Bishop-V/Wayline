@@ -33,6 +33,8 @@ const BACK: f64 = 4.5;
 const ROUNDED: f64 = 1.2;
 /// A notch in the curb narrower than twice this is filled.
 const FILL: f64 = 4.5;
+/// A mapped crosswalk that strays no further than this from a straight line is drawn straight.
+const BEND: f64 = 2.5;
 /// Road reaching into a curb that is narrower than twice this is made curb.
 const BITE: f64 = 1.0;
 /// Curb thinner than twice this, left where two crosswalks meet, is taken off round.
@@ -316,6 +318,13 @@ fn hull(mut points: Vec<Point>) -> Line {
     ring
 }
 
+/// A crosswalk runs straight from curb to curb: one mapped with a slight bend loses it.
+fn unbent(line: Line) -> Line {
+    let [first, last] = tips(&line);
+    let straight = line.iter().all(|p| nearest(*p, first, last).1 < BEND);
+    if straight { vec![first, last] } else { line }
+}
+
 /// Whether a crossing of this style has paint.
 fn is_painted(style: &Option<String>) -> bool {
     style.as_deref() != Some("none")
@@ -378,6 +387,7 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
         let Some(line) = trimmed(&crossing.line, half[0], half[1]) else {
             continue;
         };
+        let line = unbent(line);
         found.push((ends, tips(&line)));
         out.pieces.push(Piece {
             line,

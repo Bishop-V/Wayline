@@ -276,3 +276,21 @@ fn crosswalks_that_would_touch_at_a_corner_step_apart() {
         .fold(f64::MAX, f64::min);
     assert!(gap > 2.0, "{ends:?}");
 }
+
+#[test]
+fn a_crosswalk_mapped_with_a_slight_bend_is_painted_straight() {
+    let ways = Ways {
+        streets: vec![crate::Street {
+            line: vec![[-30.0, 0.0], [30.0, 0.0]],
+            width: 12.0,
+        }],
+        crossings: vec![crate::Crossing {
+            line: vec![[0.0, -6.0], [1.5, 0.0], [0.0, 6.0]],
+            style: Some("lines".to_owned()),
+        }],
+        ..Ways::default()
+    };
+    let drawn = shapes(&ways).crossing;
+    assert_eq!(drawn.len(), 1);
+    assert_eq!(drawn[0].line.len(), 2, "{drawn:?}");
+}
