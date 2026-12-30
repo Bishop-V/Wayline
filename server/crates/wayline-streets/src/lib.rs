@@ -474,35 +474,36 @@ fn half_width(footing: Footing) -> f64 {
     }
 }
 
+/// Where one step of a line, going `way`, crosses or ends on the segments in `near`.
+fn crossed<'a>(
+    step: &'a [Point],
+    way: Point,
+    near: &'a Near,
+) -> impl Iterator<Item = (Point, Point)> + 'a {
+    let reach = length(sub(step[1], step[0])) / 2.0;
+    near.around(along(step[0], way, reach), reach + TOUCHING)
+        .filter_map(move |(a, b, _)| Some((plane::crossing_at(&[*a, *b], step)?, way)))
+}
+
 /// Where `line` ends on or crosses one of the segments in `near`, each with the way `line` goes there.
 fn meetings(line: &Line, near: &Near) -> Vec<(Point, Point)> {
+    let crossings = line.windows(2).filter_map(|step| {
+        let way = unit(sub(step[1], step[0]))?;
+        Some(crossed(step, way, near))
+    });
+    let n = line.len();
+    let tips = (n >= 2).then(|| [(line[0], line[1]), (line[n - 1], line[n - 2])]);
+    let ends = tips
+        .into_iter()
+        .flatten()
+        .filter_map(|(end, before)| Some((end, unit(sub(end, before))?)));
     let mut out: Vec<(Point, Point)> = Vec::new();
-    let mut add = |at: Point, way: Point| {
+    for (at, way) in crossings.flatten().chain(ends) {
         if out
             .iter()
             .all(|(other, _)| length(sub(at, *other)) > TOUCHING)
         {
             out.push((at, way));
-        }
-    };
-    for step in line.windows(2) {
-        let Some(way) = unit(sub(step[1], step[0])) else {
-            continue;
-        };
-        let reach = length(sub(step[1], step[0])) / 2.0;
-        let middle = along(step[0], way, reach);
-        for (a, b, _) in near.around(middle, reach + TOUCHING) {
-            if let Some(at) = plane::crossing_at(&[*a, *b], step) {
-                add(at, way);
-            }
-        }
-    }
-    let n = line.len();
-    if n >= 2 {
-        for (end, before) in [(line[0], line[1]), (line[n - 1], line[n - 2])] {
-            if let Some(way) = unit(sub(end, before)) {
-                add(end, way);
-            }
         }
     }
     out
