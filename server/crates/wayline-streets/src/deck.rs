@@ -10,6 +10,7 @@
 use crate::{
     Area, Deck, Line, Point, Shape, Street, Ways,
     joint::{self, beside_at},
+    mend,
     plane::{
         Cutter, Measured, Near, along, area, boxed, cross, crossing_at, difference, dot, grow,
         intersection, length, line_length, nearest, ring_area, smooth, start, stroke, sub, union,
@@ -663,7 +664,9 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     }
     let down = down(ways, &decks);
     let landings = landings(ways, &decks, &down, road);
-    let [mut low, high, open_areas] = outlines(ways, &decks);
+    let [mut low, mut high, open_areas] = outlines(ways, &decks);
+    mend::outlines(&mut low, ways, &decks);
+    mend::outlines(&mut high, ways, &decks);
     let mapped: Vec<Shape> = low.iter().chain(&high).cloned().collect();
     let [low_paths, high_paths] = footbridges(ways, &decks, &mapped);
     low.extend(low_paths);
@@ -768,6 +771,14 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
             level: level[at],
             edge,
             shape,
+        });
+    }
+    // What the streets don't cover by themselves, where one carries on or forks from another.
+    for (level, shape) in mend::paving(&decks, &level, &covered) {
+        out.push(Bridge {
+            level,
+            edge: Vec::new(),
+            shape: union(&shape),
         });
     }
     out.sort_by_key(|bridge| bridge.level);

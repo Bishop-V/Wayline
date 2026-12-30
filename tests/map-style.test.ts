@@ -27,9 +27,11 @@ for (const theme of ['light', 'dark'] as const) {
   test(`the ${theme} map style is valid`, () => {
     const style = mapStyle(theme);
     assert.deepEqual(validateStyleMin(style).map(({ message }) => message), []);
-    // Labels draw above every line and fill, and each layer id appears once.
-    const firstSymbol = style.layers.findIndex(({ type }) => type === 'symbol');
-    assert.ok(style.layers.slice(firstSymbol).every(({ type }) => type === 'symbol'));
+    // Labels draw above every line and fill, and each layer id appears once. The ground's one-way arrows are
+    // paint on the road, so they lie under its bridges.
+    const labels = style.layers.filter(({ id }) => !/^roads_oneway(_local|_access)?$/.test(id));
+    const firstSymbol = labels.findIndex(({ type }) => type === 'symbol');
+    assert.ok(labels.slice(firstSymbol).every(({ type }) => type === 'symbol'));
     assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
     // Every map label takes part in collisions, so two names never draw on top of each other.
     for (const layer of style.layers) {
@@ -694,6 +696,21 @@ test('nothing for a covered way is drawn over a building', () => {
   }
 });
 
+test('a street’s one-way arrows never show through a bridge over it', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const { layers } = mapStyle(theme);
+    const at = (id: string) => layers.findIndex((layer) => layer.id === id);
+    for (const suffix of ['', '_local', '_access']) {
+      const ground = layers[at('roads_oneway' + suffix)];
+      const bridge = layers[at(`roads_oneway${suffix}_bridge`)];
+      assert.ok(at(ground.id) > at('roads_minor') && at(ground.id) < at('roads_bridges_other_casing'), ground.id);
+      assert.ok(at(bridge.id) > at('roads_bridges_highway'), bridge.id);
+      assert.match(JSON.stringify(ground), /\["!has","is_bridge"\]/);
+      assert.match(JSON.stringify(bridge), /\["has","is_bridge"\]/);
+    }
+  }
+});
+
 test('a parking lot is one surface over the lanes in it, with its spots, lines and signs on top', () => {
   for (const theme of ['light', 'dark'] as const) {
     const { layers } = mapStyle(theme);
@@ -702,7 +719,8 @@ test('a parking lot is one surface over the lanes in it, with its spots, lines a
       'street_sidewalk', 'buildings', 'parking_spot_signs'];
     order.forEach((id, i) => assert.ok(at(id) > (i ? at(order[i - 1]) : -1), id));
     // Every name and pin goes over the signs.
-    assert.equal(layers.findIndex(({ type }) => type === 'symbol'), at('parking_spot_signs'));
+    // Only the ground's one-way arrows lie lower, under the bridges.
+    assert.equal(layers.findIndex(({ id, type }) => type === 'symbol' && !id.startsWith('roads_oneway')), at('parking_spot_signs'));
     // A shade off the streets, not their very colour.
     const lot = layers[at('parking_close')];
     assert.ok(lot.type === 'fill');
