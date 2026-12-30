@@ -650,6 +650,14 @@ function namesOnBridges(layers: LayerSpecification[], closeTiles: boolean) {
   }
 }
 
+/** The symbols but the ground's arrows, in stack order: MapLibre places them from the top of the style stack first. */
+function inPlacementOrder(layers: LayerSpecification[], closeTiles: boolean): LayerSpecification[] {
+  const priorities = closeTiles ? { ...symbolPriority, ...closePriority } : symbolPriority;
+  const priority = (id: string) => priorities[id] ?? labelPriority.water;
+  return layers.filter((layer) => layer.type === 'symbol' && !groundArrowLayers.has(layer.id))
+    .sort((a, b) => priority(b.id) - priority(a.id));
+}
+
 /** The layers when they are wanted, or none. */
 function onlyIf(wanted: boolean, wantedLayers: LayerSpecification[]): LayerSpecification[] {
   return wanted ? wantedLayers : [];
@@ -979,8 +987,6 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     sideStreetsLayer(palette.minor_far));
   startRoadsPastWorldView(styled);
   narrowUnderStreetTiles(styled, lazyDetails);
-  const priorities = { ...symbolPriority, ...(lazyDetails ? closePriority : {}) };
-  const priority = (id: string) => priorities[id] ?? labelPriority.water;
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
@@ -996,9 +1002,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     },
     layers: [
       ...styled.filter(layer => layer.type !== 'symbol' || groundArrowLayers.has(layer.id)),
-      // MapLibre places symbols from the top of the style stack first.
-      ...styled.filter(layer => layer.type === 'symbol' && !groundArrowLayers.has(layer.id)).sort((a, b) =>
-        priority(b.id) - priority(a.id)),
+      ...inPlacementOrder(styled, lazyDetails),
     ],
   };
 }
