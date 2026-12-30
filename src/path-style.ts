@@ -172,3 +172,7 @@ export function surfaceLayers(
     centreDots(made('gravel', 'earth'), name, color(1), scale),
   ];
 }
+
+/** The joints, dots, treads and grains drawn over a path's plain band, as opposed to the band itself. */
+export const isPathTexture = (layer: LayerSpecification): boolean =>
+  /_(joints|dots_1|treads|slabs|planks|pavers|pavers_1)$/.test(layer.id);

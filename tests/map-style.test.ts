@@ -386,7 +386,7 @@ test('sidewalks are slabs and footpaths dotted bands, under the buildings, and u
     assert.ok(tunnelFill.type === 'line' && tunnelFill.layout?.['line-cap'] === 'butt');
     assert.ok(tunnelCasing.type === 'line' && Array.isArray(tunnelCasing.paint?.['line-dasharray']));
     const footpath = native.layers[nAt('footpath')];
-    assert.ok(footpath?.type === 'line' && nAt('footpath') < nAt('footpath_dots_1') && nAt('footpath_dots_1') < nAt('path_surface'));
+    assert.ok(footpath?.type === 'line' && nAt('footpath') < nAt('path_surface') && nAt('path_surface') < nAt('footpath_dots_1'));
     const isFootpath = (properties: Record<string, unknown>) => featureFilter(footpath.filter as never, 'layers.footpath.filter')
       .filter({ zoom: 18 }, { type: 2, properties: { kind: 'path', ...properties } });
     for (const kind_detail of ['footway', 'pedestrian']) assert.equal(isFootpath({ kind_detail }), true, kind_detail);
