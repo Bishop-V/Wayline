@@ -299,6 +299,7 @@ fn an_unmarked_crossing_is_shown_and_nothing_is_built_for_it() {
     assert_eq!(after.crossing.len(), before.crossing.len() + 1);
     assert_eq!(total(&after.kerb), total(&before.kerb));
 }
+
 #[test]
 fn a_street_without_a_sidewalk_gets_none() {
     let mut ways = crossroads(2.0);

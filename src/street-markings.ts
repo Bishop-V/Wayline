@@ -13,9 +13,9 @@ export const streetMarkingsFile = 'street-markings.geojson';
 // MapLibre zoom levels. Google shows lane lines, turn arrows and crosswalks one step later on its scale, from about its
 // zoom 18 when a junction fills the screen, so they come in here over the half step before 17.5 and 18.
 export const streetMarkingZoom = { crossing: 17, lanes: 17.5, arrows: 18 };
-/** The web map fetches markings once the view nears the first zoom that shows them. */
 /** Where crossings with no paint show, faintly. */
 const unmarkedCrossingZoom = 18;
+/** The web map fetches markings once the view nears the first zoom that shows them. */
 export const streetMarkingsFetchZoom = streetMarkingZoom.crossing - 0.5;
 /** The most lanes a road can have and still get a line between each, as scripts/prepare-street-markings.mjs keeps. */
 export const maxMarkedLanes = 8;
