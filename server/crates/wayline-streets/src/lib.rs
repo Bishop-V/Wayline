@@ -524,9 +524,9 @@ fn arms(line: &Line, p: Point) -> [Line; 2] {
     [on.collect(), back.collect()]
 }
 
-/// The pieces of the plain paths that go on through `p`, where a path `half` wide that goes `way`
-/// meets them. None where no plain path carries on to the other side.
-fn past(p: Point, way: Point, half: f64, plain: &[&Path], near: &Near) -> Vec<Path> {
+/// The ways out of `p` along the plain paths there that get `far` from it: which path, the line
+/// from `p` on, and where it heads.
+fn ways_out(p: Point, far: f64, plain: &[&Path], near: &Near) -> Vec<(usize, Line, Point)> {
     let mut at: Vec<usize> = near
         .around(p, TOUCHING)
         .filter(|(a, b, _)| plane::nearest(p, *a, *b).1 < TOUCHING)
@@ -534,35 +534,44 @@ fn past(p: Point, way: Point, half: f64, plain: &[&Path], near: &Near) -> Vec<Pa
         .collect();
     at.sort_unstable();
     at.dedup();
-    let out: Vec<(usize, Line, Point)> = at
-        .into_iter()
+    at.into_iter()
         .flat_map(|id| arms(&plain[id].line, p).map(|arm| (id, arm)))
-        .filter(|(_, arm)| line_length(arm) >= half)
+        .filter(|(_, arm)| line_length(arm) >= far)
         .filter_map(|(id, arm)| {
-            let tip = *plane::start(&arm, half).last()?;
+            let tip = *plane::start(&arm, far).last()?;
             let goes = unit(sub(tip, arm[0]))?;
             Some((id, arm, goes))
         })
-        .collect();
+        .collect()
+}
+
+/// How far a piece that heads `goes` reaches to cover the whole width of a path `half` wide that
+/// goes `way`, which is more where they meet aslant. `own` is half the piece's width.
+fn covering(goes: Point, way: Point, half: f64, own: f64) -> f64 {
+    let slant = plane::cross(goes, way).abs().max(SLANT);
+    (half + own * dot(goes, way).abs()) / slant + 0.1
+}
+
+/// Adds a piece along the path `id`, as one line with the piece the other way along it.
+fn add_piece(pieces: &mut Vec<(usize, Line)>, id: usize, piece: Line) {
+    match pieces.last_mut() {
+        Some((last, line)) if *last == id => {
+            line.reverse();
+            line.extend(piece.into_iter().skip(1));
+        }
+        _ => pieces.push((id, piece)),
+    }
+}
+
+/// The pieces of the plain paths that go on through `p`, where a path `half` wide that goes `way`
+/// meets them. None where no plain path carries on to the other side.
+fn past(p: Point, way: Point, half: f64, plain: &[&Path], near: &Near) -> Vec<Path> {
+    let out = ways_out(p, half, plain, near);
+    let goes_through = |goes: Point| out.iter().any(|(_, _, other)| dot(goes, *other) <= GOES_ON);
     let mut pieces: Vec<(usize, Line)> = Vec::new();
-    for (id, arm, goes) in &out {
-        if out
-            .iter()
-            .all(|(_, _, other)| plane::dot(*goes, *other) > GOES_ON)
-        {
-            continue;
-        }
-        // Far enough to cover the other's whole width, which is more where they meet aslant.
-        let slant = plane::cross(*goes, way).abs().max(SLANT);
-        let own = half_width(plain[*id].footing) * plane::dot(*goes, way).abs();
-        let piece = plane::start(arm, (half + own) / slant + 0.1);
-        match pieces.last_mut() {
-            Some((last, line)) if last == id => {
-                line.reverse();
-                line.extend(piece.into_iter().skip(1));
-            }
-            _ => pieces.push((*id, piece)),
-        }
+    for (id, arm, goes) in out.iter().filter(|(_, _, goes)| goes_through(*goes)) {
+        let reach = covering(*goes, way, half, half_width(plain[*id].footing));
+        add_piece(&mut pieces, *id, plane::start(arm, reach));
     }
     pieces
         .into_iter()
