@@ -1,11 +1,11 @@
 // Lane lines, lane arrows and crosswalks for the closest zooms, built from OpenStreetMap lane and crossing tags by
 // scripts/prepare-street-markings.mjs, in small grid cells and as one regional file.
-import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification, SymbolLayerSpecification } from 'maplibre-gl';
 import type { Theme } from './map-palette';
 import { asset } from './region';
 import { roadWidth, widthAt, widthGrowth } from './map-detail';
 import { cellLoader } from './map-cells';
-import { streetTilesSource } from './street-tiles';
+import { streetTilesSource, streetTilesZoom } from './street-tiles';
 
 export const streetMarkingsSource = 'street-markings';
 export const streetMarkingsFile = 'street-markings.geojson';
@@ -95,7 +95,7 @@ export function streetMarkingLayers(
  * which takes its space in the label placement before the arrows do. Names and pins are placed before it, and keep the
  * arrows off that space themselves where they take it.
  */
-export function arrowClearLayers(): LayerSpecification[] {
+export function arrowClearLayers(closeTiles = false): LayerSpecification[] {
   const layer = (id: string, marked: string, placement: 'point' | 'line-center') => ({
     id, type: 'symbol', source: streetMarkingsSource, minzoom: streetMarkingsFetchZoom, filter: marking(marked),
     layout: {
@@ -107,7 +107,13 @@ export function arrowClearLayers(): LayerSpecification[] {
     },
     paint: { 'text-opacity': 0 },
   }) as LayerSpecification;
-  return [layer('arrows_clear_junctions', 'junction', 'point'), layer('arrows_clear_crossings', 'crossing', 'line-center')];
+  const marked = [layer('arrows_clear_junctions', 'junction', 'point'), layer('arrows_clear_crossings', 'crossing', 'line-center')];
+  if (!closeTiles) return marked;
+  // Over a building or a bridge that the arrow's road runs under. These are close together, so each is kept.
+  const under = layer('arrows_clear_under', 'junction', 'point') as SymbolLayerSpecification;
+  delete under.filter;
+  const tiles = { source: streetTilesSource, 'source-layer': 'arrow_clear', minzoom: streetTilesZoom };
+  return [...marked, { ...under, ...tiles, layout: { ...under.layout, 'text-allow-overlap': true } }];
 }
 
 /** How far a crosswalk reaches along the road, doubling in pixels with each zoom as the ground does. */

@@ -56,6 +56,7 @@ const day = {
   railShade: '#c5cad3',
   railSteel: '#a9b2bf',
   sidewalkEdge: '#dce1e8',
+  footbridgeRail: '#a6b0be',
   sidewalkJoint: '#e5e9ef',
   sidewalkDot: '#cfd6df',
   // Lowered kerbs are one flat shade between the sidewalk and the street, with hairlines down their slanted sides.
@@ -173,6 +174,7 @@ const night = {
   railShade: '#1a1f27',
   railSteel: '#5a6575',
   sidewalkEdge: '#475362',
+  footbridgeRail: '#66758a',
   sidewalkJoint: '#424d5c',
   sidewalkDot: '#536071',
   kerbApron: '#222a34',

@@ -88,29 +88,31 @@ impl Record {
 /// it out from the numbers beside it. Its place on the street is a good guess.
 pub const ESTIMATED_ID: &str = "estimated:";
 
+/// OpenStreetMap's words for a street or a path.
+const STREET_KINDS: [&str; 17] = [
+    "motorway",
+    "trunk",
+    "primary",
+    "secondary",
+    "tertiary",
+    "unclassified",
+    "residential",
+    "living_street",
+    "pedestrian",
+    "road",
+    "service",
+    "track",
+    "path",
+    "footway",
+    "cycleway",
+    "bridleway",
+    "steps",
+];
+
 /// Whether a kind is one of OpenStreetMap's words for a street or a path. The index has those as
 /// places, each street once.
 pub fn is_street(kind: &str) -> bool {
-    matches!(
-        kind,
-        "motorway"
-            | "trunk"
-            | "primary"
-            | "secondary"
-            | "tertiary"
-            | "unclassified"
-            | "residential"
-            | "living_street"
-            | "pedestrian"
-            | "road"
-            | "service"
-            | "track"
-            | "path"
-            | "footway"
-            | "cycleway"
-            | "bridleway"
-            | "steps"
-    )
+    STREET_KINDS.contains(&kind)
 }
 
 /// One thing to find, as the data build hands it to [`IndexWriter::add`].
@@ -480,41 +482,89 @@ impl SearchIndex {
             (_, None) => words_query(),
         };
         let near = query.near.map(NearPoint::new);
-        let collector =
-            TopDocs::with_limit(query.limit + SPARE).tweak_score(move |segment: &SegmentReader| {
-                let columns = segment.fast_fields();
-                let importance = columns
-                    .f64("importance")
-                    .map(|column| column.first_or_default_col(0.0));
-                let lon = columns
-                    .f64("lon")
-                    .map(|column| column.first_or_default_col(0.0));
-                let lat = columns
-                    .f64("lat")
-                    .map(|column| column.first_or_default_col(0.0));
-                move |doc: DocId, score: Score| {
-                    let importance = importance.as_ref().map_or(0.0, |c| c.get_val(doc));
-                    let words = score;
-                    let mut score = f64::from(score) * (1.0 + importance);
-                    if let (Some(near), Ok(lon), Ok(lat)) = (near, lon.as_ref(), lat.as_ref()) {
-                        score *= near.closeness([lon.get_val(doc), lat.get_val(doc)]);
-                    }
-                    (score as f32, words)
-                }
-            });
         let searcher = self.reader.searcher();
-        let found: Vec<((Score, Score), DocAddress)> =
-            searcher.search(text_query.as_ref(), &collector)?;
-        let mut found = found
+        let mut found = self.matches(
+            &searcher,
+            text_query.as_ref(),
+            &typed,
+            query.prefix,
+            near,
+            Order::Score,
+            query.limit + SPARE,
+        )?;
+        let streets = if query.kinds.is_empty() {
+            self.streets_called(&searcher, words_query(), &typed, query)?
+        } else {
+            Vec::new()
+        };
+        let ids: Vec<String> = streets.iter().map(|street| street.hit.id.clone()).collect();
+        for street in streets {
+            if found.iter().all(|other| other.hit.id != street.hit.id) {
+                found.push(street);
+            }
+        }
+        even_out_whole_names(&mut found);
+        streets_first(&mut found, &ids);
+        Ok(found
             .into_iter()
-            .map(|((score, words), address)| {
+            .take(query.limit)
+            .map(|found| found.hit)
+            .collect())
+    }
+
+    /// The entries a query matches, the first `limit` in the order asked for.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one caller's query, passed through"
+    )]
+    fn matches(
+        &self,
+        searcher: &tantivy::Searcher,
+        query: &dyn TantivyQuery,
+        typed: &[String],
+        prefix: bool,
+        near: Option<NearPoint>,
+        order: Order,
+        limit: usize,
+    ) -> anyhow::Result<Vec<Found>> {
+        let collector = TopDocs::with_limit(limit).tweak_score(move |segment: &SegmentReader| {
+            let columns = segment.fast_fields();
+            let importance = columns
+                .f64("importance")
+                .map(|column| column.first_or_default_col(0.0));
+            let lon = columns
+                .f64("lon")
+                .map(|column| column.first_or_default_col(0.0));
+            let lat = columns
+                .f64("lat")
+                .map(|column| column.first_or_default_col(0.0));
+            move |doc: DocId, words: Score| {
+                let importance = importance.as_ref().map_or(0.0, |c| c.get_val(doc));
+                let mut score = f64::from(words) * (1.0 + importance);
+                let mut away = None;
+                if let (Some(near), Ok(lon), Ok(lat)) = (near, lon.as_ref(), lat.as_ref()) {
+                    let point = [lon.get_val(doc), lat.get_val(doc)];
+                    score *= near.closeness(point);
+                    away = Some(near.haversine_a(point));
+                }
+                let key = match (order, away) {
+                    (Order::Nearest, Some(away)) => -away,
+                    _ => score,
+                };
+                (key, score as f32, words)
+            }
+        });
+        let found: Vec<((f64, Score, Score), DocAddress)> = searcher.search(query, &collector)?;
+        found
+            .into_iter()
+            .map(|((_, score, words), address)| {
                 let document: TantivyDocument = searcher.doc(address)?;
                 let hit = self.hit(&document, score)?;
                 let mistakes = document
                     .get_all(self.fields.names)
                     .filter_map(|name| name.as_str())
                     .chain([hit.name.as_str()])
-                    .filter_map(|name| whole_name(&typed, query.prefix, &normalise(name)))
+                    .filter_map(|name| whole_name(typed, prefix, &normalise(name)))
                     .min();
                 Ok(Found {
                     hit,
@@ -522,13 +572,78 @@ impl SearchIndex {
                     mistakes,
                 })
             })
-            .collect::<anyhow::Result<Vec<Found>>>()?;
-        even_out_whole_names(&mut found);
-        Ok(found
-            .into_iter()
-            .take(query.limit)
-            .map(|found| found.hit)
-            .collect())
+            .collect()
+    }
+
+    /// The streets with a name that is the whole of what was typed, nearest first, or the
+    /// best first without a position. They are looked for on their own: among everything else
+    /// that has the words, a street can score too low to be compared at all, since the shops
+    /// and addresses named after it are often nearer than its one point, in its middle.
+    fn streets_called(
+        &self,
+        searcher: &tantivy::Searcher,
+        words: Box<dyn TantivyQuery>,
+        typed: &[String],
+        query: &Query,
+    ) -> anyhow::Result<Vec<Found>> {
+        if typed.is_empty() {
+            return Ok(Vec::new());
+        }
+        // One word that may be unfinished is the start of too many names to be a whole one.
+        let prefix = query.prefix && typed.len() > 1;
+        let in_name = |word: &String, last: bool| {
+            let mut any = vec![word.clone()];
+            any.extend(also_written(word));
+            let mut any: Vec<(Occur, Box<dyn TantivyQuery>)> = any
+                .into_iter()
+                .map(|word| {
+                    let term = Term::from_field_text(self.fields.names, &word);
+                    let term = TermQuery::new(term, IndexRecordOption::Basic);
+                    (Occur::Should, Box::new(term) as Box<dyn TantivyQuery>)
+                })
+                .collect();
+            let term = Term::from_field_text(self.fields.names, word);
+            if last && prefix {
+                let start = FuzzyTermQuery::new_prefix(term.clone(), 0, true);
+                any.push((Occur::Should, Box::new(start)));
+            }
+            if can_be_misspelt(word) {
+                let near = FuzzyTermQuery::new(term, 1, true);
+                any.push((Occur::Should, Box::new(near)));
+            }
+            Box::new(BooleanQuery::new(any)) as Box<dyn TantivyQuery>
+        };
+        let mut filter: Vec<(Occur, Box<dyn TantivyQuery>)> = typed
+            .iter()
+            .enumerate()
+            .map(|(at, word)| (Occur::Must, in_name(word, at + 1 == typed.len())))
+            .collect();
+        let kinds: Vec<(Occur, Box<dyn TantivyQuery>)> = STREET_KINDS
+            .iter()
+            .map(|kind| {
+                let term = Term::from_field_text(self.fields.kind, kind);
+                let term = TermQuery::new(term, IndexRecordOption::Basic);
+                (Occur::Should, Box::new(term) as Box<dyn TantivyQuery>)
+            })
+            .collect();
+        filter.push((Occur::Must, Box::new(BooleanQuery::new(kinds))));
+        // The filter adds nothing to the score, so these compare with everything else found.
+        let filter = ConstScoreQuery::new(Box::new(BooleanQuery::new(filter)), 0.0);
+        let streets =
+            BooleanQuery::new(vec![(Occur::Must, words), (Occur::Must, Box::new(filter))]);
+        let mut found = self.matches(
+            searcher,
+            &streets,
+            typed,
+            prefix,
+            query.near.map(NearPoint::new),
+            Order::Nearest,
+            STREETS_COMPARED,
+        )?;
+        let fewest = found.iter().filter_map(|found| found.mistakes).min();
+        found.retain(|found| found.mistakes.is_some() && found.mistakes == fewest);
+        found.truncate(MOST_STREETS);
+        Ok(found)
     }
 
     /// The entries of the given kinds within `within_m` metres of a point, nearest first, each
@@ -708,6 +823,24 @@ impl SearchIndex {
 /// How many more results than asked for are compared by their whole names.
 const SPARE: usize = 20;
 
+/// How many streets with every word typed in their names are read to find those called just
+/// that, such as "Main Street" among the "Old Main Street"s.
+const STREETS_COMPARED: usize = 100;
+
+/// The most streets called what was typed that are moved to the top.
+const MOST_STREETS: usize = 3;
+
+/// The kinds of the stops and car parks named after the street they are on.
+const NAMED_AFTER_STREETS: [&str; 5] = ["bus_stop", "platform", "stop", "stop_position", "parking"];
+
+/// Which of the matching entries are wanted first.
+#[derive(Debug, Clone, Copy)]
+enum Order {
+    Score,
+    /// By distance from the query's position, and by score without one.
+    Nearest,
+}
+
 /// A result while the results are put in order.
 struct Found {
     hit: Hit,
@@ -735,6 +868,39 @@ fn even_out_whole_names(found: &mut [Found]) {
     }
     // Stable, so equal scores keep the order the index gave them.
     found.sort_by(|a, b| b.hit.score.total_cmp(&a.hit.score));
+}
+
+/// Moves the streets in `ids`, in that order, ahead of everything that only has the words in a
+/// longer name, such as the shops and addresses named after them, and ahead of the stops. An
+/// area or another place called exactly what was typed stays ahead where it scores higher.
+/// Nothing moves when a name is spelt closer to what was typed than the streets'.
+fn streets_first(found: &mut Vec<Found>, ids: &[String]) {
+    let fewest = found.iter().filter_map(|found| found.mistakes).min();
+    let mut streets = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(at) = found
+            .iter()
+            .position(|found| found.hit.id == *id && found.mistakes == fewest)
+        {
+            streets.push(found.remove(at));
+        }
+    }
+    if streets.is_empty() {
+        return;
+    }
+    let best = streets.iter().map(|s| s.hit.score).fold(0.0, f32::max);
+    let stays_ahead = |found: &Found| {
+        let kind = found.hit.kind.as_deref().unwrap_or_default();
+        found.mistakes == fewest
+            && !is_street(kind)
+            && !NAMED_AFTER_STREETS.contains(&kind)
+            && found.hit.score > best
+    };
+    let (mut order, rest): (Vec<_>, Vec<_>) =
+        std::mem::take(found).into_iter().partition(stays_ahead);
+    order.extend(streets);
+    order.extend(rest);
+    *found = order;
 }
 
 /// Metres in a degree of latitude, near enough everywhere.

@@ -16,16 +16,20 @@
 //!    and are no part of the roadbed, and two bridges that cross without meeting stay two.
 
 mod bends;
+#[cfg(test)]
+mod corner_tests;
 mod crossing;
 mod curb;
 mod deck;
 mod garage;
 #[cfg(test)]
 mod garage_tests;
+mod joint;
 mod kerb;
 pub mod markings;
 mod mend;
 mod mvt;
+mod over;
 mod passage;
 #[cfg(test)]
 mod passage_tests;
@@ -37,6 +41,9 @@ mod rail;
 #[cfg(test)]
 mod rail_tests;
 mod roadbed;
+mod rooftop;
+#[cfg(test)]
+mod rooftop_tests;
 mod shade;
 mod slab;
 mod source;
@@ -45,6 +52,9 @@ mod source_tests;
 #[cfg(test)]
 mod tests;
 pub mod tile;
+mod under;
+#[cfg(test)]
+mod under_tests;
 mod walkway;
 
 pub use deck::{Bridge, Edge, Span};
@@ -188,6 +198,9 @@ pub struct Ways {
     pub kerbs: Vec<Kerb>,
     /// The outlines of buildings on the ground, holes too.
     pub buildings: Vec<Line>,
+    /// The shores of water and the railway tracks on or above the ground: a footbridge over one of
+    /// them, or over a road, has a shadow.
+    pub below: Vec<Line>,
     /// Entrances to parking garages.
     pub garages: Vec<Garage>,
     /// Car parks that have a name, and so a sign of their own on the map.
@@ -248,6 +261,8 @@ pub struct Shapes {
     pub garage_side: Vec<Line>,
     /// Where the sign of a garage entrance goes.
     pub garage_sign: Vec<Point>,
+    /// Where one-way arrows are held off: over what their road runs under.
+    pub arrow_clear: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// The stretches of paths across squares that are made of something else than the square.
@@ -799,16 +814,26 @@ fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape>
 }
 
 /// All that shows faintly over buildings.
-fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>) -> Vec<Shape> {
-    if garages.is_empty() {
+fn covered(mut passages: Vec<Shape>, garages: Vec<Shape>, streets: Vec<Shape>) -> Vec<Shape> {
+    if garages.is_empty() && streets.is_empty() {
         return passages;
     }
     passages.extend(garages);
+    passages.extend(streets);
     union(&passages)
 }
 
 /// Works out the shapes.
 pub fn shapes(ways: &Ways) -> Shapes {
+    let ways = &Ways {
+        walkways: rooftop::leading(ways),
+        ..ways.clone()
+    };
+    // Before the bends are rounded, which would take the places where paths meet off each other.
+    let ways = &Ways {
+        walkways: under::stopped(ways),
+        ..ways.clone()
+    };
     let ways = &bends::curved(ways);
     let roadbed::Roadbed {
         road,
@@ -848,6 +873,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     } = deck::bridges(ways, &road);
     let mut rails = rail::rails(ways, &road);
     rail::claim(&mut rails, &mut span, &mut walkway, ways);
+    let under = under::under(ways, &bridge);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);
@@ -887,9 +913,10 @@ pub fn shapes(ways: &Ways) -> Shapes {
         slope: lowered.slope,
         tactile: lowered.tactile,
         road,
-        passage: covered(passages.covered, garages.tint),
+        passage: covered(passages.covered, garages.tint, under.covered),
         garage_side: garages.sides,
         garage_sign: garages.signs,
+        arrow_clear: under.arrows,
         mouth: difference(&passages.spare, &paved),
         sidewalk,
         joint,

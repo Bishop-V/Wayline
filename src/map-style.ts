@@ -203,6 +203,7 @@ const symbolPriority: Record<string, number> = {
   address_label: labelPriority.address,
   arrows_clear_junctions: labelPriority.arrowClear,
   arrows_clear_crossings: labelPriority.arrowClear,
+  arrows_clear_under: labelPriority.arrowClear,
   roads_oneway: labelPriority.arrow,
   roads_oneway_local: labelPriority.arrow,
   roads_oneway_access: labelPriority.arrow,
@@ -344,6 +345,8 @@ function toCloseColor(color: unknown, palette: ReturnType<typeof mapPalette>): E
   }
   return ['step', ['zoom'], color, closeColorZooms[1], close] as ExpressionSpecification;
 }
+/** The basemap's lines of a bridge: its edges, shadows and deck. */
+const givesWayToDecks = (id: string) => /^roads_bridges_\w+_(?:casing|shadow)$/.test(id) || closeBridgeFills.test(id);
 /** Ambient elevation drop shadow drawn beneath bridge parapet casings and decks. */
 function bridgeShadowLayer(casing: LineLayerSpecification, palette: ReturnType<typeof mapPalette>): LineLayerSpecification {
   return {
@@ -547,8 +550,8 @@ function closeBridgePathLayers(palette: ReturnType<typeof mapPalette>): LayerSpe
   return [
     ...farPathLayers('far_bridge_paths', palette, 'bridge'),
     ...sidewalkLayers({ id: 'bridge_sidewalk', type: 'line', source: streetTilesSource, 'source-layer': 'walkway', minzoom: streetTilesZoom,
-      filter: ['all', onDeck, ['==', kind, 'sidewalk']] }, palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' }),
-    ...pathLayers('bridge_paths', 'walkway', palette, ['all', onDeck, ['!=', kind, 'sidewalk']], bridgePathKinds),
+      filter: ['all', onDeck, ['==', kind, 'sidewalk'], ['!', ['has', 'rail']]] }, palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' }),
+    ...pathLayers('bridge_paths', 'walkway', palette, ['all', onDeck, ['any', ['!=', kind, 'sidewalk'], ['has', 'rail']]], bridgePathKinds),
     cycleLineLayer('bridge_cycle_line', palette, 'bridge'),
   ];
 }
@@ -897,8 +900,10 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       if (lazyDetails) {
         const { 'line-gap-width': _, ...side } = shadow.paint!;
         styled.splice(styled.findIndex(({ id }) => id === 'roads_bridges_highway') + 1, 0, ...streetBridgeLayers(palette, side));
-        // The lines of the bridges keep their decks, for a view whose tiles haven't come yet.
-        for (const layer of styled) if (/^roads_bridges_\w+_(?:casing|shadow)$/.test(layer.id)) layer.maxzoom = streetTilesZoom;
+        // The basemap's bridges give way to the tiles' decks. Left under them, they stick out where a deck is narrower
+        // than the line, or slants into the one beside it, as pale squares with no edge. MapLibre keeps showing the
+        // tiles of the zoom before while new ones come.
+        for (const layer of styled) if (givesWayToDecks(layer.id)) layer.maxzoom = streetTilesZoom;
       }
     }
   }
@@ -912,7 +917,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0,
     ...groundArrows, ...buildings, ...streetPassageLayers(palette, lazyDetails));
   styled.splice(0, styled.length, ...uncovered);
-  styled.push(...arrowClearLayers());
+  styled.push(...arrowClearLayers(lazyDetails));
   // Routes run over the water and under every bridge, pier, road and name.
   styled.splice(styled.findIndex(({ id }) => id === 'water_river') + 1, 0, ferries);
   function styleLayer(layer: LayerSpecification): LayerSpecification[] {

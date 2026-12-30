@@ -44,6 +44,9 @@
   { "name": "calgary-3rd-ave-parking", "map": "19.2/51.05582/-114.08525" },
   { "name": "calgary-10th-st-planters", "map": "19.8/51.05451/-114.08572" },
   { "name": "calgary-red-line-embankment", "map": "17.8/51.05290/-114.08440" },
+  {"name":"calgary-princes-island-footbridge","map":"18.6/51.05590/-114.07027"},
+  { "name": "vancouver-stanley-park-footbridge", "map": "18.6/49.29695/-123.13535" },
+  { "name": "vancouver-stanley-park-footbridge-dark", "map": "18.6/49.29695/-123.13535", "dark": true },
   { "name": "vancouver-richards-smithe-rainbow-park", "map": "19.3/49.27905/-123.11930" },
   { "name": "vancouver-viaducts-split", "map": "17.3/49.27745/-123.10100" },
   { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true }

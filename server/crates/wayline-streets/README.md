@@ -30,7 +30,7 @@ Measured on Vancouver to New Westminster, 624 tiles over some 100 square kilomet
 
 ### Bridges
 
-The basemap says that a street is on a bridge, but not how high. What it keeps is where lines meet: two bridges that cross without a shared point are over each other. The one on top is the one with the higher `layer`, where that is known, and otherwise a ramp, then the higher class of road. Each bridge has an edge down both sides, open where another bridge joins it and fading out where it comes down to the ground. A footbridge the map has no outline for gets one as wide as its paths.
+The basemap says that a street is on a bridge, but not how high. What it keeps is where lines meet: two bridges that cross without a shared point are over each other. The one on top is the one with the higher `layer`, where that is known, and otherwise a ramp, then the higher class of road. Each bridge has an edge down both sides, open where another bridge joins it and fading out where it comes down to the ground. A footbridge (a bridge with only paths) is its path. Without an outline on the map, its paths are marked `rail` in the `walkway` layer and the map draws a thin railing along each side; with one, the outline is filled like a path and edged the same way. An outline that its path mostly runs past is left out, so it never shows as a slab on one stretch of the bridge. A footbridge has a shadow only where it passes over a road, rails or water (the `walkway_shade` layer for one drawn as its paths). One with no other path beside its ends ends square (`flat`).
 
 What the data leaves uneven on a bridge is mended (`mend.rs`): jogs where two tiles cut an outline differently are smoothed, a change of width eases along the narrower road, the ground between two forking roads is paved, and an arm of an outline that only a sidewalk shows had a road is left off, with the sidewalk drawn as a footbridge. The road itself is never made up.
 
@@ -39,6 +39,8 @@ What the data leaves uneven on a bridge is mended (`mend.rs`): jogs where two ti
 Paths across a paved square are for routing only, so none is drawn on it: they are cut at its edge, with any piece shorter than 1.5 m left beside it. A footpath that the markings say is made of something else than the square is written in `square_path`, and drawn over it. Each path's name is written only along what is drawn, from the `path_name` layer. A footpath or trail that the markings say is made of something says so in `surface` on its own line in `path`, which is cut where that changes; the map colours that shape, and draws no second line. Below zoom 17 the paths come from the basemap, which is not cut: the squares are filled over its paths, but the dashes of a bike path still cross them, as they lie over the roads.
 
 ### Entrances to parking garages
+
+A street or lane on the ground that runs into a building is in the `passage` layer where it is inside, so it shows faintly over the building; one that only ends there, as a driveway into a garage does, is not. The `arrow_clear` layer marks where the map holds one-way arrows off: over a building or a bridge that their road runs under.
 
 The street markings give each entrance to an underground or multi-storey car park (`amenity=parking_entrance`) and the nodes next to it on the lane through it. The lane is followed up to 25 m past the wall, or 8 m is drawn where there is none, and only what is inside a building shows, in the `passage` layer with its sides in `garage_side`. The `garage` layer has a short line at each entrance, and the map puts its sign at the line's start. A car park with a name within 40 m has a sign of its own on the map, so no second one is drawn.
 
@@ -61,7 +63,10 @@ The map marks a way through a building as a tunnel. A tunnel of at most 60 metre
 - `crossing.rs`: crosswalks
 - `deck.rs`: bridges
 - `mend.rs`: what the data leaves uneven on bridges
+- `joint.rs`: where one piece of a bridge meets the next: a lane that ends beside another, a change of width, two halves that part
 - `passage.rs`: lanes and streets through buildings
+- `rooftop.rs`: stairs and short walks that stay inside one building, which aren't drawn
+- `under.rs`: streets that run into a building, where no one-way arrow goes, and where a bridge's path stops at its road
 - `walkway.rs`: the paths on bridges
 - `plane.rs`: polygons and lines in metres, on `i_overlay`
 - `tile.rs`: reading the basemap's tiles at zoom 15 and writing tiles at zoom 16
