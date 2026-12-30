@@ -29,10 +29,11 @@ ask --get --data-urlencode "q=$query" "$base/api/wayline/v1/search" -o "$work/se
 id=$(jq -r 'first(.results[] | select(.type == "place") | .id) // empty' "$work/search.json")
 [ -n "$id" ] || fail "The search for $query found no place."
 
-echo "Its place page"
+echo "Its place page: $id"
 encoded=$(jq -rn --arg id "$id" '$id | @uri')
-ask "$base/api/wayline/v1/places/$encoded" -o "$work/place.json"
+ask "$base/api/wayline/v1/places/$encoded" -o "$work/place.json" || fail "The API has no place $id, which the search returned."
 jq -e '.name and .lat and .lon' "$work/place.json" > /dev/null || fail "The place has no name or position."
-ask "$base/place/$encoded" | grep -q 'assets/' || fail "The place's page is not the web app."
+ask "$base/place/$encoded" -o "$work/place.html" || fail "/place/$encoded did not load."
+grep -q 'assets/' "$work/place.html" || fail "The place's page is not the web app."
 
 echo "All answered."
