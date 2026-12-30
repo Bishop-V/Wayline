@@ -437,19 +437,15 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         }
     });
     tile.layer("path", |tile, layer| {
-        for path in &shapes.path {
-            let mut said = style(path.footing.style());
-            if let Some(surface) = &path.surface {
-                said.push(("surface", surface));
-            }
-            tile.line(layer, &path.line, &said);
-        }
-        for path in &shapes.path_end {
+        let lines = shapes.path.iter().map(|path| (path, None));
+        let ends = shapes
+            .path_end
+            .iter()
+            .map(|path| (path, Some(("end", "yes"))));
+        for (path, end) in lines.chain(ends) {
             let mut said = style(path.footing.style()).to_vec();
-            if let Some(surface) = &path.surface {
-                said.push(("surface", surface));
-            }
-            said.push(("end", "yes"));
+            said.extend(path.surface.as_deref().map(|of| ("surface", of)));
+            said.extend(end);
             tile.line(layer, &path.line, &said);
         }
     });
