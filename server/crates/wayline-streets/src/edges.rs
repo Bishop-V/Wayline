@@ -1,11 +1,12 @@
-//! Slivers between a road and what is mapped beside it: grass and gardens, and sidewalks mapped as
-//! lines of their own. Where such an edge runs just outside a side of a street for a good stretch,
-//! the road goes out to it. The road never comes in, so no edge is made lumpy by how it was mapped.
+//! Slivers between a road and the grass or garden beside it. Where such an edge runs just outside a
+//! side of a street for a good stretch, the road goes out to it. The road never comes in, so no edge
+//! is made lumpy by how it was mapped. A side with a sidewalk is left alone: the sidewalk is drawn
+//! against the curb, so there is no sliver to fill.
 
 use std::collections::HashMap;
 
 use crate::{
-    Line, Point, SIDEWALK, Shape, Ways,
+    Line, Point, Shape, Ways,
     plane::{along, cross, dot, length, nearest, sub, union, unit},
 };
 
@@ -21,6 +22,8 @@ const GAP: usize = 4;
 const SMOOTHED: usize = 4;
 /// How nearly parallel to the road an edge runs: the cosine of the angle between them.
 const PARALLEL: f64 = 0.9;
+/// How far beyond the road a sidewalk still belongs to that side of it.
+const BESIDE: f64 = 6.0;
 /// The widest gap between the road as set and a mapped edge that goes to the road.
 const SLIVER: f64 = 0.5;
 /// How fast a side moves where an edge starts or stops counting: metres out for each along.
@@ -40,12 +43,11 @@ struct Look {
     left: Point,
 }
 
-/// A step of an edge, and how far in from the line its road's edge would be.
+/// A step of an edge or a street.
 #[derive(Clone, Copy)]
 struct Step {
     from: Point,
     to: Point,
-    inset: f64,
     /// The street it is a step of, for one of a street's.
     of: usize,
 }
@@ -97,7 +99,7 @@ fn squares(low: Point, high: Point) -> impl Iterator<Item = (i32, i32)> {
 }
 
 impl Grid {
-    fn add(&mut self, line: &Line, inset: f64, of: usize) {
+    fn add(&mut self, line: &Line, of: usize) {
         for s in line.windows(2) {
             let (from, to) = (s[0], s[1]);
             // A long step is filed piece by piece, not by the whole box around it.
@@ -119,12 +121,7 @@ impl Grid {
                         .push(self.steps.len());
                 }
             }
-            self.steps.push(Step {
-                from,
-                to,
-                inset,
-                of,
-            });
+            self.steps.push(Step { from, to, of });
         }
     }
 
@@ -139,14 +136,11 @@ impl Grid {
     }
 }
 
-/// The edges that are mapped: grass, and the sidewalks mapped as their own lines.
-fn edge_grid(ways: &Ways) -> Grid {
+/// The lines that are mapped, to look for beside the roads.
+fn grid<'a>(lines: impl Iterator<Item = &'a Line>) -> Grid {
     let mut grid = Grid::default();
-    for line in &ways.grass {
-        grid.add(line, 0.0, 0);
-    }
-    for walk in &ways.sidewalks {
-        grid.add(&walk.line, SIDEWALK / 2.0, 0);
+    for line in lines {
+        grid.add(line, 0);
     }
     grid
 }
@@ -165,7 +159,7 @@ fn hit(look: Look, out: Point, edges: &Grid, reach: f64) -> Option<f64> {
             let turn = cross(out, edge);
             let gap = sub(step.from, look.at);
             let (far, share) = (cross(gap, edge) / turn, cross(gap, out) / turn);
-            (far > 0.0 && (0.0..=1.0).contains(&share)).then_some(far - step.inset)
+            (far > 0.0 && (0.0..=1.0).contains(&share)).then_some(far)
         })
         .min_by(f64::total_cmp)
 }
@@ -241,10 +235,10 @@ fn ease(out: &mut [f64], order: impl Iterator<Item = (usize, usize)>) {
 
 /// How far the road's edge moves out from `half` at each look: nothing where no edge counts.
 fn moves(found: &[Option<f64>], clear: &[bool], half: f64) -> Vec<f64> {
-    let mut found: Vec<Option<f64>> = found
+    let mut found = found
         .iter()
-        .map(|far| far.filter(|far| (half..=half + SLIVER).contains(far)))
-        .collect();
+        .map(|far| far.filter(|far| *far <= half + SLIVER))
+        .collect::<Vec<_>>();
     bridge(&mut found, clear);
     let mut out = long_runs(&found, half);
     smooth(&mut out);
@@ -266,7 +260,7 @@ impl<'a> Junctions<'a> {
     fn new(ways: &'a Ways) -> Self {
         let mut steps = Grid::default();
         for (at, street) in ways.streets.iter().enumerate() {
-            steps.add(&street.line, 0.0, at);
+            steps.add(&street.line, at);
         }
         let widest = ways.streets.iter().map(|s| s.width).fold(0.0, f64::max);
         Self {
@@ -327,10 +321,11 @@ fn strips(looks: &[Look], side: f64, half: f64, by: &[f64]) -> Vec<Shape> {
 /// The slivers that are road, by the edges mapped beside it.
 pub(crate) fn mapped(ways: &Ways) -> Edges {
     let mut edges = Edges { add: Vec::new() };
-    let walls = edge_grid(ways);
-    if walls.steps.is_empty() {
+    let grass = grid(ways.grass.iter());
+    if grass.steps.is_empty() {
         return edges;
     }
+    let walks = grid(ways.sidewalks.iter().map(|walk| &walk.line));
     let junctions = Junctions::new(ways);
     let all = ways.streets.iter().enumerate();
     for (at, street) in all.filter(|(_, street)| street.line.len() >= 2) {
@@ -343,9 +338,11 @@ pub(crate) fn mapped(ways: &Ways) -> Edges {
                 .zip(&clear)
                 .map(|(look, clear)| {
                     let out = [look.left[0] * side, look.left[1] * side];
+                    let walked = || hit(*look, out, &walks, half + BESIDE).is_some();
                     clear
-                        .then(|| hit(*look, out, &walls, half + SLIVER + SIDEWALK))
+                        .then(|| hit(*look, out, &grass, half + SLIVER))
                         .flatten()
+                        .filter(|far| *far > half && !walked())
                 })
                 .collect();
             let moved = moves(&found, &clear, half);

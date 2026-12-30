@@ -46,25 +46,16 @@ fn a_side_goes_out_to_grass_just_beside_it_and_the_other_keeps_its_width() {
 }
 
 #[test]
-fn a_sidewalk_counts_by_its_near_side() {
-    let mut ways = street();
-    ways.sidewalks.push(Walk {
-        line: beside(-60.0, 60.0, 6.6),
-        surface: None,
-    });
-    about(north(&ways, 0.0), 5.35);
-}
-
-#[test]
-fn a_sidewalk_further_out_leaves_the_road_its_width() {
-    let mut ways = street();
-    ways.sidewalks.push(Walk {
-        line: beside(-60.0, 60.0, 7.5),
-        surface: None,
-    });
-    // Grass behind a sidewalk is not the road's edge either.
-    ways.grass.push(beside(-60.0, 60.0, 9.0));
-    about(north(&ways, 0.0), 5.0);
+fn a_side_with_a_sidewalk_keeps_its_width() {
+    for out in [6.6, 7.5] {
+        let mut ways = street();
+        ways.sidewalks.push(Walk {
+            line: beside(-60.0, 60.0, out),
+            surface: None,
+        });
+        ways.grass.push(beside(-60.0, 60.0, 5.4));
+        about(north(&ways, 0.0), 5.0);
+    }
 }
 
 #[test]
