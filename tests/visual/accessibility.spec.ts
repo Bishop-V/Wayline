@@ -34,12 +34,6 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
     await expect(page.getByRole('dialog', { name: 'Report this turn' })).toBeVisible();
   },
   'saved turns': async (page) => {
-    // Says in the job's log why the dialog didn't open, if it doesn't.
-    page.on('pageerror', (error) => console.log('page error:', error.message));
-    page.on('console', (message) => { if (message.type() === 'error') console.log('console:', message.text()); });
-    page.on('requestfailed', (request) => console.log('request failed:', request.url(), request.failure()?.errorText));
-    page.on('request', (request) => { if (/report-turn|contribute/.test(request.url())) console.log('asked for:', request.url()); });
-    page.on('response', (response) => { if (!response.ok() && response.url().includes('/assets/')) console.log('answered', response.status(), response.url()); });
     await page.evaluate(() => localStorage.setItem('wayline-turn-reports', JSON.stringify([
       { point: [0, 0], instruction: 'Turn left onto Harbour Road', mode: 'CAR' },
       { point: [0.01, 0], instruction: 'Turn right onto Mill Lane', mode: 'BIKE' },
@@ -47,32 +41,7 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
     await page.reload();
     await openTown(page);
     await openView(page, 'route');
-    await page.evaluate(() => document.addEventListener('click', (event) => {
-      const at = event.target as Element;
-      console.error('click reached', at.tagName, at.id, at.className, event.clientX, event.clientY, at.closest('button')?.className ?? '(no button)');
-    }, true));
-    await page.evaluate(() => {
-      for (const type of ['pointerdown', 'pointerup']) {
-        document.addEventListener(type, () => {
-          console.error(type, [...document.querySelectorAll('#view-route > *, #route-form > *, #route-form > * > *, .saved-turns-open')]
-            .map((e) => { const r = e.getBoundingClientRect(); return `${e.id || e.getAttribute('class') || e.tagName}:${Math.round(r.y)}+${Math.round(r.height)}`; }).join(' '));
-        }, true);
-      }
-    });
-    console.log('saved turns button:', await page.locator('.saved-turns-open').evaluate((button) => {
-      const box = button.getBoundingClientRect();
-      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-      const chain = [];
-      for (let at: Element | null = button; at && chain.length < 5; at = at.parentElement) {
-        const rect = at.getBoundingClientRect(), style = getComputedStyle(at);
-        chain.push(`${at.tagName}#${at.id}.${at.className} y=${Math.round(rect.y)} h=${Math.round(rect.height)} scroll=${at.scrollTop} ${style.overflowY} ${style.position}`);
-      }
-      return `x=${Math.round(box.x)} y=${Math.round(box.y)} w=${Math.round(box.width)} h=${Math.round(box.height)} hit=${hit?.tagName}#${hit?.id}.${hit?.className} | ${chain.join(' < ')} | window ${innerWidth}x${innerHeight}`;
-    }));
     await page.getByRole('button', { name: '2 saved turns to report' }).click();
-    await page.waitForTimeout(2000);
-    console.log('saved turns after the click:', await page.evaluate(() => [...document.querySelectorAll('dialog')]
-      .filter((dialog) => dialog.open || dialog.id === 'contribute').map((dialog) => dialog.id + (dialog.open ? ' open' : ' shut')).join(', ') || 'no dialog'));
     await expect(page.getByRole('dialog', { name: 'Saved turns' })).toBeVisible();
   },
   layers: async (page) => {
