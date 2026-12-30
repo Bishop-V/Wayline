@@ -64,28 +64,40 @@ fn stretch(path: &Line, road: &[Shape], lines: &[Line]) -> Option<[f64; 2]> {
     (from <= to).then(|| [(from - PAST).max(0.0), (to + PAST).min(measured.total())])
 }
 
+fn ends(line: &Line) -> [Point; 2] {
+    [line[0], line[line.len() - 1]]
+}
+
+/// Whether another path that crosses something goes on from this end of path `one`.
+fn goes_on(walkway: &[Walkway], crossed: &[Option<[f64; 2]>], one: usize, end: Point) -> bool {
+    let mut others = walkway.iter().zip(crossed).enumerate();
+    others.any(|(other, (path, crossed))| {
+        let meets = |p: &Point| (p[0] - end[0]).hypot(p[1] - end[1]) < MEETS;
+        other != one && crossed.is_some() && ends(&path.line).iter().any(meets)
+    })
+}
+
+/// The shadow of a path that crosses something from `crossed`, run on to each end that `goes_on`.
+fn shadow(path: &Line, crossed: Option<[f64; 2]>, goes_on: [bool; 2]) -> Line {
+    let total = line_length(path);
+    let [from, to] = match (crossed, goes_on) {
+        (Some([from, to]), [first, last]) => [
+            if first { 0.0 } else { from },
+            if last { total } else { to },
+        ],
+        // The middle of a long bridge can have only water under it, and no shore.
+        (None, [true, true]) => [0.0, total],
+        (None, _) => return Line::new(),
+    };
+    Measured::new(path).between(from, to)
+}
+
 /// Gives each footbridge path its shadow, only along what it passes over. A bridge drawn in
 /// several lines is one: where two that go on from each other both cross something, the shadow runs
 /// through, as over water from shore to shore.
 pub(crate) fn shade(walkway: &mut [Walkway], road: &[Shape], lines: &[Line]) {
-    let crossed: Vec<Option<[f64; 2]>> = walkway
-        .iter()
-        .map(|path| {
-            path.over
-                .then(|| stretch(&path.line, road, lines))
-                .flatten()
-        })
-        .collect();
-    let ends = |line: &Line| [line[0], line[line.len() - 1]];
-    let goes_on = |one: usize, end: Point| {
-        walkway.iter().enumerate().any(|(other, path)| {
-            other != one
-                && crossed[other].is_some()
-                && ends(&path.line)
-                    .iter()
-                    .any(|p| (p[0] - end[0]).hypot(p[1] - end[1]) < MEETS)
-        })
-    };
+    let under = |path: &Walkway| path.over.then(|| stretch(&path.line, road, lines));
+    let crossed: Vec<_> = walkway.iter().map(|path| under(path).flatten()).collect();
     let shades: Vec<Line> = walkway
         .iter()
         .enumerate()
@@ -93,18 +105,8 @@ pub(crate) fn shade(walkway: &mut [Walkway], road: &[Shape], lines: &[Line]) {
             if !path.railed {
                 return Line::new();
             }
-            let [first, last] = ends(&path.line).map(|end| goes_on(at, end));
-            let total = line_length(&path.line);
-            let [from, to] = match crossed[at] {
-                Some([from, to]) => [
-                    if first { 0.0 } else { from },
-                    if last { total } else { to },
-                ],
-                // The middle of a long bridge can have only water under it, and no shore.
-                None if first && last => [0.0, total],
-                None => return Line::new(),
-            };
-            Measured::new(&path.line).between(from, to)
+            let goes_on = ends(&path.line).map(|end| goes_on(walkway, &crossed, at, end));
+            shadow(&path.line, crossed[at], goes_on)
         })
         .collect();
     for (path, shade) in walkway.iter_mut().zip(shades) {
