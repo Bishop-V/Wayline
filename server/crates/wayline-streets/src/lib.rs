@@ -246,6 +246,8 @@ pub struct Shapes {
     pub joint: Vec<Styled<Line>>,
     /// Footpaths outside the roadbed, joined to the sidewalks they lead to.
     pub path: Vec<Path>,
+    /// Where paths stop, to round them off there.
+    pub path_end: Vec<Path>,
     /// Crosswalks, from curb to curb.
     pub crossing: Vec<Crossing>,
     /// Whole bridges, where the map has their outlines.
@@ -382,6 +384,82 @@ fn middles(lines: &[Line]) -> Vec<Line> {
     out
 }
 
+/// An end this near to another way is joined to it.
+const TOUCHING: f64 = 0.5;
+
+/// Where the paths really stop, each as a very short bit of path: a mapped end that no other way
+/// touches, with no road or sidewalk there. Everywhere else a path's end is square, so it lies
+/// flush against what it goes on into.
+fn dead_ends(paths: &[Path], ways: &Ways, paved: &Cutter) -> Vec<Path> {
+    let mut mapped = Near::default();
+    let walks = ways
+        .sidewalks
+        .iter()
+        .map(|walk| &walk.line)
+        .chain(ways.crossings.iter().map(|crossing| &crossing.line));
+    let all = ways.paths.iter().map(|path| &path.line).chain(walks);
+    for (at, line) in all.enumerate() {
+        mapped.add_line(line, at);
+    }
+    let stops = |end: Point| {
+        let mut near: Vec<usize> = mapped
+            .around(end, TOUCHING)
+            .filter(|(p, q, _)| plane::nearest(end, *p, *q).1 < TOUCHING)
+            .map(|(_, _, at)| *at)
+            .collect();
+        near.sort_unstable();
+        near.dedup();
+        // Only its own line passes there, and that one ends there.
+        match near[..] {
+            [at] => ways.paths.get(at).is_some_and(|path| {
+                let tips = [path.line.first(), path.line.last()];
+                tips.iter()
+                    .flatten()
+                    .any(|tip| length(sub(**tip, end)) < TOUCHING)
+            }),
+            _ => false,
+        }
+    };
+    let mut out = Vec::new();
+    for path in paths.iter().filter(|path| path.line.len() >= 2) {
+        let n = path.line.len();
+        for (end, before) in [
+            (path.line[0], path.line[1]),
+            (path.line[n - 1], path.line[n - 2]),
+        ] {
+            let Some(on) = unit(sub(end, before)) else {
+                continue;
+            };
+            if stops(end) && !paved.holds(along(end, on, TOUCHING)) {
+                out.push(Path {
+                    line: vec![end, along(end, on, 0.05)],
+                    footing: path.footing,
+                    surface: path.surface.clone(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The paths with those of one kind that go on from each other as one line, so that square ends
+/// leave no notch where they turn. Each flight of steps stays on its own.
+fn gone_on(paths: &[Path]) -> Vec<Path> {
+    let kinds = [Footing::Foot, Footing::Trail];
+    let joined = kinds.into_iter().flat_map(|footing| {
+        let lines = paths.iter().filter(|path| path.footing == footing);
+        run_on(lines.map(|path| path.line.clone()))
+            .into_iter()
+            .map(move |line| Path {
+                line,
+                footing,
+                surface: None,
+            })
+    });
+    let rest = paths.iter().filter(|path| !kinds.contains(&path.footing));
+    joined.chain(rest.cloned()).collect()
+}
+
 /// The paths outside the roadbed and off the paved squares.
 fn footpaths(
     ways: &Ways,
@@ -391,7 +469,7 @@ fn footpaths(
     squared: &Squared,
     hidden: &Cutter,
 ) -> Vec<Path> {
-    ways.paths
+    gone_on(&ways.paths)
         .iter()
         .flat_map(|path| {
             bed.clip(&curbs.joined(&path.line, &walks.near), false)
@@ -604,11 +682,18 @@ impl Squared {
 /// A path from a bridge that ends this near to a sidewalk leads on to it.
 const LEADS_ON: f64 = 4.0;
 
+/// As far as an end that is mapped onto a sidewalk goes to the one drawn for it, at the curb.
+const LEADS_TO: f64 = 8.0;
+
 /// `line` with its ends led on to the sidewalk that is just ahead of them.
-fn led_on(line: &Line, sidewalk: &Cutter) -> Line {
+fn led_on(line: &Line, sidewalk: &Cutter, mapped: &Near) -> Line {
     let ahead = |end: Point, before: Point| {
         let way = unit(sub(end, before))?;
-        let steps = (LEADS_ON / 0.25) as usize;
+        let reach = match mapped.nearest(end, 1.0) {
+            Some(_) => LEADS_TO,
+            None => LEADS_ON,
+        };
+        let steps = (reach / 0.25) as usize;
         let mut on = (0..=steps).map(|step| along(end, way, step as f64 * 0.25));
         // A little into it, so that no seam shows.
         on.find(|p| sidewalk.holds(*p))
@@ -791,7 +876,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     } = deck::bridges(ways, &road);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
-        path.line = led_on(&path.line, &slabs);
+        path.line = led_on(&path.line, &slabs, &walks.near);
     }
     let cycle = ways
         .paths
@@ -808,6 +893,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let hidden = Cutter::new(&union(&paved.iter().chain(&solid).cloned().collect()));
     let path = footpaths(ways, &curbs, &walks, &bed, &squared, &hidden);
     let path = surfaced(path, &ways.surfaced_paths);
+    let path_end = dead_ends(&path, ways, &hidden);
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
     Shapes {
@@ -821,6 +907,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         square: plaza::squares(&ways.squares, &solid, &paved, &path),
         edge: edges(&paved, &solid),
         path,
+        path_end,
         crossing,
         lane: lane_ground(ways, &road, &paved),
         kerb: lowered.kerb,

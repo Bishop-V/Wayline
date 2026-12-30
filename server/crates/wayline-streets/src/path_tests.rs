@@ -76,3 +76,61 @@ fn a_surface_is_on_the_path_itself_and_the_path_is_cut_where_it_changes() {
             .all(|path| path.line.iter().all(|p| p[1] == 0.0))
     );
 }
+
+#[test]
+fn paths_that_go_on_are_one_line_and_only_an_end_that_stops_is_marked() {
+    let foot = |line: &[Point]| Path {
+        line: line.to_vec(),
+        footing: Footing::Foot,
+        surface: None,
+    };
+    let mut ways = Ways {
+        // Mapped in two parts, round a corner.
+        paths: vec![
+            foot(&[[0.0, 0.0], [20.0, 0.0]]),
+            foot(&[[20.0, 0.0], [20.0, 20.0]]),
+        ],
+        ..Ways::default()
+    };
+    let drawn = shapes(&ways);
+    assert_eq!(drawn.path.len(), 1);
+    assert_eq!(drawn.path_end.len(), 2);
+    // A third comes off the middle of the first: its far end stops, and no other does anew.
+    ways.paths = vec![
+        foot(&[[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]]),
+        foot(&[[10.0, 0.0], [10.0, 20.0]]),
+    ];
+    let mut ends: Vec<Point> = shapes(&ways)
+        .path_end
+        .iter()
+        .map(|end| end.line[0])
+        .collect();
+    ends.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    assert_eq!(ends, [[0.0, 0.0], [10.0, 20.0], [20.0, 0.0]]);
+}
+
+#[test]
+fn a_raised_path_reaches_the_sidewalk_drawn_for_the_one_it_is_mapped_onto() {
+    // Mapped 6.4 m out from the curb, where the sidewalk is drawn, and met aslant.
+    let (half, out) = (5.0, 5.0 + 6.4);
+    let drawn = shapes(&Ways {
+        streets: vec![crate::Street {
+            line: vec![[-60.0, 0.0], [60.0, 0.0]],
+            width: half * 2.0,
+        }],
+        sidewalks: vec![crate::Walk {
+            line: vec![[-60.0, out], [60.0, out]],
+            surface: None,
+        }],
+        walkways: vec![crate::Styled {
+            of: vec![[17.3, out + 10.0], [0.0, out]],
+            style: Some("footway".to_owned()),
+        }],
+        ..Ways::default()
+    });
+    let [walkway] = &drawn.walkway[..] else {
+        panic!("one walkway");
+    };
+    let nearest = walkway.line.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+    assert!(nearest < half + crate::SIDEWALK, "{nearest}");
+}

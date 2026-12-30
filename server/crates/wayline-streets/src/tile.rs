@@ -444,6 +444,14 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
             tile.line(layer, &path.line, &said);
         }
+        for path in &shapes.path_end {
+            let mut said = style(path.footing.style()).to_vec();
+            if let Some(surface) = &path.surface {
+                said.push(("surface", surface));
+            }
+            said.push(("end", "yes"));
+            tile.line(layer, &path.line, &said);
+        }
     });
     tile.layer("path_treads", |tile, layer| {
         let stairs = shapes.path.iter().map(|path| (path, path.footing.style()));

@@ -139,6 +139,13 @@ export function footpathLayers(
   return [edge, path, ...stepsBand, centreDots(dotLine, name, palette.sidewalkDot, scaledFootpath), stepTreadsLayer(stepsLine, palette, name)];
 }
 
+/** The colour of what a line says it is made of, in `surface`, or of its joints. */
+export function surfaceColor(palette: Palette, shade: 0 | 1 = 0): ExpressionSpecification {
+  const surfaces = Object.keys(palette.surfaces) as Surface[];
+  return ['match', ['get', 'surface'],
+    ...surfaces.flatMap((surface) => [surface, palette.surfaces[surface][shade]]), palette.sidewalk] as unknown as ExpressionSpecification;
+}
+
 /**
  * Paths whose lines say what they are made of, in `surface`, drawn over their plain band: slabs of concrete, small
  * paving stones or bricks, wooden planks, grains of gravel or earth, and flat asphalt, sand and grass.
@@ -147,17 +154,17 @@ export function surfaceLayers(
   line: LineLayerSpecification,
   palette: Palette,
   scaleKind: 'sidewalk' | 'footpath' | ((size: (width: number) => number) => ExpressionSpecification) = 'sidewalk',
+  cap: 'round' | 'butt' = 'round',
 ): LayerSpecification[] {
   const scale = typeof scaleKind === 'function' ? scaleKind : scaleKind === 'footpath' ? scaledFootpath : scaled;
   const name = line.id;
   const surfaces = Object.keys(palette.surfaces) as Surface[];
-  const color = (shade: 0 | 1) => ['match', ['get', 'surface'],
-    ...surfaces.flatMap((surface) => [surface, palette.surfaces[surface][shade]]), palette.sidewalk] as unknown as ExpressionSpecification;
+  const color = (shade: 0 | 1) => surfaceColor(palette, shade);
   const made = (...of: Surface[]): LineLayerSpecification =>
     ({ ...line, filter: ['all', line.filter as ExpressionSpecification, ['in', ['get', 'surface'], ['literal', of]]] });
   const pavers = made('stone', 'brick');
   return [
-    { ...round(made(...surfaces)), paint: { 'line-color': color(0), 'line-width': scale((width) => width) } },
+    { ...capped(made(...surfaces), cap), paint: { 'line-color': color(0), 'line-width': scale((width) => width) } },
     jointsAcross(made('concrete'), name + '_slabs', color(1), 1.15, scale),
     jointsAcross(made('wood'), name + '_planks', color(1), 0.25, scale),
     jointsAcross(pavers, name + '_pavers', color(1), 0.5, scale),
