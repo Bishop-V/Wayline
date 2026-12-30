@@ -65,6 +65,7 @@ const sidewalk: LegacyFilterSpecification = ['all', ['==', 'kind', 'path'], ['in
 
 /** From this zoom the minor ways in tunnels are left out. */
 const closeStreetTunnels = 16;
+const faintTunnel = 0.45;
 /** Nothing belonging to a road in a tunnel or under a building is written or pointed over what covers it. */
 const notTunnel: LegacyFilterSpecification = ['!has', 'is_tunnel'];
 /** A bike path mapped beside a street under the street's own name, which the street's label already says. */
@@ -907,6 +908,10 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   function styleLayer(layer: LayerSpecification): LayerSpecification[] {
     // Close in, a tunnel's service roads and paths are left out: their dashes and stubs only clutter its mouth.
     if (layer.id.startsWith('roads_tunnels_other')) layer.maxzoom = closeStreetTunnels;
+    // Beside the streets' own ground, a street below it is only faint: at full strength it looks like a block on an island.
+    if (lazyDetails && closeTunnels.test(layer.id) && layer.type === 'line') {
+      layer.paint = { ...layer.paint, 'line-opacity': ['step', ['zoom'], 1, streetTilesZoom, faintTunnel] };
+    }
     // Main-road bridges draw from the zoom main roads hand over to the basemap, like highway bridges, not from 12,
     // which left a gap in every highway at each river crossing in between.
     if (layer.id === 'roads_bridges_major') layer.minzoom = overviewHighwayZoom;
