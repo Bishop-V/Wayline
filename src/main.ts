@@ -2551,7 +2551,14 @@ function openOnServerArea() {
 function openFromAddress() {
   window.addEventListener('popstate', () => { void addressBar.restore(); });
   const opened = parseAddress(location.hash);
-  if (opened.camera && onMap(opened.camera.center)) whereabouts.cancelCentering();
+  if (opened.camera && onMap(opened.camera.center)) {
+    whereabouts.cancelCentering();
+    const current = mapView?.browseViewport();
+    if (current && (Math.abs(current.zoom - opened.camera.zoom) > 0.01
+      || Math.hypot(current.center[0] - opened.camera.center[0], current.center[1] - opened.camera.center[1]) > 1e-4)) {
+      mapView?.jumpTo?.(opened.camera.center, opened.camera.zoom);
+    }
+  }
   if (parseRouteLink(location.hash)) void openSharedRoute();
   else if (opened.panel.kind !== 'none' && !selected && !finishPlaceLoading && view === 'explore') {
     void showAddressPanel(opened.panel, !opened.camera);

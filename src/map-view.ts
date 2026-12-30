@@ -45,6 +45,7 @@ import type { StartView } from './start-view';
 import { createMapOverlays } from './map-overlays';
 import { serveStreetTiles, streetTilesSource } from './street-tiles';
 import { serverPlacesArea } from './server-area';
+import { watchTileLoading } from './tile-loading';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
 const [west, south, east, north] = mapBounds;
@@ -774,6 +775,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   });
   let basemapFailed = false;
   map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
+  watchTileLoading(map, showMapStatus, () => basemapFailed);
   map.on('error', (event) => {
     // Without the zoomed-out highways the map still works, with the basemap's own main roads, and without the side
     // streets as it was before them. A street whose shapes didn't come is still drawn as a line.
