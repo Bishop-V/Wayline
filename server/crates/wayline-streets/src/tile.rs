@@ -130,7 +130,11 @@ pub fn read(ways: &mut Ways, frame: Frame, tile: &[u8], x: u32, y: u32) -> anyho
         if layer.name == b"landuse" {
             for feature in layer.features() {
                 let feature = feature?;
-                if feature.text("kind") == "pedestrian" {
+                if matches!(feature.text("kind"), "grass" | "garden") {
+                    for ring in layer.lines(feature.geometry, x, y, across)? {
+                        grass(ways, frame, &ring, [x, y], across);
+                    }
+                } else if feature.text("kind") == "pedestrian" {
                     let rings = layer.lines(feature.geometry, x, y, across)?.into_iter();
                     let metres = |ring: Line| ring.into_iter().map(|p| frame.metres(p)).collect();
                     let rings: Shape = rings.map(metres).collect();
@@ -160,6 +164,25 @@ pub fn read(ways: &mut Ways, frame: Frame, tile: &[u8], x: u32, y: u32) -> anyho
         }
     }
     Ok(())
+}
+
+/// The edges of one ring of grass, without those that only cut it off at its tile's side.
+fn grass(ways: &mut Ways, frame: Frame, ring: &[Point], tile: [u32; 2], across: f64) {
+    let cut = |a: Point, b: Point| {
+        (0..2).any(|axis| {
+            let (from, to) = (a[axis] * across, b[axis] * across);
+            let side = f64::from(tile[axis]);
+            (from - to).abs() < 1e-9 && (from <= side + 1e-9 || from >= side + 1.0 - 1e-9)
+        })
+    };
+    let closed = ring.iter().chain(ring.first()).copied();
+    let closed: Vec<Point> = closed.collect();
+    for step in closed.windows(2).filter(|s| !cut(s[0], s[1])) {
+        let step: Line = step.iter().map(|at| frame.metres(*at)).collect();
+        if frame.reaches(&step) {
+            ways.grass.push(step);
+        }
+    }
 }
 
 fn building(ways: &mut Ways, _: Frame, feature: &FeatureIn<'_>, line: Line) {

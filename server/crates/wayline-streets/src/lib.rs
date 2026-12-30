@@ -19,6 +19,9 @@ mod bends;
 mod crossing;
 mod curb;
 mod deck;
+mod edges;
+#[cfg(test)]
+mod edges_tests;
 mod garage;
 #[cfg(test)]
 mod garage_tests;
@@ -172,6 +175,8 @@ pub struct Ways {
     pub tunnels: Vec<Street>,
     /// Lanes and other service roads in tunnels: only a passage through a building is drawn.
     pub tunnel_lanes: Vec<Street>,
+    /// The edges of grass and gardens.
+    pub grass: Vec<Line>,
     /// Sidewalks.
     pub sidewalks: Vec<Walk>,
     /// Footpaths and steps.
@@ -653,6 +658,9 @@ pub fn shapes(ways: &Ways) -> Shapes {
         solid,
         openings,
     } = roadbed::roadbed(ways);
+    // The road's edges go where grass and sidewalks beside it are mapped.
+    let ground = edges::mapped(ways);
+    let (road, solid) = (ground.shape(road), ground.shape(solid));
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
     let crossing = crossing::crossings(ways, &Cutter::new(&road));
