@@ -222,6 +222,14 @@ test('a phone number in a listed place stays on one line', async () => {
   assert.match(styles, /\.browse-phone \{ display: inline-block; max-width: 100%; \}/);
 });
 
+test('the desktop browse filter bar leaves room for the account button even with a place sheet open', async () => {
+  const styles = await readFile(new URL('../src/styles/search.css', import.meta.url), 'utf8');
+  const rules = [...styles.matchAll(/#browse-filter-bar\s*\{[^}]*max-width:[^;]+;/g)].map((m) => m[0]);
+  const desktop = rules.filter((rule) => rule.includes('--map-content-left'));
+  assert.equal(desktop.length, 2);
+  for (const rule of desktop) assert.match(rule, /--account-button-space/);
+});
+
 test('syncSelection marks the open selected browse card as aria-current', () => {
   const { searchPanel, setSelected } = setup();
   const a = place('1', 'Bean One');
