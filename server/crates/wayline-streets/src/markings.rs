@@ -19,6 +19,7 @@ enum Marking {
     Kerb(Kerb),
     Square(Styled<Line>),
     Path(Styled<Line>),
+    BikePath(Styled<Line>),
     Garage(Garage),
     Bump(Bump),
     Track(Track),
@@ -56,6 +57,14 @@ fn marking(feature: &Value) -> Option<Marking> {
             of: line()?,
             style: surface,
         }),
+        "bike_path" => {
+            let split = (feature["properties"]["segregated"] == true).then_some("split");
+            let paint: Vec<&str> = split.into_iter().chain(said("colour")).collect();
+            Marking::BikePath(Styled {
+                of: line()?,
+                style: (!paint.is_empty()).then(|| paint.join(" ")),
+            })
+        }
         "crossing" => Marking::Crossing(Crossing {
             line: line()?,
             style: said("style").map(str::to_owned),
@@ -144,6 +153,12 @@ impl Markings {
                 }
                 Marking::Path(path) => {
                     ways.surfaced_paths.extend(near(&path.of).map(|of| Styled {
+                        of,
+                        style: path.style.clone(),
+                    }));
+                }
+                Marking::BikePath(path) => {
+                    ways.painted_paths.extend(near(&path.of).map(|of| Styled {
                         of,
                         style: path.style.clone(),
                     }));

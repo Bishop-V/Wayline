@@ -144,11 +144,13 @@ function lowPathLayers(palette: Palette): LayerSpecification[] {
 
 /** Ground-level separated bike lanes, drawn above streets and sidewalks so fixed road widths never hide them. */
 export function streetCyclePathLayers(palette: Palette): LayerSpecification[] {
+  const surface: ExpressionSpecification = ['match', ['get', 'colour'],
+    'green', palette.bikePaint.green, 'red', palette.bikePaint.red, 'blue', palette.bikePaint.blue, palette.bikeLaneBand];
   const cycle: ExpressionSpecification = ['==', ['get', 'style'], 'cycle'];
   const layout = { 'line-join': 'round', 'line-cap': 'butt' } as const;
   return [
     line('street_cycle_paths_edge', 'path', { 'line-color': palette.bikeLaneEdge, 'line-width': pathWidth((value) => value + 1.4) }, { layout, filter: cycle }),
-    line('street_cycle_paths', 'path', { 'line-color': palette.bikeLaneBand, 'line-width': pathWidth((value) => value) }, { layout, filter: cycle }),
+    line('street_cycle_paths', 'path', { 'line-color': surface, 'line-width': pathWidth((value) => value) }, { layout, filter: cycle }),
     // The curb or painted buffer that keeps a path apart from the street it runs beside.
     line('street_cycle_curbs', 'cycle', {
       'line-color': palette.bikeCurb, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 1.2, 18, 2.4, 20, 9],
@@ -156,11 +158,19 @@ export function streetCyclePathLayers(palette: Palette): LayerSpecification[] {
   ];
 }
 
+/** The painted line that splits a path into a side for walking and a side for bikes, over any line down its middle. */
+export function streetCycleSplitLayer(palette: Palette): LayerSpecification {
+  return line('street_cycle_split', 'path', {
+    'line-color': palette.bikeLaneMark, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 1.3, 18, 2, 20, 5.5],
+  }, { filter: ['has', 'split'] });
+}
+
 /** The bike symbol painted along a path, with an arrow where it is ridden one way. */
 export function streetCycleMarkLayer(): LayerSpecification {
   return {
     id: 'street_cycle_marks', type: 'symbol', source: streetTilesSource, 'source-layer': 'path', minzoom: 18,
-    filter: ['==', ['get', 'style'], 'cycle'],
+    // Not on a split path: the map doesn't say which side is for bikes.
+    filter: ['all', ['==', ['get', 'style'], 'cycle'], ['!', ['has', 'split']]],
     layout: {
       'symbol-placement': 'line', 'symbol-spacing': 160,
       'icon-image': ['case', ['has', 'oneway'], bikeLaneArrowImage, bikeLaneImage],

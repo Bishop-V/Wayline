@@ -147,6 +147,8 @@ pub struct Path {
     pub surface: Option<String>,
     /// Ridden only the way the line runs.
     pub oneway: bool,
+    /// What is painted on a bike path: `split`, a colour, or both with a space between.
+    pub paint: Option<String>,
 }
 /// A mapped crossing.
 #[derive(Debug, Clone)]
@@ -199,6 +201,8 @@ pub struct Ways {
     pub named: Vec<Named>,
     /// Footpaths that say what they are made of.
     pub surfaced_paths: Vec<Styled<Line>>,
+    /// Bike paths with something painted on them.
+    pub painted_paths: Vec<Styled<Line>>,
     /// Streets in tunnels.
     pub tunnels: Vec<Street>,
     /// Lanes and other service roads in tunnels: only a passage through a building is drawn.
@@ -517,6 +521,7 @@ fn footpaths(
                 footing: path.footing,
                 surface: None,
                 oneway: path.oneway,
+                paint: None,
             })
         })
         .filter(|path| line_length(&path.line) > 0.5)
@@ -562,6 +567,51 @@ fn running_along<'a>(
 
 /// A path in the parts that are each of one surface.
 fn by_material(path: &Path, near: &Near, mapped: &[Styled<Line>]) -> Vec<Path> {
+    cut_by(path, near, mapped)
+        .into_iter()
+        .map(|(line, surface)| Path {
+            line,
+            surface,
+            ..path.clone()
+        })
+        .collect()
+}
+
+/// The paths with what is painted on them, cut where that changes. A path painted for bikes is a
+/// bike path, whatever the basemap calls it.
+fn painted(paths: Vec<Path>, mapped: &[Styled<Line>]) -> Vec<Path> {
+    if mapped.is_empty() {
+        return paths;
+    }
+    let mut near = Near::default();
+    for (at, path) in mapped.iter().enumerate() {
+        near.add_line(&path.of, at);
+    }
+    paths
+        .into_iter()
+        .flat_map(|path| {
+            if path.footing == Footing::Steps {
+                return vec![path];
+            }
+            cut_by(&path, &near, mapped)
+                .into_iter()
+                .map(|(line, paint)| Path {
+                    line,
+                    footing: if paint.is_some() {
+                        Footing::Cycle
+                    } else {
+                        path.footing
+                    },
+                    paint,
+                    ..path.clone()
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// A path's line in the parts that run along mapped lines of one style each.
+fn cut_by(path: &Path, near: &Near, mapped: &[Styled<Line>]) -> Vec<(Line, Option<String>)> {
     // The path in pieces of a metre or less, with what each is made of.
     let mut pieces: Vec<(Point, Point, Option<&str>)> = Vec::new();
     for ends in path.line.windows(2) {
@@ -602,12 +652,7 @@ fn by_material(path: &Path, near: &Near, mapped: &[Styled<Line>]) -> Vec<Path> {
         runs[0].0.extend(rest.into_iter().skip(1));
     }
     runs.into_iter()
-        .map(|(line, surface)| Path {
-            line: straightened(&line),
-            footing: path.footing,
-            surface: surface.map(str::to_owned),
-            oneway: path.oneway,
-        })
+        .map(|(line, style)| (straightened(&line), style.map(str::to_owned)))
         .collect()
 }
 
@@ -995,6 +1040,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let hidden = Cutter::new(&union(&paved.iter().chain(&solid).cloned().collect()));
     let path = footpaths(ways, &curbs, &walks, &bed, &squared, &hidden);
     let path = surfaced(path, &ways.surfaced_paths);
+    let path = painted(path, &ways.painted_paths);
     let mut street_near = Near::default();
     for (at, street) in ways.streets.iter().enumerate() {
         street_near.add_line(&street.line, at);

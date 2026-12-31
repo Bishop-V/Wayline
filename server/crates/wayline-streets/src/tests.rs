@@ -1068,6 +1068,7 @@ fn plaza(surface: Option<&str>) -> Ways {
         footing,
         surface: None,
         oneway: false,
+        paint: None,
     };
     Ways {
         squares: vec![Styled {
@@ -1158,6 +1159,7 @@ fn a_path_under_a_bridge_outline_stays_and_one_over_a_square_goes() {
         footing: crate::Footing::Cycle,
         surface: None,
         oneway: false,
+        paint: None,
     };
     ways.paths = vec![
         part([[-30.0, 8.0], [-10.0, 8.0]]),
@@ -1261,6 +1263,7 @@ fn a_bike_path_crossing_a_street_draws_a_bike_crossing_beside_a_crosswalk() {
         footing: crate::Footing::Cycle,
         surface: None,
         oneway: false,
+        paint: None,
     };
     let base = Ways {
         streets: vec![street(&[[-40.0, 0.0], [40.0, 0.0]])],

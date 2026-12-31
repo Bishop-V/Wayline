@@ -858,3 +858,83 @@ fn cycleway_crossings_are_marked_as_cycle() {
     assert_eq!(found, ["crossing:cycle", "crossing_unmarked:none"]);
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn painted_bike_paths_and_lanes_say_what_is_on_them() {
+    let folder = std::env::temp_dir().join(format!("wayline-bike-paint-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("paint.osm.pbf");
+    support::write(
+        &extract,
+        &[
+            node(1, -123.1200, 49.2800, &[]),
+            node(2, -123.1180, 49.2800, &[]),
+            node(3, -123.1200, 49.2810, &[]),
+            node(4, -123.1180, 49.2810, &[]),
+            node(5, -123.1200, 49.2820, &[]),
+            node(6, -123.1180, 49.2820, &[]),
+            node(7, -123.1200, 49.2830, &[]),
+            node(8, -123.1180, 49.2830, &[]),
+            way(
+                10,
+                &[1, 2],
+                &[("highway", "cycleway"), ("segregated", "yes")],
+            ),
+            way(
+                11,
+                &[3, 4],
+                &[
+                    ("highway", "path"),
+                    ("bicycle", "designated"),
+                    ("surface:colour", "red"),
+                ],
+            ),
+            // Nothing painted, so nothing to say.
+            way(12, &[5, 6], &[("highway", "cycleway")]),
+            way(
+                13,
+                &[7, 8],
+                &[
+                    ("highway", "secondary"),
+                    ("cycleway:right", "lane"),
+                    ("cycleway:right:surface:colour", "green"),
+                    ("cycleway:right:buffer", "yes"),
+                ],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let dir = context.work_file(STREET_MARKINGS_FOLDER);
+    let mut found = Vec::new();
+    for entry in fs::read_dir(&dir).expect("cell dir") {
+        let path = entry.expect("entry").path();
+        if path.file_name().and_then(|n| n.to_str()) == Some("cells.json") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("cell text");
+        let cell: serde_json::Value = serde_json::from_str(&text).expect("GeoJSON");
+        for feature in cell["features"].as_array().expect("features") {
+            let said = &feature["properties"];
+            if said["marking"] == "bike_path" || said["marking"] == "bike_lane" {
+                let mut said = said.as_object().expect("properties").clone();
+                said.retain(|key, _| !matches!(key.as_str(), "road"));
+                found.push(serde_json::Value::Object(said).to_string());
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            r#"{"buffered":true,"colour":"green","marking":"bike_lane","side":"right"}"#,
+            r#"{"colour":"red","marking":"bike_path"}"#,
+            r#"{"marking":"bike_path","segregated":true}"#,
+        ]
+    );
+    let _ = fs::remove_dir_all(&folder);
+}

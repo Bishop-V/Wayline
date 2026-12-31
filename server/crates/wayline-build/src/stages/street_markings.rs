@@ -29,7 +29,7 @@ pub mod tracks;
 
 use crossings::{
     DEFAULT_SIDEWALK, Style, bike_lane_sides, crossing_style, crosswalk_line, has_bike_lane_tag,
-    offset_line, road_width, sidewalk_sides, sidewalk_surface, surface_look,
+    lane_paint, offset_line, road_width, sidewalk_sides, sidewalk_surface, surface_look,
 };
 use read::{Roads, read_roads};
 
@@ -431,7 +431,20 @@ pub enum Marking {
         side: &'static str,
         /// The kind of road.
         road: Road,
+        /// The colour it is painted, when the map says.
+        colour: Option<&'static str>,
+        /// Whether a buffer or a barrier keeps it apart from the traffic.
+        buffered: bool,
         /// The stretch.
+        line: Vec<[f64; 2]>,
+    },
+    /// What the map says is painted on a bike path of its own.
+    BikePath {
+        /// Whether a painted line splits it into a side for walking and a side for bikes.
+        segregated: bool,
+        /// The colour it is painted, when the map says.
+        colour: Option<&'static str>,
+        /// The way.
         line: Vec<[f64; 2]>,
     },
     /// Where three or more road ends meet on a one-way road, so the map keeps its arrows clear.
@@ -535,6 +548,7 @@ impl Marking {
             Self::Path { .. } => "path",
             Self::Lanes { .. } => "lanes",
             Self::BikeLane { .. } => "bike_lane",
+            Self::BikePath { .. } => "bike_path",
             Self::Junction { .. } => "junction",
             Self::Kerb { .. } => "kerb",
             Self::Bump { .. } => "bump",
@@ -580,9 +594,31 @@ impl Marking {
                 road.name(),
                 points_json(line)
             ),
-            Self::BikeLane { side, road, line } => format!(
-                r#"{{"type":"Feature","properties":{{"marking":"bike_lane","side":"{side}","road":"{}"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+            Self::BikeLane {
+                side,
+                road,
+                colour,
+                buffered,
+                line,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"bike_lane","side":"{side}","road":"{}"{}{}}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
                 road.name(),
+                colour_json(*colour),
+                if *buffered { r#","buffered":true"# } else { "" },
+                points_json(line)
+            ),
+            Self::BikePath {
+                segregated,
+                colour,
+                line,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"bike_path"{}{}}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                if *segregated {
+                    r#","segregated":true"#
+                } else {
+                    ""
+                },
+                colour_json(*colour),
                 points_json(line)
             ),
             Self::Junction { point: [x, y] } => format!(
@@ -677,7 +713,8 @@ impl Marking {
             | Self::Lanes { line, .. }
             | Self::Track { line, .. }
             | Self::Embankment { line }
-            | Self::BikeLane { line, .. } => Box::new(line.iter()),
+            | Self::BikeLane { line, .. }
+            | Self::BikePath { line, .. } => Box::new(line.iter()),
             Self::Junction { point }
             | Self::Kerb { point, .. }
             | Self::Bump { point, .. }
@@ -849,6 +886,11 @@ pub fn sidewalk_markings(
     markings
 }
 
+/// The `colour` property of a feature, when it has one.
+fn colour_json(colour: Option<&str>) -> String {
+    colour.map_or_else(String::new, |colour| format!(r#","colour":"{colour}""#))
+}
+
 /// The on-street bike lanes along a road (`cycleway=*` / `cycleway:left=*` / `cycleway:right=*`
 /// / `cycleway:both=*`), stopping short of each junction and crosswalk.
 pub fn bike_lane_markings(
@@ -893,9 +935,12 @@ pub fn bike_lane_markings(
             .collect();
         for (shown, side) in [(sides[0], "left"), (sides[1], "right")] {
             if shown {
+                let (colour, buffered) = lane_paint(tags, side);
                 markings.push(Marking::BikeLane {
                     side,
                     road,
+                    colour,
+                    buffered,
                     line: line.clone(),
                 });
             }
@@ -1096,7 +1141,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        12
+        13
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

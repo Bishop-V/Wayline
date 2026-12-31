@@ -9,6 +9,7 @@ fn a_bike_path_mapped_in_parts_has_one_line_but_for_where_three_meet() {
         footing: Footing::Cycle,
         surface: None,
         oneway: false,
+        paint: None,
     };
     let mut ways = Ways {
         // The second part runs the other way.
@@ -30,6 +31,7 @@ fn bike_paths_side_by_side_have_one_line_and_those_that_cross_keep_theirs() {
         footing: Footing::Cycle,
         surface: None,
         oneway: false,
+        paint: None,
     };
     let drawn = shapes(&Ways {
         paths: vec![
@@ -57,6 +59,7 @@ fn a_surface_is_on_the_path_itself_and_the_path_is_cut_where_it_changes() {
             footing: Footing::Foot,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         surfaced_paths: vec![
             paved(&[[0.0, 1.2], [30.0, 1.2]], "asphalt"),
@@ -94,6 +97,7 @@ fn a_sidewalk_behind_a_bike_lane_stays_there_and_does_not_cover_the_bike_lane() 
             footing: Footing::Cycle,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         sidewalks: vec![crate::Walk {
             line: vec![[-60.0, curb + 6.0], [60.0, curb + 6.0]],
@@ -133,6 +137,7 @@ fn a_bus_island_sidewalk_between_a_street_and_a_bike_lane_keeps_both_clear() {
             footing: Footing::Cycle,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         sidewalks: vec![
             crate::Walk {
@@ -175,6 +180,7 @@ fn a_sidewalk_at_a_curb_with_a_park_bike_path_behind_it_stays_at_the_curb() {
             footing: Footing::Cycle,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         ..Ways::default()
     });
@@ -208,6 +214,7 @@ fn a_sidewalk_behind_a_bike_lane_joins_the_cross_street_sidewalk_without_coverin
             footing: Footing::Cycle,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         sidewalks: vec![
             crate::Walk {
@@ -255,6 +262,7 @@ fn a_sidewalk_beside_a_bike_lane_grazing_the_curb_stays_clear() {
             footing: Footing::Cycle,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         sidewalks: vec![crate::Walk {
             line: vec![[-60.0, curb + 3.5], [60.0, curb + 3.5]],
@@ -289,6 +297,7 @@ fn a_bike_lane_well_inside_the_road_does_not_detach_a_normal_curb_sidewalk() {
             footing: Footing::Cycle,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         sidewalks: vec![crate::Walk {
             line: vec![[-60.0, curb + 1.5], [60.0, curb + 1.5]],
@@ -325,6 +334,7 @@ fn a_parallel_bike_lane_inside_a_streets_drawn_width_stays_drawn_and_stops_at_cr
             footing: Footing::Cycle,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         ..Ways::default()
     });
@@ -371,6 +381,7 @@ fn a_short_sidewalk_behind_a_bike_lane_is_kept() {
             footing: Footing::Cycle,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         sidewalks: vec![crate::Walk {
             line: vec![[0.0, curb + 6.0], [2.5, curb + 6.0]],
@@ -399,6 +410,7 @@ fn a_bike_path_beside_a_street_has_a_curb_on_its_street_side() {
         footing: Footing::Cycle,
         surface: None,
         oneway,
+        paint: None,
     };
     let mut ways = Ways {
         paths: vec![path(false)],
@@ -437,6 +449,7 @@ fn a_bike_path_away_from_any_street_has_no_curb() {
             footing: Footing::Cycle,
             surface: None,
             oneway: false,
+            paint: None,
         }],
         streets: vec![Street {
             line: vec![[0.0, 0.0], [100.0, 0.0]],
@@ -445,4 +458,32 @@ fn a_bike_path_away_from_any_street_has_no_curb() {
         ..Ways::default()
     };
     assert!(shapes(&ways).cycle_curb.is_empty());
+}
+
+#[test]
+fn a_painted_path_says_so_where_it_is_painted() {
+    let ways = Ways {
+        paths: vec![Path {
+            line: vec![[0.0, 0.0], [40.0, 0.0]],
+            footing: Footing::Trail,
+            surface: None,
+            oneway: false,
+            paint: None,
+        }],
+        painted_paths: vec![crate::Styled {
+            of: vec![[0.0, 0.5], [20.0, 0.5]],
+            style: Some("split green".to_owned()),
+        }],
+        ..Ways::default()
+    };
+    let paths = shapes(&ways).path;
+    let painted: Vec<_> = paths.iter().filter(|p| p.paint.is_some()).collect();
+    assert_eq!(painted.len(), 1, "{paths:?}");
+    assert_eq!(painted[0].footing, Footing::Cycle);
+    assert!((line_length(&painted[0].line) - 20.0).abs() < 4.0);
+    assert!(
+        paths
+            .iter()
+            .any(|p| p.footing == Footing::Trail && p.paint.is_none())
+    );
 }

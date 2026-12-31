@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-31:** Run `wayline data sync` once after upgrading, so that split walking and cycling paths, painted lanes and lane buffers show close in; the `street-markings` stage version bumped to `13` and reruns automatically ([Moving a server](../docs/migration.md#paint-on-bike-lanes-and-paths)).
 - **2026-12-30:** Run `wayline data sync` once after upgrading, so that railway tracks show their gravel beds, embankments and cuttings close in; the `street-markings` stage version bumped to `12` and reruns automatically ([Moving a server](../docs/migration.md#railway-tracks-close-in)).
 - **2026-12-30:** Run `wayline data sync` once after upgrading, so that speed bumps show as bands on the road; the `street-markings` stage version bumped to `11` and reruns automatically ([Moving a server](../docs/migration.md#speed-bumps-as-bands-on-the-road)).
 - **2026-12-30:** Run `wayline data sync` once after upgrading, so that on-street bike lanes (`cycleway=*`, `cycleway:left=*`, `cycleway:right=*`, `cycleway:both=*`) and bike crossings (`cycleway=crossing`) show close in on the web map and in the Biking layer; the `street-markings` stage version bumped to `10` and reruns automatically ([Moving a server](../docs/migration.md#on-street-bike-lanes-in-the-street-markings)).

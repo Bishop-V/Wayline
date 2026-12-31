@@ -25,11 +25,11 @@ function streetMarkingColors(theme: Theme) {
   return theme === 'dark'
     ? {
       zebra: '#8b97a8', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac',
-      bikeLaneEdge: '#66738a', bikeLaneCrossing: '#2f6b4c',
+      bikeLaneEdge: '#66738a', bikeLaneCrossing: '#2f6b4c', bikeRed: '#6e4541', bikeBlue: '#3b5379',
     }
     : {
       zebra: '#e4ebf2', surface: '#bfccd9', lane: '#cfd9e4', localLane: '#c6d1dd', highwayLane: '#c4d0e0', arrow: '#6f8096', highwayArrow: '#c4d0e0',
-      bikeLaneEdge: '#eaeff5', bikeLaneCrossing: '#93d5b2',
+      bikeLaneEdge: '#eaeff5', bikeLaneCrossing: '#93d5b2', bikeRed: '#dba49b', bikeBlue: '#9cb8e2',
     };
 }
 
@@ -56,28 +56,36 @@ const laneStops = [17, 18, 20];
 function bikeLaneMarkingLayers(theme: Theme): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
   const sideSign: ExpressionSpecification = ['match', ['get', 'side'], 'left', -1, 1];
-  // In from the middle of the road to the line between the lane and the traffic.
-  const offsetAt = (zoom: number): ExpressionSpecification => {
-    const lane = widthAt(onStreetBikeLaneWidth, zoom);
-    return ['*', sideSign, byRoad(
+  // In from the middle of the road, as a number of lane widths in from the road's edge.
+  const offset = (lanes: number): ExpressionSpecification => ['interpolate', widthGrowth, ['zoom'], ...laneStops.flatMap((zoom) => {
+    const lane = widthAt(onStreetBikeLaneWidth, zoom) * lanes;
+    return [zoom, ['*', sideSign, byRoad(
       widthAt(roadWidth.highway, zoom) / 2 - lane,
       widthAt(roadWidth.local, zoom) / 2 - lane,
       widthAt(roadWidth.major, zoom) / 2 - lane,
-    )];
-  };
-  return [{
-    id: 'street_bike_lanes',
+    )]];
+  })] as ExpressionSpecification;
+  const layer = (id: string, has: string | undefined, paint: Record<string, unknown>): LayerSpecification => ({
+    id,
     type: 'line',
     source: streetMarkingsSource,
     minzoom: streetTilesZoom,
-    filter: marking('bike_lane'),
+    filter: has ? ['all', marking('bike_lane'), ['has', has]] : marking('bike_lane'),
     layout: { 'line-join': 'round', 'line-cap': 'butt' },
-    paint: {
-      'line-color': colors.bikeLaneEdge,
-      'line-width': ['interpolate', widthGrowth, ['zoom'], 17, 0.9, 18, 1.5, 20, 5],
-      'line-offset': ['interpolate', widthGrowth, ['zoom'], ...laneStops.flatMap((zoom) => [zoom, offsetAt(zoom)])],
-    },
-  } as LayerSpecification];
+    paint,
+  }) as LayerSpecification;
+  const line = { 'line-color': colors.bikeLaneEdge, 'line-width': ['interpolate', widthGrowth, ['zoom'], 17, 0.9, 18, 1.5, 20, 5] };
+  return [
+    // Only a lane that the map says is painted all along has a colour of its own.
+    layer('street_bike_lanes_colour', 'colour', {
+      'line-color': ['match', ['get', 'colour'], 'red', colors.bikeRed, 'blue', colors.bikeBlue, colors.bikeLaneCrossing],
+      'line-width': ['interpolate', widthGrowth, ['zoom'], ...onStreetBikeLaneWidth.flat()],
+      'line-offset': offset(0.5),
+    }),
+    layer('street_bike_lanes', undefined, { ...line, 'line-offset': offset(1) }),
+    // The second line of a painted buffer, out in the traffic's side of the lane's own.
+    layer('street_bike_lanes_buffer', 'buffered', { ...line, 'line-offset': offset(1.35) }),
+  ];
 }
 
 /**

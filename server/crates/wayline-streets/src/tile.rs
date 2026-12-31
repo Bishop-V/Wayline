@@ -269,6 +269,7 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
                 footing,
                 surface: None,
                 oneway: oneway && footing == Footing::Cycle,
+                paint: None,
             });
         }
     }
@@ -523,6 +524,13 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
             if path.oneway {
                 said.push(("oneway", "yes"));
+            }
+            for paint in path.paint.iter().flat_map(|paint| paint.split(' ')) {
+                said.push(if paint == "split" {
+                    ("split", "yes")
+                } else {
+                    ("colour", paint)
+                });
             }
             tile.line(layer, &path.line, &said);
         }
