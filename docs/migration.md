@@ -552,3 +552,11 @@ For a server that plans transit trips and serves the web app. The app used to cr
    ```
 
 2. Restart `wayline`, then check **About** on the site.
+
+## On-street bike lanes in the street markings
+
+The `street-markings` stage now reads on-street bike lane tags (`cycleway=*`, `cycleway:left=*`, `cycleway:right=*`, `cycleway:both=*`) on roads, so the web map draws dedicated green-tinted bike lane bands flush inside the road edge from zoom 17 (and highlights them in the Biking layer). After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `10` and reruns automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ along a street mapped with `cycleway=lane` or `cycleway:right=lane`.
+

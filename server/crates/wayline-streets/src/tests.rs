@@ -1170,3 +1170,48 @@ fn a_whole_bridge_ends_where_its_street_comes_down() {
         .flatten();
     assert!(ends.all(|[x, _]| x.abs() < 60.1), "{:?}", drawn.span);
 }
+
+#[test]
+fn a_bike_path_crossing_a_street_draws_a_bike_crossing_beside_a_crosswalk() {
+    let cycle = || crate::Path {
+        line: vec![[0.0, -25.0], [0.0, 25.0]],
+        footing: crate::Footing::Cycle,
+        surface: None,
+    };
+    let base = Ways {
+        streets: vec![street(&[[-40.0, 0.0], [40.0, 0.0]])],
+        paths: vec![cycle()],
+        crossings: vec![Crossing {
+            line: vec![[3.0, -10.0], [3.0, 10.0]],
+            style: Some("zebra".to_owned()),
+        }],
+        ..Ways::default()
+    };
+    let styles: Vec<_> = {
+        let mut s: Vec<_> = shapes(&base)
+            .crossing
+            .into_iter()
+            .map(|c| c.style.unwrap_or_default())
+            .collect();
+        s.sort();
+        s
+    };
+    assert_eq!(styles, ["cycle", "zebra"]);
+
+    // An explicit unmarked crossing at the same spot suppresses an implicit bike crossing.
+    let unmarked = Ways {
+        streets: vec![street(&[[-40.0, 0.0], [40.0, 0.0]])],
+        paths: vec![cycle()],
+        crossings: vec![Crossing {
+            line: vec![[0.0, -10.0], [0.0, 10.0]],
+            style: Some("none".to_owned()),
+        }],
+        ..Ways::default()
+    };
+    let styles: Vec<_> = shapes(&unmarked)
+        .crossing
+        .into_iter()
+        .map(|c| c.style.unwrap_or_default())
+        .collect();
+    assert_eq!(styles, ["none"]);
+}
