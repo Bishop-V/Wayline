@@ -209,7 +209,7 @@ test('mapStyle includes micro-details below labels and omits them when lazyDetai
       'micro_bike_parking_area', 'micro_bike_parking_area_edge', 'micro_bike_parking_line',
       'micro_planters_area', 'micro_planters_area_edge', 'micro_planters_line_edge', 'micro_planters_line',
       'micro_fountains_area', 'micro_fountains_area_edge',
-      'micro_speed_bumps_area', 'micro_speed_bumps_area_edge', 'micro_speed_bumps_line',
+      'micro_speed_bumps_area', 'micro_speed_bumps_line',
     ]) {
       assert.ok(index(id) > index('street_sidewalk'), `${id} above street_sidewalk`);
       assert.ok(index(id) < index('buildings'), `${id} below buildings`);
@@ -384,4 +384,18 @@ test('smoothMicroFeature handles Polygon holes, MultiPolygon, LineString and Poi
     geometry: { type: 'Point' as const, coordinates: [-114.085, 51.054] },
   };
   assert.equal(micro.smoothMicroFeature(pt), pt);
+});
+
+test('a planter mapped as a line is drawn as separate boxes, edge and fill breaking together', () => {
+  const layers = micro.microDetailGroundLayers('light');
+  const dashes = (id: string) => {
+    const layer = layers.find((one) => one.id === id);
+    assert.ok(layer?.type === 'line');
+    return layer.paint?.['line-dasharray'] as number[];
+  };
+  const fill = dashes('micro_planters_line');
+  const edge = dashes('micro_planters_line_edge');
+  assert.equal(fill.length, 2);
+  // The edge is about 1.7 times as wide, and dashes are counted in widths.
+  fill.forEach((dash, at) => assert.ok(Math.abs(dash / edge[at]! - 1.7) < 0.05));
 });

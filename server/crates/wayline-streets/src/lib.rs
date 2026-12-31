@@ -16,6 +16,7 @@
 //!    and are no part of the roadbed, and two bridges that cross without meeting stay two.
 
 mod bends;
+mod bumps;
 #[cfg(test)]
 mod corner_tests;
 mod crossing;
@@ -71,6 +72,15 @@ use plane::{
 
 /// How wide a sidewalk is, in metres.
 pub const SIDEWALK: f64 = 2.5;
+
+/// Something across a road that slows traffic.
+#[derive(Debug, Clone)]
+pub struct Bump {
+    /// Where it was mapped, on the road.
+    pub at: Point,
+    /// `bump`, `hump`, `table`, `cushion` or `rumble_strip`.
+    pub style: String,
+}
 
 /// A street or lane: its centre line and how wide it is drawn.
 #[derive(Debug, Clone, Default)]
@@ -202,6 +212,8 @@ pub struct Ways {
     pub below: Vec<Line>,
     /// Entrances to parking garages.
     pub garages: Vec<Garage>,
+    /// Speed bumps and the like.
+    pub bumps: Vec<Bump>,
     /// Car parks that have a name, and so a sign of their own on the map.
     pub car_parks: Vec<Point>,
 }
@@ -237,6 +249,8 @@ pub struct Shapes {
     pub mouth: Vec<Shape>,
     /// Lanes, driveways and other service roads, outside the roadbed and the sidewalks.
     pub lane: Vec<Shape>,
+    /// Speed bumps and the like, on the road and lanes.
+    pub bump: Vec<Shape>,
     /// The driveways under garage entrances, a slice for each step of their fade.
     pub garage_fade: [Vec<Shape>; garage::STEPS],
     /// Where the sign of a garage entrance goes.
@@ -865,7 +879,6 @@ pub fn shapes(ways: &Ways) -> Shapes {
         .flat_map(|(at, far)| [*at, *far])
         .map(|at| Kerb { at, tactile: false })
         .collect();
-    let garages = garage::entrances(ways);
     let lowered = kerb::lowered(ways, &ramps, &paved, &curbs, &crossing, &passages.ground);
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
@@ -881,6 +894,11 @@ pub fn shapes(ways: &Ways) -> Shapes {
         open,
     } = deck::bridges(ways, &road);
     let under = under::under(ways, &bridge);
+    let decked = span
+        .iter()
+        .flat_map(|span| span.shape.clone())
+        .chain(bridge.iter().flat_map(|bridge| bridge.shape.clone()));
+    let garages = garage::entrances(ways, &union(&decked.collect()));
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);
@@ -902,6 +920,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let path = surfaced(path, &ways.surfaced_paths);
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
+    let lane = lane_ground(ways, &road, &paved);
     Shapes {
         cycle: middles(&run_on(cycle.flat_map(|path| squared.outside(&path.line)))),
         square_path: squared.inlaid(&ways.surfaced_paths),
@@ -914,10 +933,15 @@ pub fn shapes(ways: &Ways) -> Shapes {
         edge: edges(&paved, &solid),
         path,
         crossing: crossing.into_iter().chain(other_crossings).collect(),
-        lane: lane_ground(ways, &road, &paved),
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,
+        bump: bumps::shapes(
+            &ways.bumps,
+            ways.streets.iter().chain(&ways.lanes),
+            [&road, &lane],
+        ),
+        lane,
         road,
         passage: covered(passages.covered, under.covered),
         garage_fade: garages.fade,

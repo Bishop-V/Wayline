@@ -61,3 +61,18 @@ fn a_named_car_park_close_by_keeps_its_own_sign() {
     assert!(drawn.garage_sign.is_empty());
     assert!(tinted(&drawn, 0.0, 4.0));
 }
+
+#[test]
+fn an_entrance_under_a_bridge_is_not_shown_on_it() {
+    let mut ways = entrance();
+    ways.decks.push(crate::Deck {
+        street: Street {
+            line: vec![[-60.0, -3.0], [60.0, -3.0]],
+            width: 8.0,
+        },
+        rank: 3,
+        layer: None,
+    });
+    let drawn = shapes(&ways);
+    assert!(drawn.garage_sign.is_empty() && !tinted(&drawn, 0.0, 2.0));
+}
