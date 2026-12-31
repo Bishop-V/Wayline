@@ -145,11 +145,13 @@ fn to_the_curbs([a, b]: [Point; 2], road: &Cutter) -> [Point; 2] {
 /// Joins the crosswalks that go on in each other.
 fn join(mut kept: Vec<Found>, road: &Cutter) -> Vec<Found> {
     let painted = |crossing: &Found| crossing.style.as_deref() != Some("none");
+    let is_cycle = |crossing: &Found| crossing.style.as_deref() == Some("cycle");
     let mut out: Vec<Found> = Vec::new();
     while let Some(mut crossing) = kept.pop() {
         let mut grown = false;
         while let Some((at, ends)) = kept.iter().enumerate().find_map(|(at, other)| {
-            let alike = painted(other) == painted(&crossing);
+            let alike =
+                painted(other) == painted(&crossing) && is_cycle(other) == is_cycle(&crossing);
             let ends = joined(crossing.ends, other.ends, road).filter(|_| alike)?;
             Some((at, ends))
         }) {
@@ -171,6 +173,7 @@ fn join(mut kept: Vec<Found>, road: &Cutter) -> Vec<Found> {
 
 /// The mapped crosswalks, and one wherever a path or sidewalk goes over a street with none mapped.
 pub(crate) fn crossings(ways: &Ways, road: &Cutter) -> Vec<Crossing> {
+    let is_cycle = |crossing: &Found| crossing.style.as_deref() == Some("cycle");
     let mut middles = Near::default();
     for (at, street) in ways.streets.iter().enumerate() {
         middles.add_line(&street.line, at);
@@ -184,13 +187,20 @@ pub(crate) fn crossings(ways: &Ways, road: &Cutter) -> Vec<Crossing> {
         (&crossing.line, rank, crossing.style.clone())
     });
     let sidewalks = ways.sidewalks.iter().map(|walk| &walk.line);
-    let on_foot = ways.paths.iter().filter(|path| {
-        // Bike paths go over streets with their own line.
-        !matches!(path.footing, Footing::Cycle | Footing::Trail)
-    });
-    let walked = sidewalks.chain(on_foot.map(|path| &path.line));
+    let on_foot = ways
+        .paths
+        .iter()
+        .filter(|path| !matches!(path.footing, Footing::Cycle | Footing::Trail));
+    let on_bike = ways
+        .paths
+        .iter()
+        .filter(|path| path.footing == Footing::Cycle);
+    let walked = sidewalks
+        .chain(on_foot.map(|path| &path.line))
+        .map(|line| (line, 3, None));
+    let biked = on_bike.map(|path| (&path.line, 3, Some("cycle".to_owned())));
     let mut found: Vec<Found> = Vec::new();
-    for (line, rank, style) in mapped.chain(walked.map(|line| (line, 3, None))) {
+    for (line, rank, style) in mapped.chain(walked).chain(biked) {
         for part in road.clip(line, true) {
             if let Some(ends) = curb_to_curb(&part, rank < 3, road, &middles) {
                 found.push(Found {
@@ -204,7 +214,12 @@ pub(crate) fn crossings(ways: &Ways, road: &Cutter) -> Vec<Crossing> {
     found.sort_by_key(|crossing| crossing.rank);
     let mut kept: Vec<Found> = Vec::new();
     for crossing in found {
-        if !kept.iter().any(|k| same_spot(crossing.ends, k.ends)) {
+        let dup = kept.iter().any(|k| {
+            same_spot(crossing.ends, k.ends)
+                && (is_cycle(&crossing) == is_cycle(k)
+                    || (k.style.as_deref() == Some("none") && crossing.rank == 3))
+        });
+        if !dup {
             kept.push(crossing);
         }
     }

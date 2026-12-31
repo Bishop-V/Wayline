@@ -27,6 +27,8 @@ const isShown = (hash: string) => safeDecode(location.hash) === safeDecode('#' +
 
 export const editorInAddress = () => new URLSearchParams(location.hash.slice(1)).has('edit');
 export const accountInAddress = () => parseAccountAddress(location.hash) !== undefined;
+export const cameraDiffers = (a: AddressCamera, b: AddressCamera) =>
+  Math.abs(a.zoom - b.zoom) > 0.01 || Math.hypot(a.center[0] - b.center[0], a.center[1] - b.center[1]) > 1e-4;
 
 export function createAddressBar(host: AddressBarHost) {
   // While the page opens, or Back or Forward is putting a view back, changes rewrite the current entry instead of

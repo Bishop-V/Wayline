@@ -96,13 +96,15 @@ export function pathLayers(
     }, all('butt'))] : []),
     // An edge has no end, so none shows across a path that goes on in another line.
     line(`${id}_edge`, layer, {
-      'line-color': bridge ? ['case', railed, palette.footbridgeRail, palette.sidewalkEdge] : palette.sidewalkEdge,
+      'line-color': bridge
+        ? ['case', railed, palette.footbridgeRail, is(cycle), palette.bikeLaneEdge, palette.sidewalkEdge]
+        : ['case', is(cycle), palette.bikeLaneEdge, palette.sidewalkEdge],
       'line-width': bridge ? pathWidth((value) => ['+', ['case', is(trail), value * trailShare, value], ['case', railed, 3, 1.2]] as unknown as number)
         : width((value) => value + 1.2),
     }, all('butt')),
-    line(id, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', flat]] : of)),
+    line(id, layer, { 'line-color': ['case', is(cycle), palette.bikeLaneBand, palette.footpathBand], 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', flat]] : of)),
     // A footbridge's ends where the bridge does, with no round tip past its railings onto the path it leads to.
-    ...(bridge ? [line(`${id}_flat`, layer, { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, all('butt', ['all', of, flat]))] : []),
+    ...(bridge ? [line(`${id}_flat`, layer, { 'line-color': ['case', is(cycle), palette.bikeLaneBand, palette.footpathBand], 'line-width': width((value) => value) }, all('butt', ['all', of, flat]))] : []),
     line(`${id}_dots`, layer, { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
       { ...all('round', ['all', of, ['!', is([...cycle, ...steps, ...sidewalk])]]), minzoom: 17.5 }),
     // Each flight on its own, so none turns a corner.
@@ -140,9 +142,19 @@ function lowPathLayers(palette: Palette): LayerSpecification[] {
   ];
 }
 
+/** Ground-level separated bike lanes, drawn above streets and sidewalks so fixed road widths never hide them. */
+export function streetCyclePathLayers(palette: Palette): LayerSpecification[] {
+  const cycle: ExpressionSpecification = ['==', ['get', 'style'], 'cycle'];
+  const layout = { 'line-join': 'round', 'line-cap': 'butt' } as const;
+  return [
+    line('street_cycle_paths_edge', 'path', { 'line-color': palette.bikeLaneEdge, 'line-width': pathWidth((value) => value + 1.4) }, { layout, filter: cycle }),
+    line('street_cycle_paths', 'path', { 'line-color': palette.bikeLaneBand, 'line-width': pathWidth((value) => value) }, { layout, filter: cycle }),
+  ];
+}
+
 /** Paths, which lie under the streets and sidewalks they lead to. */
 export function streetPathLayers(palette: Palette): LayerSpecification[] {
-  return pathLayers('street_paths', 'path', palette, ['literal', true], { cycle: ['cycle'], trail: ['trail'], steps: ['steps'] });
+  return pathLayers('street_paths', 'path', palette, ['!=', ['get', 'style'], 'cycle'], { cycle: ['cycle'], trail: ['trail'], steps: ['steps'] });
 }
 
 const joint = (id: string, color: string | ExpressionSpecification, filter: ExpressionSpecification) =>
