@@ -13,7 +13,7 @@ import {
 } from './street-tiles';
 import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer, onewayArrowImage } from './map-details';
-import { microDetailGroundLayers, microDetailsSourceEntry, microDetailSymbolLayers } from './micro-details';
+import { microBumpLayers, microDetailGroundLayers, microDetailsSourceEntry, microDetailSymbolLayers } from './micro-details';
 import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
 import { farLotLayers, lotLayers, spotSignLayer, squareLayers } from './ground-areas';
 import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
@@ -766,6 +766,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
   const surfaceMarkings = [
     ...(lazyDetails ? streetGroundLayers(palette, lotLayers(theme)) : []),
+    ...microBumpLayers(theme, lazyDetails),
     ...bikeLaneLayers(palette, lazyDetails),
     ...(lazyDetails ? [] : [surfaceCrossing(crossing)]),
     ...streetMarkingLayers(theme, crossing, lazyDetails),
