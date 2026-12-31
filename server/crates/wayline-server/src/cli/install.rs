@@ -313,7 +313,7 @@ async fn find_release(base: &str, version: Option<&Version>) -> anyhow::Result<R
         ),
     };
     let spinner = super::ui::Spinner::start(label);
-    let bytes = match download(&url, SMALL_BYTES, "release metadata").await {
+    let bytes = match download(&url, SMALL_BYTES, None).await {
         Ok(bytes) => bytes,
         Err(error) => {
             spinner.finish_err("Couldn't reach releases", None);
@@ -486,18 +486,21 @@ async fn download_asset(base: &str, asset: &Asset, limit: usize) -> anyhow::Resu
     if !url.starts_with("https://") && origin(url) != origin(base) {
         bail!("{} would be downloaded without HTTPS", asset.name);
     }
-    download(url, limit, &asset.name).await
+    download(url, limit, Some(&asset.name)).await
 }
 
-async fn download(url: &str, limit: usize, label: &str) -> anyhow::Result<Vec<u8>> {
+async fn download(url: &str, limit: usize, label: Option<&str>) -> anyhow::Result<Vec<u8>> {
     let url = url.to_owned();
-    let label = label.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let reporter: std::sync::Arc<dyn wayline_build::progress::Reporter> =
-            std::sync::Arc::new(super::ui::BuildReporter::new());
-        wayline_build::progress::with_reporter(reporter, || {
-            wayline_build::fetch::download_small_progress(&url, limit, &label)
-        })
+    let label = label.map(str::to_owned);
+    tokio::task::spawn_blocking(move || match label {
+        Some(label) => {
+            let reporter: std::sync::Arc<dyn wayline_build::progress::Reporter> =
+                std::sync::Arc::new(super::ui::BuildReporter::new());
+            wayline_build::progress::with_reporter(reporter, || {
+                wayline_build::fetch::download_small_progress(&url, limit, &label)
+            })
+        }
+        None => wayline_build::fetch::download_small(&url, limit),
     })
     .await
     .map_err(|error| anyhow!("the download stopped: {error}"))?
