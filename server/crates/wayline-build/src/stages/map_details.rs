@@ -41,8 +41,15 @@ const SKIPPED_SIGNALS: [&str; 5] = [
     "lane_control",
     "level_crossing",
 ];
-/// Lots underground or in a parking garage are drawn by the building, if at all.
-const SKIPPED_PARKING: [&str; 3] = ["underground", "multi-storey", "rooftop"];
+/// Lots underground or in a parking garage are drawn by the building, if at all, and parking
+/// beside a street is part of its road.
+const SKIPPED_PARKING: [&str; 5] = [
+    "underground",
+    "multi-storey",
+    "rooftop",
+    "street_side",
+    "lane",
+];
 /// Signal nodes closer than this belong to one junction, as on each approach of a divided road.
 const JUNCTION_METRES: f64 = 35.0;
 const METRES_PER_DEGREE: f64 = 111_195.0;
@@ -245,7 +252,7 @@ impl Stage for MapDetails {
     }
 
     fn version(&self) -> u32 {
-        3
+        4
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

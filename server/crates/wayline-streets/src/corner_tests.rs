@@ -174,3 +174,30 @@ fn a_street_end_is_one_whether_its_lines_come_twice_or_cut() {
     ];
     assert_eq!(road(vec![end.clone()], whole), road(vec![end], cut));
 }
+
+#[test]
+fn parking_beside_a_street_is_part_of_its_road() {
+    let bay = |y: f64| {
+        vec![
+            [-10.0, y],
+            [10.0, y],
+            [10.0, y + 2.5],
+            [-10.0, y + 2.5],
+            [-10.0, y],
+        ]
+    };
+    let drawn = shapes(&Ways {
+        streets: vec![Street {
+            line: vec![[-30.0, 0.0], [30.0, 0.0]],
+            width: 7.0,
+        }],
+        // One a little off the street's drawn edge, one far from any street.
+        bays: vec![bay(4.5), bay(30.0)],
+        ..Ways::default()
+    });
+    let road = Cutter::new(&drawn.road);
+    assert!(road.holds([0.0, 4.0]) && road.holds([0.0, 6.5]));
+    assert!(!road.holds([0.0, 8.0]) && !road.holds([0.0, 31.0]));
+    let walks = drawn.sidewalk.iter().flat_map(|walk| walk.of.clone());
+    assert!(!Cutter::new(&walks.collect::<Vec<_>>()).holds([0.0, 5.0]));
+}

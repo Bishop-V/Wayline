@@ -126,6 +126,56 @@ fn elbows(streets: &[Street], lanes: &[Street]) -> Vec<Street> {
     out
 }
 
+/// How far past a street's drawn edge parking mapped beside it may start and still join it.
+const BESIDE: f64 = 4.0;
+
+/// The parking mapped beside a street, each bay filled to the street's middle, so that no strip of
+/// ground is left between them and the sidewalk goes round the outside.
+fn bays(streets: &[Street], outlines: &[Line]) -> Vec<Shape> {
+    let mut near = Near::default();
+    for (at, street) in streets.iter().enumerate() {
+        near.add_line(&street.line, at);
+    }
+    let widest = streets
+        .iter()
+        .map(|street| street.width)
+        .fold(0.0, f64::max);
+    let ring = |mut ring: Line| {
+        if ring_area(&ring) < 0.0 {
+            ring.reverse();
+        }
+        vec![ring]
+    };
+    let mut out = Vec::new();
+    for outline in outlines {
+        let joins: Vec<Shape> = outline
+            .windows(2)
+            .filter_map(|edge| {
+                let mid = along(edge[0], sub(edge[1], edge[0]), 0.5);
+                let (p, q) = near
+                    .around(mid, widest / 2.0 + BESIDE)
+                    .filter(|(a, b, at)| {
+                        crate::plane::nearest(mid, *a, *b).1 < streets[*at].width / 2.0 + BESIDE
+                    })
+                    .map(|(a, b, _)| (*a, *b))
+                    .min_by(|x, y| {
+                        let far = |s: &(Point, Point)| crate::plane::nearest(mid, s.0, s.1).1;
+                        far(x).total_cmp(&far(y))
+                    })?;
+                let onto = |point: Point| crate::plane::nearest(point, p, q).0;
+                Some(ring(vec![edge[0], edge[1], onto(edge[1]), onto(edge[0])]))
+            })
+            .filter(|join| area(join) > 0.1)
+            .collect();
+        // Parking away from any street is a lot of its own.
+        if !joins.is_empty() {
+            out.push(ring(outline[..outline.len().saturating_sub(1)].to_vec()));
+            out.extend(joins);
+        }
+    }
+    out
+}
+
 /// Takes the traffic islands out of the shapes' holes.
 fn islands(whole: &mut [Shape]) -> Vec<Shape> {
     let mut found = Vec::new();
@@ -251,6 +301,8 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
     whole.extend(drawn(bridges.iter().chain(&tunnels)));
     let elbows = elbows(&ways.streets, &ways.lanes);
     whole.extend(drawn(elbows.iter()));
+    let bays = bays(&ways.streets, &ways.bays);
+    whole.extend(bays.iter().cloned());
     whole.extend(tapers(ways.streets.iter()));
     let mut whole = union(&whole);
     let islands = islands(&mut whole);
@@ -265,6 +317,7 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
     } else {
         let mut above = streets;
         above.extend(drawn(bridges.iter().chain(&elbows)));
+        above.extend(bays.iter().cloned());
         above.extend(tapers(ways.streets.iter()));
         let added = difference(&solid, &rounded(union(&above)));
         intersection(&added, &grow(&union(&drawn(tunnels.iter())), 1.0))
