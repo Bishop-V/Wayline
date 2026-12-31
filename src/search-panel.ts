@@ -37,6 +37,7 @@ export type SearchPanelHost = {
   liveSearchCredit: HTMLElement;
   /** Filter selects in the search dock. */
   browsePrice: HTMLSelectElement;
+  browseRating?: HTMLSelectElement;
   browseCuisine: HTMLSelectElement;
   browseType: HTMLSelectElement;
   /** True when the wide desktop browse layout is active. */
@@ -587,6 +588,16 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         if (host.browsePrice.parentElement) host.browsePrice.parentElement.hidden = host.browsePrice.disabled;
         for (const option of Array.from(host.browsePrice.options).slice(1)) {
           option.disabled = !priceLevels.has(Number(option.value) as PriceLevel) && option.value !== host.browsePrice.value;
+        }
+        if (host.browseRating) {
+          const ratingPool = result.length ? candidates : nearest;
+          const select = host.browseRating;
+          void (ratings ? Promise.resolve(ratings) : placeRatings()).then((lookup) => {
+            if (controller.signal.aborted) return;
+            const disabled = !browse.minRating && !ratingPool.some((place) => lookup(place) !== undefined);
+            select.disabled = disabled;
+            if (select.parentElement) select.parentElement.hidden = disabled;
+          }).catch(() => undefined);
         }
         const category = browse.category ? categories[browse.category].title : browse.kind ? kindLabel({ kind: browse.kind }) : 'Places';
         const near = location?.name ? 'near ' + location.name : location ? 'nearby' : nearest.length ? 'near this area' : 'in this area';

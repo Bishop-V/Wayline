@@ -204,7 +204,8 @@ fn stitched(mut all: Vec<Crossing>) -> Vec<Crossing> {
             let [start, _] = tips(mine);
             let end = *other.last()?;
             // `other` begins before `mine` does and ends part way along it.
-            if !on(start, other) || !on(end, mine) || on(other[0], mine) {
+            let alike = all[i].style == all[at].style;
+            if !alike || !on(start, other) || !on(end, mine) || on(other[0], mine) {
                 return None;
             }
             let far = Measured::new(other).place(start)?;
@@ -250,8 +251,9 @@ fn over_islands(ways: &Ways, over: &[&Line]) -> Vec<Crossing> {
     for island in over {
         let [from, to] = tips(island);
         let at = |end: Point, all: &[Crossing]| {
+            let ends_there = |c: &Crossing| tips(&c.line).iter().any(|p| meets(*p, end));
             all.iter()
-                .position(|c| tips(&c.line).iter().any(|p| meets(*p, end)))
+                .position(|c| c.style.as_deref() != Some("cycle") && ends_there(c))
         };
         let (Some(one), Some(other)) = (at(from, &all), at(to, &all)) else {
             continue;
@@ -364,9 +366,10 @@ fn unbent(line: Line) -> Line {
     if straight { vec![first, last] } else { line }
 }
 
-/// Whether a crossing of this style has paint.
-fn is_painted(style: &Option<String>) -> bool {
-    style.as_deref() != Some("none")
+/// Whether a crossing of this style is painted for walking: nothing is built for one with no
+/// paint, or for a bike crossing.
+fn is_walked(style: &Option<String>) -> bool {
+    !matches!(style.as_deref(), Some("none" | "cycle"))
 }
 
 /// How far a crosswalk along `line` moves to clear a street that it runs beside, when an end on a
@@ -399,7 +402,7 @@ fn out_of_streets(line: &Line, ends: [End; 2], streets: &Near, all: &[Street]) -
 fn part_pieces(pieces: &mut [Piece]) {
     let lines: Vec<(&Line, bool)> = pieces
         .iter()
-        .map(|piece| (&piece.line, is_painted(&piece.style)))
+        .map(|piece| (&piece.line, is_walked(&piece.style)))
         .collect();
     let steps = steps(&lines);
     for (piece, step) in pieces.iter_mut().zip(steps) {
@@ -477,7 +480,7 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
     for (piece, found) in pieces
         .iter()
         .zip(&found)
-        .filter(|(p, _)| is_painted(&p.style))
+        .filter(|(p, _)| is_walked(&p.style))
     {
         out.reach_curbs(&piece.line, *found, (ways, &islands, road));
     }
@@ -630,7 +633,7 @@ fn painted(line: &Line, kerbs: [bool; 2], goes_on: [bool; 2], road: &Cutter) -> 
     let long = line_length(&whole);
     let ends = tips(&whole);
     let mut parts = in_order(road.clip(&whole, true), ends[0]);
-    if parts.iter().map(|part| line_length(part)).sum::<f64>() < long * 0.5 {
+    if parts.iter().map(|part| line_length(part)).sum::<f64>() < (long * 0.5).min(WIDE * 2.0) {
         return Vec::new();
     }
     parts.retain(|part| line_length(part) >= STUB.min(long / 2.0));
@@ -709,11 +712,14 @@ fn joined(a: &Line, b: &Line, road: &Cutter) -> Option<Line> {
 fn join(mut pieces: Vec<Piece>, road: &Cutter) -> Vec<Piece> {
     let open = |piece: &Piece| !piece.kerbs[0] || !piece.kerbs[1];
     let painted = |piece: &Piece| piece.style.as_deref() != Some("none");
+    let is_cycle = |piece: &Piece| piece.style.as_deref() == Some("cycle");
     let mut out: Vec<Piece> = Vec::new();
     while let Some(mut piece) = pieces.pop() {
         while open(&piece)
             && let Some((at, line)) = pieces.iter().enumerate().find_map(|(at, other)| {
-                let alike = open(other) && painted(other) == painted(&piece);
+                let alike = open(other)
+                    && painted(other) == painted(&piece)
+                    && is_cycle(other) == is_cycle(&piece);
                 // Pieces that share a point are drawn as they are mapped.
                 let apart = !tips(&piece.line)
                     .iter()
@@ -796,13 +802,21 @@ pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Cros
     }
     let mut pieces = mapped.pieces.clone();
     pieces.sort_by_key(|piece| piece.rank);
+    // Bike crossings are filed apart: one beside a crosswalk is not the same crossing twice.
+    let is_cycle = |style: &Option<String>| style.as_deref() == Some("cycle");
     let mut taken = Near::default();
+    let mut biked = Near::default();
     pieces.retain(|piece| {
         let [first, last] = tips(&piece.line);
         let middle = along(first, sub(last, first), 0.5);
-        let twice = taken.nearest(middle, TWICE).is_some();
+        let filed = if is_cycle(&piece.style) {
+            &mut biked
+        } else {
+            &mut taken
+        };
+        let twice = filed.nearest(middle, TWICE).is_some();
         if !twice {
-            taken.add_line(&piece.line, 0);
+            filed.add_line(&piece.line, 0);
         }
         !twice
     });
@@ -817,7 +831,9 @@ pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Cros
     for piece in &pieces {
         let on = tips(&piece.line).map(|end| goes_on(piece, end));
         for line in painted(&piece.line, piece.kerbs, on, road) {
-            taken.add_line(&line, 0);
+            if !is_cycle(&piece.style) {
+                taken.add_line(&line, 0);
+            }
             out.push(Crossing {
                 line,
                 style: piece.style.clone(),
@@ -848,7 +864,33 @@ pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Cros
         line: crossing.ends.to_vec(),
         style: None,
     }));
+    let bike = biked_over(ways, road, &middles, &out);
+    out.extend(bike);
     out
+}
+
+/// Where bike paths go over streets, apart from the mapped crossings in `drawn`.
+fn biked_over(ways: &Ways, road: &Cutter, middles: &Near, drawn: &[Crossing]) -> Vec<Crossing> {
+    let mut kept: Vec<Found> = Vec::new();
+    let paths = ways.paths.iter().filter(|p| p.footing == Footing::Cycle);
+    for part in paths.flat_map(|path| road.clip(&path.line, true)) {
+        let Some(ends) = curb_to_curb(&part, road, middles) else {
+            continue;
+        };
+        let mapped = drawn.iter().any(|crossing| {
+            matches!(crossing.style.as_deref(), Some("none" | "cycle"))
+                && same_spot(ends, tips(&crossing.line))
+        });
+        if !mapped && !kept.iter().any(|k| same_spot(ends, k.ends)) {
+            kept.push(Found { ends });
+        }
+    }
+    kept.into_iter()
+        .map(|crossing| Crossing {
+            line: crossing.ends.to_vec(),
+            style: Some("cycle".to_owned()),
+        })
+        .collect()
 }
 
 /// A mapped sidewalk ends at a crossing when its end is this close to the crossing's,
