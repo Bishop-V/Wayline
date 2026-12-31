@@ -49,10 +49,10 @@ export const roadWidth = {
   // Primary roads link towns across a province, so they show as thin lines from the overview, where the basemap first
   // carries them (zoom 7), instead of fading in with secondary roads.
   primary: [[6, 0], [7, 0.45], [9, 0.9], [12, 1.9], [14, 3.8], [15, 5.7], [16, 13.5], [17, 30], [18, 60], [20, 240]],
-  // Trunk routes stay a step slimmer than motorways zoomed out so continental networks keep clear hierarchy.
-  trunk: [[5, 0.35], [7, 0.8], [9, 1.35], [12, 1.95], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
+  // Trunk routes stay slimmer than motorways zoomed out so continental networks keep clear hierarchy.
+  trunk: [[5, 0.85], [7, 1.05], [9, 1.4], [12, 1.95], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
   // Motorways keep a clear width when zoomed out without crowding borders and state labels.
-  highway: [[3, 0.3], [5, 0.6], [7, 1.15], [9, 1.6], [12, 2], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
+  highway: [[3, 0.45], [5, 1.0], [7, 1.35], [9, 1.65], [12, 2], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
   // Service roads, driveways and parking aisles share one width, as on Google Maps, where they all draw alike.
   service: [[15.5, 2.5], [16, 5], [17, 12], [18, 24], [20, 96]],
 } satisfies Record<string, WidthStops>;

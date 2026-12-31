@@ -288,7 +288,7 @@ const isNumberedRoute: ExpressionSpecification = ['any', isTrunk, ['all', isPrim
  * thin line at overview zooms. The other main roads have a width for their class. The curves share their stops.
  */
 const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roadWidth.tertiary, ...roadWidth.trunk]
-  .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.major[0][0]))].sort((a, b) => a - b);
+  .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.trunk[0][0]))].sort((a, b) => a - b);
 /** Close in, a slip road or ramp is as wide as a side street, so no wide end sits on the narrower street it joins. */
 const linkStops = 17;
 function asLink(zoom: number, width: number | ExpressionSpecification): number | ExpressionSpecification {
@@ -309,8 +309,8 @@ const majorWidth = ['interpolate', widthGrowth, ['zoom'], ...majorStops.flatMap(
  * edges so continental networks do not crowd borders and state/province labels, and trunk transitions stay smooth.
  */
 const overviewCasing = {
-  highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.35, 7, 0.6, overviewHighwayZoom, 0.75, 10, 1] as ExpressionSpecification,
-  major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.2, 0],
+  highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.45, 7, 0.65, overviewHighwayZoom, 0.75, 10, 1] as ExpressionSpecification,
+  major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.25, 0],
     7, ['case', isTrunk, 0.45, isPrimary, 0.25, 0], overviewHighwayZoom, ['case', isTrunk, 0.7, isPrimary, 0.4, 0],
     10, ['case', isTrunk, 0.8, isPrimary, 0.7, 1], 13, 1] as ExpressionSpecification,
 };
