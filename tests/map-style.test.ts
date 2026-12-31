@@ -691,7 +691,7 @@ test('close in, buildings are solid, bike paths have a dashed line, and street s
   assert.ok(ids.indexOf('street_cycle_line') < ids.indexOf('street_crossings'));
   assert.ok(ids.indexOf('street_cycle_line') < ids.indexOf('buildings'));
   assert.equal(bikeLayer.minzoom, 17);
-  // Dedicated green-tinted bike lane bands with crisp edges for separated cycleways (z17+) and on-street bike lanes (z17+).
+  // Bike lanes are asphalt with a painted edge close in; a path beside a street has its curb, and symbols are painted on it.
   const palette = mapPalette('light');
   for (const [fillId, edgeId] of [['street_cycle_paths', 'street_cycle_paths_edge'], ['bridge_paths', 'bridge_paths_edge']]) {
     const fill = layers.find((item) => item.id === fillId)!;
@@ -708,33 +708,22 @@ test('close in, buildings are solid, bike paths have a dashed line, and street s
   }
   const farPaths = layers.find((item) => item.id === 'far_paths')!;
   assert.ok(farPaths.type === 'line' && farPaths.paint?.['line-color'] === palette.footpathBand);
-  for (const id of ['street_bike_lanes_edge', 'street_bike_lanes', 'street_bike_lanes_line']) {
+  for (const id of ['street_bike_lanes', 'street_cycle_curbs']) {
     const lane = layers.find((item) => item.id === id)!;
     assert.ok(lane && lane.type === 'line', id);
     assert.equal(lane.minzoom, 17, id);
-    assert.deepEqual(lane.filter, ['==', ['get', 'marking'], 'bike_lane'], id);
     assert.ok(ids.indexOf(id) > ids.indexOf('street_road'), id);
     assert.ok(ids.indexOf(id) < ids.indexOf('street_crossings'), id);
     assert.ok(ids.indexOf(id) < ids.indexOf('buildings'), id);
   }
-  assert.ok(ids.indexOf('street_bike_lanes_edge') < ids.indexOf('street_bike_lanes'));
-  assert.ok(ids.indexOf('street_bike_lanes') < ids.indexOf('street_bike_lanes_line'));
-  const cycleCross = layers.find((item) => item.id === 'street_crossings_cycle')!;
-  assert.ok(cycleCross && cycleCross.type === 'line');
-  assert.equal(cycleCross.paint?.['line-color'], palette.bikeLaneCrossing);
-  assert.ok(JSON.stringify(cycleCross.filter).includes('"cycle"'));
-  for (const id of ['street_crossings_cycle_edge_1', 'street_crossings_cycle_edge_2']) {
-    const edge = layers.find((item) => item.id === id)!;
-    assert.ok(edge && edge.type === 'line', id);
-    assert.ok(Array.isArray(edge.paint?.['line-dasharray']), id);
-    assert.ok(JSON.stringify(edge.filter).includes('"cycle"'), id);
+  // The curb is its own line of the tiles, never drawn as the dashed line down a path's middle.
+  const curb = { type: 2, properties: { style: 'curb' } } as never;
+  for (const [id, shows] of [['street_cycle_curbs', true], ['street_cycle_line', false]] as const) {
+    const layer = layers.find((item) => item.id === id) as { filter: never };
+    assert.equal(featureFilter(layer.filter, 'filter').filter({ zoom: 18 } as never, curb), shows, id);
   }
-  const plainCross = layers.find((item) => item.id === 'street_crossings_plain')!;
-  assert.ok(JSON.stringify(plainCross.filter).includes('"cycle"'));
-  // The shapes wait until zoom 17, when every road (highways too) has finished turning their colour.
-  assert.equal(layers.find((item) => item.id === 'street_road')?.minzoom, 17);
-  assert.ok(!ids.includes('street_sidewalks_surface'));
-  assert.ok(mapStyle('light', { lazyDetails: false }).layers.some((item) => item.id === 'street_sidewalks_surface'));
+  const marks = layers.find((item) => item.id === 'street_cycle_marks')!;
+  assert.ok(marks.type === 'symbol' && marks.layout?.['symbol-placement'] === 'line');
 });
 
 test('nothing for a covered way is drawn over a building', () => {

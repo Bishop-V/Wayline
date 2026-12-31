@@ -1,6 +1,6 @@
 import { addProtocol } from 'maplibre-gl';
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification, VectorSourceSpecification } from 'maplibre-gl';
-import { garageSignImage } from './ground-areas';
+import { bikeLaneArrowImage, bikeLaneImage, garageSignImage } from './ground-areas';
 import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
 import type { mapPalette } from './map-palette';
 import { surfaceLayers } from './path-style';
@@ -130,7 +130,7 @@ export const bridgePathKinds: PathKinds = { cycle: ['cycleway'], trail: ['bridle
 /** The line down the middle of bike paths, which also shows the way over a street. */
 export function cycleLineLayer(id: string, palette: Palette, on: 'ground' | 'bridge' | 'low'): LayerSpecification {
   return line(id, 'cycle', {
-    'line-color': palette.bikeLane, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 1.1, 18, 1.6, 20, 4.4], 'line-dasharray': [4, 3], 'line-opacity': 0.8,
+    'line-color': palette.bikeLaneMark, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 1.1, 18, 1.6, 20, 4.4], 'line-dasharray': [4, 3], 'line-opacity': 0.8,
   }, { layout: { 'line-join': 'round', 'line-cap': 'butt' }, filter: on === 'ground' ? ['!', ['has', 'style']] : ['==', ['get', 'style'], on] });
 }
 
@@ -149,7 +149,31 @@ export function streetCyclePathLayers(palette: Palette): LayerSpecification[] {
   return [
     line('street_cycle_paths_edge', 'path', { 'line-color': palette.bikeLaneEdge, 'line-width': pathWidth((value) => value + 1.4) }, { layout, filter: cycle }),
     line('street_cycle_paths', 'path', { 'line-color': palette.bikeLaneBand, 'line-width': pathWidth((value) => value) }, { layout, filter: cycle }),
+    // The curb or painted buffer that keeps a path apart from the street it runs beside.
+    line('street_cycle_curbs', 'cycle', {
+      'line-color': palette.bikeCurb, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 1.2, 18, 2.4, 20, 9],
+    }, { layout: { 'line-join': 'round', 'line-cap': 'round' }, filter: ['==', ['get', 'style'], 'curb'] }),
   ];
+}
+
+/** The bike symbol painted along a path, with an arrow where it is ridden one way. */
+export function streetCycleMarkLayer(): LayerSpecification {
+  return {
+    id: 'street_cycle_marks', type: 'symbol', source: streetTilesSource, 'source-layer': 'path', minzoom: 18,
+    filter: ['==', ['get', 'style'], 'cycle'],
+    layout: {
+      'symbol-placement': 'line', 'symbol-spacing': 160,
+      'icon-image': ['case', ['has', 'oneway'], bikeLaneArrowImage, bikeLaneImage],
+      // The top of the picture faces along the way ridden, as paint on the road does.
+      'icon-rotate': 90, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map',
+      // Smaller where bikes go both ways, and to one side of the line down the middle.
+      'icon-size': ['interpolate', ['exponential', 2], ['zoom'],
+        18, ['case', ['has', 'oneway'], 0.45, 0.32], 20, ['case', ['has', 'oneway'], 1.8, 1.28]],
+      'icon-offset': ['case', ['has', 'oneway'], ['literal', [0, 0]], ['literal', [6.5, 0]]],
+      // Paint on the ground: it is placed after every name, so it never moves one.
+      'icon-allow-overlap': true,
+    },
+  };
 }
 
 /** Paths, which lie under the streets and sidewalks they lead to. */

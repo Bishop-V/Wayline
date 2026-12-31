@@ -70,5 +70,10 @@
   { "name": "vancouver-cambie-bridge-wedge", "map": "19.6/49.27352/-123.11480" },
   { "name": "vancouver-cambie-bridge-wedge-night", "map": "19.6/49.27352/-123.11480", "dark": true },
   { "name": "vancouver-bute-planters", "map": "19.3/49.28640/-123.12680" },
-  { "name": "vancouver-bute-planters-dark", "map": "19.3/49.28640/-123.12680", "dark": true }
+  { "name": "vancouver-bute-planters-dark", "map": "19.3/49.28640/-123.12680", "dark": true },
+  { "name": "vancouver-beatty-georgia", "map": "18.8/49.27850/-123.11207" },
+  { "name": "vancouver-beatty-georgia-dark", "map": "18.8/49.27850/-123.11207", "dark": true },
+  { "name": "vancouver-hornby-smithe", "map": "19.4/49.28156/-123.12332" },
+  { "name": "vancouver-hornby-smithe-dark", "map": "19.4/49.28156/-123.12332", "dark": true },
+  { "name": "vancouver-english-bay-bike-lane", "map": "19/49.28620/-123.14250" }
 ]

@@ -23,6 +23,7 @@ fn richards_and_smithe() -> Ways {
         line: line.to_vec(),
         footing,
         surface: None,
+        oneway: false,
     };
     let crossing = |line: &[Point]| Crossing {
         line: line.to_vec(),
@@ -161,6 +162,7 @@ fn the_walk_round_a_corner_is_no_island() {
             line: line(&[[7.0, 7.0], [40.0, 40.0]]),
             footing: Footing::Foot,
             surface: None,
+            oneway: false,
         }],
         crossings: [[[-7.0, 7.0], [7.0, 7.0]], [[8.0, -7.0], [8.0, 5.5]]]
             .iter()
@@ -304,6 +306,7 @@ fn an_island_that_only_parts_off_a_bike_track_is_crossed_over() {
             line: line.to_vec(),
             footing: Footing::Cycle,
             surface: None,
+            oneway: false,
         });
     }
     let drawn = shapes(&ways);
@@ -344,6 +347,7 @@ fn a_bike_paths_own_crossing_stays_where_it_is_mapped() {
         line: vec![[-18.4, 11.1], [-5.2, 0.7]],
         footing: Footing::Cycle,
         surface: None,
+        oneway: false,
     });
     let dots = shapes(&ways)
         .crossing
