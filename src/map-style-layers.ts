@@ -1,6 +1,8 @@
 // Rail filtering and basemap POI filtering/ranking shared by the web and native map styles.
 import type { ExpressionSpecification, SymbolLayerSpecification } from 'maplibre-gl';
-import type { mapPalette } from './map-palette';
+import { areaLabelHoverColor } from './map-palette';
+import type { mapPalette, Theme } from './map-palette';
+import { roadBands, roadLabelSpacing } from './map-detail';
 
 const undergroundRail: ExpressionSpecification = ['any',
   ['has', 'is_tunnel'],
@@ -79,4 +81,75 @@ export function stylePoiLayer(layer: SymbolLayerSpecification, palette: ReturnTy
   layer.layout['text-variable-anchor-offset'] = ['case', kindIn(parkAreaKinds),
     ['literal', ['center', [0, 0]]],
     ['literal', ['left', [1.5, -1.45], 'right', [-1.5, -1.45], 'top', [0, 0.3]]]];
+}
+
+const hasDigit: ExpressionSpecification = ['any', ...'0123456789'.split('').map((digit): ExpressionSpecification =>
+  ['!=', ['index-of', digit, ['get', 'shield_text']], -1])];
+
+/** Shows numbered highway shields from zoom 6, prioritized by road class and free of non-numeric letter noise. */
+export function styleShieldLayer(layer: SymbolLayerSpecification): void {
+  const majorOverview: ExpressionSpecification = ['any', ['>=', ['zoom'], 8],
+    ['==', ['get', 'kind'], 'highway'], ['==', ['get', 'kind_detail'], 'trunk']];
+  layer.minzoom = 6;
+  layer.filter = ['all', kindIn(['highway', 'major_road']), ['has', 'shield_text'],
+    ['<=', ['length', ['get', 'shield_text']], 5], hasDigit, majorOverview];
+  layer.layout = {
+    ...layer.layout,
+    'symbol-sort-key': ['case', ['==', ['get', 'kind'], 'highway'], 0, ['==', ['get', 'kind_detail'], 'trunk'], 1, 2],
+    'symbol-spacing': ['interpolate', ['linear'], ['zoom'],
+      6, roadLabelSpacing.shield.far, 11, roadLabelSpacing.shield.overview, 14, roadLabelSpacing.shield.detail],
+    'text-size': ['interpolate', ['linear'], ['zoom'], 6, 9, 10, 10],
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.9, 10, 1],
+  };
+}
+
+/** Places larger metro cities ahead of smaller suburban townships at regional zooms. */
+export function localitySortKey(): ExpressionSpecification {
+  return ['case',
+    ['has', 'population_rank'], ['-', 20, ['number', ['get', 'population_rank'], 0]],
+    ['has', 'sort_key'], ['number', ['get', 'sort_key'], 24],
+    ['number', ['get', 'min_zoom'], 24]];
+}
+
+function hoverTextColor(theme: Theme, base: string): ExpressionSpecification {
+  return ['case', ['boolean', ['feature-state', 'hover'], false], areaLabelHoverColor(theme), base];
+}
+
+function styleLocalityLayer(layer: SymbolLayerSpecification, theme: Theme, color: string): void {
+  const layout = layer.layout!;
+  layer.maxzoom = roadBands.local.labelZoom;
+  layer.paint = { ...layer.paint, 'text-color': hoverTextColor(theme, color) };
+  layout['symbol-sort-key'] = localitySortKey();
+  delete layout['icon-image'];
+  delete layout['icon-size'];
+  delete layout['icon-padding'];
+  delete layout['text-radial-offset'];
+  layout['text-variable-anchor'] = ['center'];
+}
+
+function styleSubplaceLayer(
+  layer: SymbolLayerSpecification, theme: Theme, color: string, filter: ExpressionSpecification,
+): void {
+  const layout = layer.layout!;
+  layer.filter = filter;
+  layer.paint = { ...layer.paint, 'text-color': hoverTextColor(theme, color) };
+  layout['text-field'] = ['get', 'name'];
+  layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 10, 13, 12, 15, 13, 18, 14];
+  layout['text-letter-spacing'] = 0.04;
+  layout['text-max-width'] = 16;
+  layout['text-padding'] = 12;
+}
+
+/** Styles region, locality, and neighbourhood symbol layers. */
+export function stylePlaceLayer(
+  layer: SymbolLayerSpecification, theme: Theme, palette: ReturnType<typeof mapPalette>, neighbourhoodFilter: ExpressionSpecification,
+): void {
+  if (layer.id === 'places_region') {
+    layer.maxzoom = 8;
+    layer.layout!['text-padding'] = 4;
+  } else if (layer.id === 'places_locality') {
+    styleLocalityLayer(layer, theme, palette.city_label);
+  } else if (layer.id === 'places_subplace') {
+    styleSubplaceLayer(layer, theme, palette.subplace_label, neighbourhoodFilter);
+  }
 }

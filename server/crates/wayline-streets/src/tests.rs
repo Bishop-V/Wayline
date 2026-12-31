@@ -1148,6 +1148,27 @@ fn a_path_under_a_bridge_outline_stays_and_one_over_a_square_goes() {
 }
 
 #[test]
+fn a_speed_bump_is_a_band_from_curb_to_curb() {
+    let bumped = |style: &str| {
+        let drawn = shapes(&Ways {
+            streets: vec![street(&[[-60.0, 0.0], [60.0, 0.0]])],
+            bumps: vec![crate::Bump {
+                at: [10.0, 1.0],
+                style: style.to_owned(),
+            }],
+            ..Ways::default()
+        });
+        (drawn.bump.len(), total(&drawn.bump))
+    };
+    let (pieces, size) = bumped("hump");
+    assert_eq!(pieces, 1);
+    assert!((size - 3.5 * WIDTH).abs() < 0.5, "{size}");
+    // Two pieces, and strips that are thin.
+    assert_eq!(bumped("cushion").0, 2);
+    assert_eq!(bumped("rumble_strip").0, 5);
+}
+
+#[test]
 fn a_footbridge_has_railings_and_a_shadow_only_over_something() {
     let flags = |ways: Ways| {
         let drawn = shapes(&ways);
@@ -1172,6 +1193,28 @@ fn a_footbridge_has_railings_and_a_shadow_only_over_something() {
         ..footbridge()
     };
     assert_eq!(flags(rails), (true, true));
+}
+
+#[test]
+fn a_tunnel_that_starts_beside_a_street_takes_nothing_out_of_the_ground_between() {
+    // Two streets side by side, near enough that the ground between them is filled, and a
+    // tunnel that starts where a third ends between them.
+    let streets = vec![
+        street(&[[-60.0, 0.0], [60.0, 0.0]]),
+        street(&[[-60.0, 9.0], [60.0, 9.0]]),
+        street(&[[-60.0, 4.5], [0.0, 4.5]]),
+    ];
+    let drawn = shapes(&Ways {
+        streets,
+        tunnels: vec![street(&[[0.0, 4.5], [40.0, 4.5]])],
+        ..Ways::default()
+    });
+    let road = Cutter::new(&drawn.road);
+    assert!(
+        road.holds([3.0, 4.5]) && road.holds([20.0, 4.5]),
+        "{:?}",
+        drawn.road
+    );
 }
 
 #[test]

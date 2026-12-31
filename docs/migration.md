@@ -495,6 +495,10 @@ The `micro-details` stage now gathers speed bumps (`traffic_calming=*`) with sty
 1. **Rebuild the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `micro-details` stage reruns automatically.
 2. **Check:** the sync's log line `wrote micro detail cells` includes a `speed_bumps` count.
 
+## Speed bumps as bands on the road
+
+The `street-markings` stage now keeps the nodes that slow traffic (`traffic_calming`), and the street tiles draw each as a band from curb to curb in place of the earlier icon. The stage version bumped from `10` to `11`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the stage reruns automatically. Until then the web map shows no mark for bumps mapped as points.
+
 ## Railway tracks close in
 
 The `street-markings` stage now writes each railway track with a bed of its own (what it stands on, its gauge and whether it is a siding) and the embankments mapped as lines. The stage version bumped to `12`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the stage reruns automatically. Until then tracks draw as before.

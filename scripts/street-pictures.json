@@ -53,6 +53,8 @@
   { "name": "vancouver-henshaw-garages", "map": "19.6/49.28128/-123.12729" },
   { "name": "vancouver-viaducts-split", "map": "17.3/49.27745/-123.10100" },
   { "name": "vancouver-viaducts-split-night", "map": "17.3/49.27745/-123.10100", "dark": true },
+  { "name": "vancouver-arena-deck-corner", "map": "20.5/49.27838/-123.10879" },
+  { "name": "vancouver-arena-deck-corner-night", "map": "20.5/49.27838/-123.10879", "dark": true },
   { "name": "calgary-3rd-ave-unmarked", "map": "19.6/51.055410/-114.086070" },
   { "name": "vancouver-robson-square-stairs", "map": "20/49.282560/-123.121340" },
   { "name": "vancouver-dunsmuir-cambie", "map": "18.8/49.28095/-123.11205" },
@@ -60,5 +62,10 @@
   { "name": "calgary-3-st-5-ave", "map": "18.5/51.04856/-114.07076" },
   { "name": "vancouver-richards-777", "map": "19.2/49.28045/-123.11735" },
   { "name": "vancouver-richards-georgia", "map": "19.2/49.28145/-123.11605" },
-  { "name": "vancouver-beatty-nelson", "map": "18.8/49.27725/-123.11440" }
+  { "name": "vancouver-beatty-nelson", "map": "18.8/49.27725/-123.11440" },
+  { "name": "vancouver-cambie-bridge-opening", "map": "19.6/49.27389/-123.11455" },
+  { "name": "vancouver-cambie-bridge-wedge", "map": "19.6/49.27352/-123.11480" },
+  { "name": "vancouver-cambie-bridge-wedge-night", "map": "19.6/49.27352/-123.11480", "dark": true },
+  { "name": "vancouver-bute-planters", "map": "19.3/49.28640/-123.12680" },
+  { "name": "vancouver-bute-planters-dark", "map": "19.3/49.28640/-123.12680", "dark": true }
 ]

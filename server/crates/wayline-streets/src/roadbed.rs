@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use crate::{
     Street, Ways,
     plane::{
-        Line, Near, Point, Shape, along, area, difference, dot, gaps, grow, length, line_length,
-        ring_area, smooth, start, stroke, sub, union, unit,
+        Line, Near, Point, Shape, along, area, difference, dot, gaps, grow, intersection, length,
+        line_length, ring_area, smooth, start, stroke, sub, union, unit,
     },
 };
 
@@ -194,8 +194,18 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
     let solid = rounded(whole);
     // An island loses the slivers and points that the drawn widths leave on it.
     let islands = grow(&grow(&islands, -0.9), 0.9);
-    // A bridge covers its own start, but a tunnel is under the ground that begins there.
-    let under = difference(&union(&drawn(tunnels.iter())), &union(&streets));
+    // A bridge covers its own start, but a tunnel is under the ground that begins there. That
+    // ground is all that would be road without the tunnel, with what rounding fills: so a mouth
+    // beside another street takes nothing out of it, and leaves no thread of road by an island.
+    let under = if tunnels.is_empty() {
+        Vec::new()
+    } else {
+        let mut above = streets;
+        above.extend(drawn(bridges.iter()));
+        above.extend(tapers(ways.streets.iter()));
+        let added = difference(&solid, &rounded(union(&above)));
+        intersection(&added, &grow(&union(&drawn(tunnels.iter())), 1.0))
+    };
     let road = difference(&difference(&solid, &islands), &under);
 
     let openings = bridges
