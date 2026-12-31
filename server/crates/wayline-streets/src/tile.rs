@@ -8,6 +8,7 @@ use crate::{
         Cutter, Measured, cross, crossing_at, dot, intersection, length, ring_area, sub, union,
         unit,
     },
+    rail::Rails,
     shade::shaded,
 };
 
@@ -211,8 +212,15 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
         }
         return;
     }
-    if !tunnel && feature.text("kind") == "rail" {
-        ways.below.push(line);
+    if feature.text("kind") == "rail" {
+        if !tunnel {
+            ways.below.push(line.clone());
+        }
+        let detail = feature.text("kind_detail");
+        let under = feature.negative("layer") || (detail == "subway" && !bridge);
+        if !tunnel && !under && detail != "tram" {
+            ways.rail_lines.push(line);
+        }
         return;
     }
     if tunnel || feature.text("kind") != "path" {
@@ -559,6 +567,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
         }
     });
+    rails(&mut tile, &shapes.rails);
     tile.layer("span", |tile, layer| {
         for span in shapes.span.iter().filter(|span| span.is_drawn()) {
             let mut said = vec![("level", span.level())];
@@ -635,6 +644,64 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         }
     });
     tile.out
+}
+
+/// The tracks' layers. A track has a line down its middle and its two rails.
+fn rails(tile: &mut Writer, rails: &Rails) {
+    let areas = [
+        ("rail_bank", &rails.bank[0]),
+        ("rail_shade", &rails.bank[1]),
+        ("rail_bed", &rails.bed[0]),
+        ("rail_yard", &rails.bed[1]),
+        ("rail_bridge", &rails.bridge),
+    ];
+    for (name, shapes) in areas {
+        tile.layer(name, |tile, layer| tile.areas(layer, shapes, &[]));
+    }
+    for (name, tracks) in [
+        ("rail_line", &rails.track[0]),
+        ("rail_bridge_line", &rails.track[1]),
+    ] {
+        tile.layer(name, |tile, layer| {
+            for (line, gauge) in tracks {
+                tile.line(layer, line, &[("middle", "1")]);
+                for side in [-gauge / 2.0, gauge / 2.0] {
+                    tile.line(layer, &beside(line, side), &[]);
+                }
+            }
+        });
+    }
+    for (name, lines) in [
+        ("rail_bridge_side", &rails.bridge_edge),
+        ("rail_tunnel", &rails.tunnel),
+        ("rail_plain", &rails.plain),
+    ] {
+        tile.layer(name, |tile, layer| {
+            for line in lines {
+                tile.line(layer, line, &[]);
+            }
+        });
+    }
+}
+
+/// A line `by` metres to the left of another, or to the right when it is negative.
+fn beside(line: &[Point], by: f64) -> Line {
+    let normal = |a: Point, b: Point| unit(sub(b, a)).map(|[x, y]| [-y, x]);
+    let at = |i: usize| {
+        let before = i.checked_sub(1).and_then(|h| normal(line[h], line[i]));
+        let after = line.get(i + 1).and_then(|j| normal(line[i], *j));
+        let [x, y] = match (before, after) {
+            (Some(a), Some(b)) => {
+                // Along the corner's middle, far enough that both sides keep their distance.
+                let sum = [a[0] + b[0], a[1] + b[1]];
+                let long = (sum[0] * a[0] + sum[1] * a[1]).max(0.5);
+                [sum[0] / long, sum[1] / long]
+            }
+            (one, other) => one.or(other).unwrap_or_default(),
+        };
+        [line[i][0] + x * by, line[i][1] + y * by]
+    };
+    (0..line.len()).map(at).collect()
 }
 
 fn numeral(number: u8) -> &'static str {

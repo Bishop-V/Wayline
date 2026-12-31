@@ -3,6 +3,7 @@
 use super::areas::{Plaza, Spot, plaza, plaza_markings, spot, spot_markings};
 use super::crossings::paint_colour;
 use super::garages::Garages;
+use super::tracks::{Track, track};
 use super::*;
 
 /// A road that is drawn along, as the Node script's Osmium export gave it.
@@ -60,6 +61,8 @@ pub(super) struct Roads {
     pub(super) areas: Vec<Marking>,
     /// The entrances to parking garages.
     pub(super) garages: Vec<Marking>,
+    /// Railway tracks, and embankments mapped as lines.
+    pub(super) tracks: Vec<Marking>,
 }
 
 const LANE_KEYS: [&str; 4] = [
@@ -158,6 +161,8 @@ struct Mapped {
     spots: Vec<Spot>,
     plazas: Vec<Plaza>,
     garages: Garages,
+    /// The nodes of each track, or of an embankment's line where there is no track.
+    tracks: Vec<(Vec<i64>, Option<Track>)>,
 }
 
 impl Mapped {
@@ -243,6 +248,10 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
                     });
                 }
                 mapped.read_area(&way);
+                let track = track(tag);
+                if track.is_some() || tag("man_made") == Some("embankment") {
+                    mapped.tracks.push((way.refs().collect(), track));
+                }
                 if tag("highway").is_some_and(is_junction_road) && is_one_way(tag) {
                     mapped.one_way.extend(way.refs());
                 }
@@ -494,6 +503,12 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
                     .flat_map(|plaza| plaza.nodes.iter().copied()),
             )
             .chain(garages.wanted())
+            .chain(
+                mapped
+                    .tracks
+                    .iter()
+                    .flat_map(|(nodes, _)| nodes.iter().copied()),
+            )
             .chain(passing.iter().flat_map(|(id, roads)| {
                 roads.iter().flat_map(|road| [*id, road.before, road.after])
             }))
@@ -565,6 +580,17 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         .collect();
     let mut areas = plaza_markings(&mapped.plazas, &positions);
     areas.extend(spot_markings(&mapped.spots, &positions));
+    let tracks = mapped
+        .tracks
+        .iter()
+        .filter_map(|(nodes, track)| {
+            let line = line_of(nodes, &positions)?;
+            Some(match *track {
+                Some(track) => Marking::Track { track, line },
+                None => Marking::Embankment { line },
+            })
+        })
+        .collect();
     let roads = mapped
         .roads
         .into_iter()
@@ -586,6 +612,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         bumps,
         areas,
         garages: garages.markings(&positions),
+        tracks,
     })
 }
 
