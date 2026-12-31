@@ -222,11 +222,19 @@ pub fn content_length(url: &str) -> anyhow::Result<Option<u64>> {
 
 /// Downloads a small file, such as a GeoJSON outline, into memory, up to `limit` bytes.
 pub fn download_small(url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
-    let label = url
+    let without_query = url
+        .split_once('#')
+        .map_or(url, |(before, _)| before)
+        .split_once('?')
+        .map_or_else(
+            || url.split_once('#').map_or(url, |(before, _)| before),
+            |(before, _)| before,
+        );
+    let label = without_query
         .rsplit('/')
         .next()
-        .filter(|name| !name.is_empty())
-        .unwrap_or(url);
+        .filter(|name| !name.is_empty() && !name.contains('@') && !name.contains(':'))
+        .unwrap_or("download");
     download_small_progress(url, limit, label)
 }
 

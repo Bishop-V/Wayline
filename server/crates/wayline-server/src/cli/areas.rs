@@ -194,7 +194,17 @@ fn downloads(areas: &[String]) -> String {
     text
 }
 
+#[cfg(test)]
 fn list(current: &[String], json: bool, with_sizes: bool) -> String {
+    list_with_style(current, json, with_sizes, super::ui::Style::plain())
+}
+
+fn list_with_style(
+    current: &[String],
+    json: bool,
+    with_sizes: bool,
+    style: super::ui::Style,
+) -> String {
     let chosen: Vec<&Area> = current
         .iter()
         .filter_map(|name| find_area(name).ok())
@@ -227,7 +237,6 @@ fn list(current: &[String], json: bool, with_sizes: bool) -> String {
             .collect();
         return format!("{}\n", serde_json::Value::Array(areas));
     }
-    let style = super::ui::Style::stdout();
     let mut text = String::new();
     for area in all_areas() {
         let is_chosen = chosen.contains(&area);
@@ -300,7 +309,12 @@ pub(crate) fn run(path: Option<&Path>, command: &AreasCommand) -> ExitCode {
     };
     let current = current_areas(&document);
     if let AreasCommand::List { json, sizes } = command {
-        show(&list(&current, *json, *sizes));
+        show(&list_with_style(
+            &current,
+            *json,
+            *sizes,
+            super::ui::Style::stdout(),
+        ));
         return ExitCode::SUCCESS;
     }
     let areas = match changed(command, &current) {

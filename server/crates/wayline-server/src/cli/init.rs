@@ -171,11 +171,12 @@ pub(crate) fn run(args: &InitArgs) -> ExitCode {
         say(&format!("can't write {}: {error}", args.output.display()));
         return ExitCode::FAILURE;
     }
-    let style = super::ui::Style::stdout();
-    if style.color {
+    let stderr_style = super::ui::Style::stderr();
+    let stdout_style = super::ui::Style::stdout();
+    if stdout_style.color {
         super::ui::ok(&format!(
             "Wrote {}",
-            style.bold(&args.output.display().to_string())
+            stderr_style.bold(&args.output.display().to_string())
         ));
         let steps = next_steps(&args.output, &answers);
         let rest = steps.lines().skip(1).collect::<Vec<_>>().join("\n");

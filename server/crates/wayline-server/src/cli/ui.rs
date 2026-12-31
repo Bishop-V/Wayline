@@ -179,10 +179,17 @@ fn ewrite_line(line: &str) {
     let _ = err.flush();
 }
 
-/// Replaces the current terminal line on `stderr`.
+/// Replaces ASCII control characters so untrusted labels or details cannot inject terminal escapes.
+fn sanitize(text: &str) -> String {
+    text.chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect()
+}
+
+/// Replaces the current terminal line on `stderr`, disabling autowrap so long lines clip in place.
 fn ewrite_live(line: &str) {
     let mut err = std::io::stderr().lock();
-    let _ = write!(err, "\r\x1b[2K{line}");
+    let _ = write!(err, "\r\x1b[2K\x1b[?7l{line}\x1b[?7h");
     let _ = err.flush();
 }
 
@@ -201,7 +208,7 @@ pub(crate) fn header(command: &str, subtitle: Option<&str>) {
     }
     let mut line = format!("{} {}", style.cyan_bold("wayline"), style.bold(command));
     if let Some(sub) = subtitle.filter(|s| !s.is_empty()) {
-        line.push_str(&format!("  {}", style.dim(sub)));
+        line.push_str(&format!("  {}", style.dim(&sanitize(sub))));
     }
     ewrite_line(&line);
 }
@@ -238,14 +245,15 @@ fn format_step_line(
     elapsed: Option<Duration>,
     dim_label: bool,
 ) -> String {
+    let clean_label = sanitize(label);
     let mut out = format!("  {symbol} ");
     if dim_label {
-        out.push_str(&style.dim(label));
+        out.push_str(&style.dim(&clean_label));
     } else {
-        out.push_str(label);
+        out.push_str(&clean_label);
     }
     if let Some(detail) = detail.filter(|d| !d.is_empty()) {
-        out.push_str(&format!("  {}", style.dim(detail)));
+        out.push_str(&format!("  {}", style.dim(&sanitize(detail))));
     }
     if let Some(elapsed) = elapsed {
         out.push_str(&format!("  {}", style.dim(&format_duration(elapsed))));
@@ -435,7 +443,7 @@ impl ProgressBar {
         total: Option<u64>,
         index: Option<(usize, usize)>,
     ) -> Self {
-        let raw_label = label.into();
+        let raw_label = sanitize(&label.into());
         let label = match index {
             Some((current, count)) => format!("[{current}/{count}] {raw_label}"),
             None => raw_label,
@@ -563,61 +571,81 @@ fn render_progress_line(
         String::new()
     };
     match total.filter(|&t| t > 0) {
-        Some(total) => {
-            let ratio = (downloaded as f64 / total as f64).clamp(0.0, 1.0);
-            let filled = (ratio * BAR_WIDTH as f64).round() as usize;
-            let empty = BAR_WIDTH.saturating_sub(filled);
-            let bar = format!(
-                "{}{}",
-                style.cyan(&"━".repeat(filled)),
-                style.dim(&"─".repeat(empty))
-            );
-            let pct = (ratio * 100.0).round() as u64;
-            let eta = if rate > 1.0 && downloaded < total {
-                let remaining = (total - downloaded) as f64 / rate;
-                format!(
-                    "  ETA {}",
-                    format_duration(Duration::from_secs_f64(remaining))
-                )
-            } else {
-                String::new()
-            };
-            format!(
-                "  {} {}  {}  {:>3}%  {} / {}{}{}",
-                style.cyan("↓"),
-                label,
-                bar,
-                pct,
-                format_bytes(downloaded),
-                format_bytes(total),
-                style.dim(&rate_str),
-                style.dim(&eta),
-            )
-        }
-        None => {
-            let pos = pulse % BAR_WIDTH;
-            let mut bar = String::new();
-            for i in 0..BAR_WIDTH {
-                if i == pos || i + 1 == pos {
-                    bar.push_str(&style.cyan("━"));
-                } else {
-                    bar.push_str(&style.dim("─"));
-                }
-            }
-            format!(
-                "  {} {}  {}  {}{}{}",
-                style.cyan("↓"),
-                label,
-                bar,
-                format_bytes(downloaded),
-                style.dim(&rate_str),
-                style.dim(&format!(
-                    "  {}",
-                    format_duration(Duration::from_secs_f64(elapsed.max(0.0)))
-                )),
-            )
-        }
+        Some(total) => render_determinate_bar(style, label, downloaded, total, rate, &rate_str),
+        None => render_indeterminate_bar(style, label, downloaded, elapsed, pulse, &rate_str),
     }
+}
+
+fn render_determinate_bar(
+    style: Style,
+    label: &str,
+    downloaded: u64,
+    total: u64,
+    rate: f64,
+    rate_str: &str,
+) -> String {
+    let ratio = (downloaded as f64 / total as f64).clamp(0.0, 1.0);
+    let filled = (ratio * BAR_WIDTH as f64).round() as usize;
+    let empty = BAR_WIDTH.saturating_sub(filled);
+    let bar = format!(
+        "{}{}",
+        style.cyan(&"━".repeat(filled)),
+        style.dim(&"─".repeat(empty))
+    );
+    let pct = (ratio * 100.0).round() as u64;
+    let eta = if rate > 1.0 && downloaded < total {
+        let remaining = (total - downloaded) as f64 / rate;
+        format!(
+            "  ETA {}",
+            format_duration(Duration::from_secs_f64(remaining))
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "  {} {}  {}  {:>3}%  {} / {}{}{}",
+        style.cyan("↓"),
+        label,
+        bar,
+        pct,
+        format_bytes(downloaded),
+        format_bytes(total),
+        style.dim(rate_str),
+        style.dim(&eta),
+    )
+}
+
+fn render_indeterminate_bar(
+    style: Style,
+    label: &str,
+    downloaded: u64,
+    elapsed: f64,
+    pulse: usize,
+    rate_str: &str,
+) -> String {
+    let pos = pulse % BAR_WIDTH;
+    let bar: String = (0..BAR_WIDTH)
+        .map(|i| {
+            if i == pos || i + 1 == pos {
+                style.cyan("━")
+            } else {
+                style.dim("─")
+            }
+        })
+        .collect();
+    let elapsed_str = format!(
+        "  {}",
+        format_duration(Duration::from_secs_f64(elapsed.max(0.0)))
+    );
+    format!(
+        "  {} {}  {}  {}{}{}",
+        style.cyan("↓"),
+        label,
+        bar,
+        format_bytes(downloaded),
+        style.dim(rate_str),
+        style.dim(&elapsed_str),
+    )
 }
 
 #[derive(Debug, Default)]
@@ -638,47 +666,37 @@ impl ActiveDisplay {
     }
 }
 
-/// Bridges `wayline_build::progress::Event` values to live spinners and progress bars.
 #[derive(Debug, Default)]
-pub(crate) struct BuildReporter {
-    active: Mutex<ActiveDisplay>,
+struct ReporterState {
+    active: ActiveDisplay,
+    active_stage: Option<(usize, usize, String)>,
 }
 
-impl BuildReporter {
-    pub(crate) fn new() -> Self {
-        Self {
-            active: Mutex::new(ActiveDisplay::None),
+impl ReporterState {
+    fn restore_stage_spinner(&mut self) {
+        if let Some((index, total, name)) = &self.active_stage {
+            let label = format!("[{index}/{total}] {name}");
+            self.active = ActiveDisplay::Spinner(Spinner::start(label));
         }
     }
 
-    fn clear_active(&self) {
-        if let Ok(mut active) = self.active.lock() {
-            active.clear();
-        }
-    }
-}
-
-impl Reporter for BuildReporter {
-    fn report(&self, event: Event<'_>) {
-        let Ok(mut active) = self.active.lock() else {
-            return;
-        };
+    fn handle_step(&mut self, event: Event<'_>) {
         match event {
             Event::StepStart { label, detail } => {
-                active.clear();
-                *active = ActiveDisplay::Spinner(Spinner::start_with_detail(
+                self.active.clear();
+                self.active = ActiveDisplay::Spinner(Spinner::start_with_detail(
                     label,
                     detail.unwrap_or_default(),
                 ));
             }
             Event::StepUpdate { detail } => {
-                if let ActiveDisplay::Spinner(spinner) = &*active {
+                if let ActiveDisplay::Spinner(spinner) = &self.active {
                     spinner.set_detail(detail);
                 }
             }
             Event::StepDone { label, detail } => {
                 if let ActiveDisplay::Spinner(spinner) =
-                    std::mem::replace(&mut *active, ActiveDisplay::None)
+                    std::mem::replace(&mut self.active, ActiveDisplay::None)
                 {
                     spinner.finish_ok(label, detail);
                 } else {
@@ -694,7 +712,7 @@ impl Reporter for BuildReporter {
                 }
             }
             Event::StepSkip { label, detail } => {
-                active.clear();
+                self.active.clear();
                 let line = format_step_line(
                     Style::stderr(),
                     &Style::stderr().dim("·"),
@@ -706,30 +724,37 @@ impl Reporter for BuildReporter {
                 ewrite_line(&line);
             }
             Event::StepWarn { label, detail } => {
-                active.clear();
+                self.active.clear();
                 warn(&format!("{label}: {detail}"));
             }
             Event::StepFail { label, detail } => {
                 if let ActiveDisplay::Spinner(spinner) =
-                    std::mem::replace(&mut *active, ActiveDisplay::None)
+                    std::mem::replace(&mut self.active, ActiveDisplay::None)
                 {
                     spinner.finish_err(label, Some(detail));
                 } else {
                     err(&format!("{label}: {detail}"));
                 }
             }
+            _ => {}
+        }
+    }
+
+    fn handle_stage(&mut self, event: Event<'_>) {
+        match event {
             Event::StageStart { index, total, name } => {
-                active.clear();
+                self.active.clear();
+                self.active_stage = Some((index, total, name.to_owned()));
                 let label = format!("[{index}/{total}] {name}");
-                *active = ActiveDisplay::Spinner(Spinner::start(label));
+                self.active = ActiveDisplay::Spinner(Spinner::start(label));
             }
             Event::StageHash { name, file, bytes } => {
                 let short = file.rsplit('/').next().unwrap_or(file);
                 let detail = format!("hashing {short} ({})", format_bytes(bytes));
-                if let ActiveDisplay::Spinner(spinner) = &*active {
+                if let ActiveDisplay::Spinner(spinner) = &self.active {
                     spinner.set_detail(detail);
                 } else {
-                    *active = ActiveDisplay::Spinner(Spinner::start_with_detail(name, detail));
+                    self.active = ActiveDisplay::Spinner(Spinner::start_with_detail(name, detail));
                 }
             }
             Event::StageDone {
@@ -739,6 +764,7 @@ impl Reporter for BuildReporter {
                 seconds,
                 peak_mb,
             } => {
+                self.active_stage = None;
                 let label = format!("[{index}/{total}] {name}");
                 let detail = match peak_mb {
                     Some(mb) => format!(
@@ -748,7 +774,7 @@ impl Reporter for BuildReporter {
                     None => format_duration(Duration::from_secs_f64(seconds.max(0.0))),
                 };
                 if let ActiveDisplay::Spinner(spinner) =
-                    std::mem::replace(&mut *active, ActiveDisplay::None)
+                    std::mem::replace(&mut self.active, ActiveDisplay::None)
                 {
                     spinner.finish_ok(label, Some(&detail));
                 } else {
@@ -756,7 +782,8 @@ impl Reporter for BuildReporter {
                 }
             }
             Event::StageSkip { index, total, name } => {
-                active.clear();
+                self.active.clear();
+                self.active_stage = None;
                 let label = format!("[{index}/{total}] {name}");
                 let line = format_step_line(
                     Style::stderr(),
@@ -774,29 +801,36 @@ impl Reporter for BuildReporter {
                 name,
                 seconds,
             } => {
+                self.active_stage = None;
                 let label = format!("[{index}/{total}] {name}");
                 let detail = format!(
                     "failed after {}",
                     format_duration(Duration::from_secs_f64(seconds.max(0.0)))
                 );
                 if let ActiveDisplay::Spinner(spinner) =
-                    std::mem::replace(&mut *active, ActiveDisplay::None)
+                    std::mem::replace(&mut self.active, ActiveDisplay::None)
                 {
                     spinner.finish_err(label, Some(&detail));
                 } else {
                     err(&format!("{label}: {detail}"));
                 }
             }
+            _ => {}
+        }
+    }
+
+    fn handle_transfer(&mut self, event: Event<'_>) {
+        match event {
             Event::TransferStart {
                 label,
                 total,
                 index,
             } => {
-                active.clear();
-                *active = ActiveDisplay::Bar(ProgressBar::start(label, total, index));
+                self.active.clear();
+                self.active = ActiveDisplay::Bar(ProgressBar::start(label, total, index));
             }
             Event::TransferProgress { downloaded, total } => {
-                if let ActiveDisplay::Bar(bar) = &mut *active {
+                if let ActiveDisplay::Bar(bar) = &mut self.active {
                     bar.update(downloaded, total);
                 }
             }
@@ -806,17 +840,64 @@ impl Reporter for BuildReporter {
                 seconds,
             } => {
                 if let ActiveDisplay::Bar(bar) =
-                    std::mem::replace(&mut *active, ActiveDisplay::None)
+                    std::mem::replace(&mut self.active, ActiveDisplay::None)
                 {
                     bar.finish(bytes, seconds);
                 } else {
                     ok(&format!("{label}  {}", format_bytes(bytes)));
                 }
+                self.restore_stage_spinner();
             }
             Event::TransferUnchanged { label } => {
-                active.clear();
+                self.active.clear();
                 skip(&format!("{label}  unchanged"));
+                self.restore_stage_spinner();
             }
+            _ => {}
+        }
+    }
+}
+
+/// Bridges `wayline_build::progress::Event` values to live spinners and progress bars.
+#[derive(Debug, Default)]
+pub(crate) struct BuildReporter {
+    state: Mutex<ReporterState>,
+}
+
+impl BuildReporter {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    fn clear_active(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.active.clear();
+            state.active_stage = None;
+        }
+    }
+}
+
+impl Reporter for BuildReporter {
+    fn report(&self, event: Event<'_>) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        match event {
+            Event::StepStart { .. }
+            | Event::StepUpdate { .. }
+            | Event::StepDone { .. }
+            | Event::StepSkip { .. }
+            | Event::StepWarn { .. }
+            | Event::StepFail { .. } => state.handle_step(event),
+            Event::StageStart { .. }
+            | Event::StageHash { .. }
+            | Event::StageDone { .. }
+            | Event::StageSkip { .. }
+            | Event::StageFail { .. } => state.handle_stage(event),
+            Event::TransferStart { .. }
+            | Event::TransferProgress { .. }
+            | Event::TransferDone { .. }
+            | Event::TransferUnchanged { .. } => state.handle_transfer(event),
         }
     }
 }
@@ -830,6 +911,11 @@ impl Drop for BuildReporter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sanitize_strips_control_characters() {
+        assert_eq!(sanitize("a\x1b[31mb\nc\rd\t"), "a [31mb c d ");
+    }
 
     #[test]
     fn formats_bytes_durations_and_rates() {

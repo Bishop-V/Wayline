@@ -357,17 +357,25 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
                 if !service.is_empty() {
                     let spinner = ui::Spinner::start(format!("Reloading {service}"));
                     // The server reads its coverage when it starts, so a new one needs that.
-                    let msg = if coverage(&folder) == covered {
+                    let (ok, msg) = if coverage(&folder) == covered {
                         reload("systemctl", service)
                     } else {
                         restart_for_coverage("systemctl", service)
                     };
-                    spinner.finish_ok(msg, None);
+                    if ok {
+                        spinner.finish_ok(msg, None);
+                    } else {
+                        spinner.finish_warn(msg, None);
+                    }
                 }
                 for unit in &data.restart {
                     let spinner = ui::Spinner::start(format!("Restarting {unit}"));
-                    let msg = restart(unit);
-                    spinner.finish_ok(msg, None);
+                    let (ok, msg) = restart(unit);
+                    if ok {
+                        spinner.finish_ok(msg, None);
+                    } else {
+                        spinner.finish_warn(msg, None);
+                    }
                 }
             }
             ExitCode::SUCCESS
@@ -389,6 +397,13 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
     }
 }
 
+fn redact_url_for_display(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?;
+    (!scheme.is_empty() && !host.is_empty()).then(|| format!("{scheme}://{host}"))
+}
+
 fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
     if data.folder.is_empty() {
         say(
@@ -396,7 +411,8 @@ fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    ui::header("data sync", Some(&data.release_url));
+    let subtitle = redact_url_for_display(&data.release_url);
+    ui::header("data sync", subtitle.as_deref());
     let download_plan = DownloadPlan {
         folder: PathBuf::from(&data.folder),
         url: data.release_url.clone(),
@@ -420,13 +436,21 @@ fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
             if report.published && !args.no_reload {
                 if !service.is_empty() {
                     let spinner = ui::Spinner::start(format!("Reloading {service}"));
-                    let msg = reload("systemctl", service);
-                    spinner.finish_ok(msg, None);
+                    let (ok, msg) = reload("systemctl", service);
+                    if ok {
+                        spinner.finish_ok(msg, None);
+                    } else {
+                        spinner.finish_warn(msg, None);
+                    }
                 }
                 for unit in &data.restart {
                     let spinner = ui::Spinner::start(format!("Restarting {unit}"));
-                    let msg = restart(unit);
-                    spinner.finish_ok(msg, None);
+                    let (ok, msg) = restart(unit);
+                    if ok {
+                        spinner.finish_ok(msg, None);
+                    } else {
+                        spinner.finish_warn(msg, None);
+                    }
                 }
             }
             ExitCode::SUCCESS
@@ -463,55 +487,72 @@ fn no_systemd(to: &str) -> String {
 }
 
 /// Asks systemd to reload `service` when it is running, and says what happened.
-fn reload(systemctl: &str, service: &str) -> String {
+fn reload(systemctl: &str, service: &str) -> (bool, String) {
     let running = std::process::Command::new(systemctl)
         .args(["is-active", "--quiet", service])
         .status();
     if matches!(&running, Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
-        return no_systemd("to load the new release");
+        return (false, no_systemd("to load the new release"));
     }
     if !running.is_ok_and(|status| status.success()) {
-        return format!(
-            "{service} isn't running under systemd, so it will load the new release when it starts"
+        return (
+            false,
+            format!(
+                "{service} isn't running under systemd, so it will load the new release when it starts"
+            ),
         );
     }
     match std::process::Command::new(systemctl)
         .args(["reload", service])
         .status()
     {
-        Ok(status) if status.success() => format!("asked {service} to load the new release"),
-        _ => format!(
-            "couldn't reload {service}; run `systemctl reload {service}` to load the new release"
+        Ok(status) if status.success() => {
+            (true, format!("asked {service} to load the new release"))
+        }
+        _ => (
+            false,
+            format!(
+                "couldn't reload {service}; run `systemctl reload {service}` to load the new release"
+            ),
         ),
     }
 }
 
 /// Asks systemd to restart `service` when it is running, so it states the new coverage.
-fn restart_for_coverage(systemctl: &str, service: &str) -> String {
+fn restart_for_coverage(systemctl: &str, service: &str) -> (bool, String) {
     let done = std::process::Command::new(systemctl)
         .args(["try-restart", service])
         .status();
     if matches!(&done, Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
-        return no_systemd("so it states the new coverage");
+        return (false, no_systemd("so it states the new coverage"));
     }
     if done.is_ok_and(|status| status.success()) {
-        format!("restarted {service}, if it was running, so it states the new coverage")
+        (
+            true,
+            format!("restarted {service}, if it was running, so it states the new coverage"),
+        )
     } else {
-        format!(
-            "couldn't restart {service}; run `systemctl restart {service}` to state the new coverage"
+        (
+            false,
+            format!(
+                "couldn't restart {service}; run `systemctl restart {service}` to state the new coverage"
+            ),
         )
     }
 }
 
 /// Restarts a unit that serves data from `current`, and says what happened.
-fn restart(unit: &str) -> String {
+fn restart(unit: &str) -> (bool, String) {
     match std::process::Command::new("systemctl")
         .args(["restart", unit])
         .status()
     {
-        Ok(status) if status.success() => format!("restarted {unit} on the new release"),
-        _ => format!(
-            "couldn't restart {unit}; run `systemctl restart {unit}` to serve the new release"
+        Ok(status) if status.success() => (true, format!("restarted {unit} on the new release")),
+        _ => (
+            false,
+            format!(
+                "couldn't restart {unit}; run `systemctl restart {unit}` to serve the new release"
+            ),
         ),
     }
 }
@@ -546,10 +587,11 @@ mod tests {
 
     #[test]
     fn without_systemd_it_says_to_restart_the_server() {
-        for said in [
+        for (ok, said) in [
             super::reload("wayline-no-such-program", "wayline"),
             super::restart_for_coverage("wayline-no-such-program", "wayline"),
         ] {
+            assert!(!ok);
             assert!(said.starts_with("restart the server"), "{said}");
             assert!(!said.contains("systemctl"), "{said}");
         }

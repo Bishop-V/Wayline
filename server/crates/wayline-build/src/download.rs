@@ -228,42 +228,8 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
     fs::create_dir_all(&downloads_dir)
         .with_context(|| format!("creating {}", downloads_dir.display()))?;
 
-    // Decide which files can be reused locally and calculate remaining bytes to download.
-    let mut plan_items: Vec<(&FileEntry, Option<PathBuf>)> =
-        Vec::with_capacity(manifest.files.len());
-    let mut bytes_to_download = 0_u64;
-    let mut files_to_download = 0_usize;
-    let mut files_to_reuse = 0_usize;
-    for entry in &manifest.files {
-        if entry.size == 0 {
-            anyhow::ensure!(
-                entry.sha256.eq_ignore_ascii_case(EMPTY_SHA256),
-                "SHA-256 mismatch for empty file {}: expected {EMPTY_SHA256}, got {}",
-                entry.path,
-                entry.sha256
-            );
-            plan_items.push((entry, None));
-            files_to_reuse += 1;
-            continue;
-        }
-        let local = local_index
-            .get(&(entry.sha256.clone(), entry.size))
-            .filter(|path| path.is_file() && hash_file(path).ok().as_deref() == Some(&entry.sha256))
-            .cloned();
-        if local.is_none() {
-            files_to_download += 1;
-            let part_path = part_file_path(&downloads_dir, &entry.sha256);
-            let have = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
-            if have < entry.size {
-                bytes_to_download = bytes_to_download.saturating_add(entry.size - have);
-            } else if have > entry.size {
-                bytes_to_download = bytes_to_download.saturating_add(entry.size);
-            }
-        } else {
-            files_to_reuse += 1;
-        }
-        plan_items.push((entry, local));
-    }
+    let (plan_items, files_to_download, files_to_reuse, bytes_to_download) =
+        plan_downloads(&manifest.files, &local_index, &downloads_dir)?;
     let reuse_detail = format!("{files_to_reuse} reused, {files_to_download} to download");
     crate::progress::emit(crate::progress::Event::StepDone {
         label: "Checked local files",
@@ -388,6 +354,56 @@ pub(crate) fn check_disk_space(needed: u64, available: u64) -> anyhow::Result<()
         available
     );
     Ok(())
+}
+
+type DownloadPlanItems<'a> = (Vec<(&'a FileEntry, Option<PathBuf>)>, usize, usize, u64);
+
+/// Decides which manifest files can be reused locally and calculates bytes still to download.
+fn plan_downloads<'a>(
+    files: &'a [FileEntry],
+    local_index: &HashMap<(String, u64), PathBuf>,
+    downloads_dir: &Path,
+) -> anyhow::Result<DownloadPlanItems<'a>> {
+    let mut plan_items = Vec::with_capacity(files.len());
+    let mut bytes_to_download = 0_u64;
+    let mut files_to_download = 0_usize;
+    let mut files_to_reuse = 0_usize;
+    for entry in files {
+        if entry.size == 0 {
+            anyhow::ensure!(
+                entry.sha256.eq_ignore_ascii_case(EMPTY_SHA256),
+                "SHA-256 mismatch for empty file {}: expected {EMPTY_SHA256}, got {}",
+                entry.path,
+                entry.sha256
+            );
+            plan_items.push((entry, None));
+            files_to_reuse += 1;
+            continue;
+        }
+        let local = local_index
+            .get(&(entry.sha256.clone(), entry.size))
+            .filter(|path| path.is_file() && hash_file(path).ok().as_deref() == Some(&entry.sha256))
+            .cloned();
+        if local.is_none() {
+            files_to_download += 1;
+            let part_path = part_file_path(downloads_dir, &entry.sha256);
+            let have = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+            if have < entry.size {
+                bytes_to_download = bytes_to_download.saturating_add(entry.size - have);
+            } else if have > entry.size {
+                bytes_to_download = bytes_to_download.saturating_add(entry.size);
+            }
+        } else {
+            files_to_reuse += 1;
+        }
+        plan_items.push((entry, local));
+    }
+    Ok((
+        plan_items,
+        files_to_download,
+        files_to_reuse,
+        bytes_to_download,
+    ))
 }
 
 async fn fetch_manifest(client: &reqwest::Client, url: &str) -> anyhow::Result<Manifest> {
