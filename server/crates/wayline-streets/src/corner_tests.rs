@@ -1,6 +1,11 @@
 //! Where one lane on a bridge meets another: at a corner, at a change of width, or beside it.
 
-use crate::{Deck, Shapes, Street, Ways, deck::Edge, plane::nearest, shapes};
+use crate::{
+    Deck, Shapes, Street, Ways,
+    deck::Edge,
+    plane::{Cutter, nearest},
+    shapes,
+};
 
 fn wide(line: &[[f64; 2]], width: f64) -> Deck {
     Deck {
@@ -124,4 +129,21 @@ fn copies_of_a_lane_keep_one_edge_along_each_side() {
     ]);
     assert!((-25..=25).all(|x| edged(&drawn, f64::from(x), -2.34)));
     assert!((-25..=25).all(|x| edged(&drawn, f64::from(x), 2.36)));
+}
+
+#[test]
+fn a_lane_leaving_a_street_end_sideways_makes_one_square_corner() {
+    let street = |line: &[[f64; 2]], width| Street {
+        line: line.to_vec(),
+        width,
+    };
+    let drawn = shapes(&Ways {
+        streets: vec![street(&[[-30.0, 0.0], [0.0, 0.0]], 7.0)],
+        lanes: vec![street(&[[0.0, 0.0], [0.0, 20.0]], 4.7)],
+        ..Ways::default()
+    });
+    let road = Cutter::new(&drawn.road);
+    // The street reaches the lane's far side, and no farther.
+    assert!(road.holds([1.8, -2.5]));
+    assert!(!road.holds([3.2, -2.5]));
 }

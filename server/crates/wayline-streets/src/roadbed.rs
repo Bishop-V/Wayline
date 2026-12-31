@@ -65,6 +65,52 @@ fn starts<'a>(ground: &Near, over: impl Iterator<Item = &'a Street>) -> Vec<Stre
     out
 }
 
+/// Where a street ends and a lane leaves its end sideways, the street reaches to the lane's far
+/// side, so the two turn one square corner and not a step.
+fn elbows(streets: &[Street], lanes: &[Street]) -> Vec<Street> {
+    let mut near = Near::default();
+    for (at, street) in streets.iter().enumerate() {
+        near.add_line(&street.line, at);
+    }
+    let mut out = Vec::new();
+    for lane in lanes.iter().filter(|lane| lane.line.len() >= 2) {
+        let n = lane.line.len();
+        for (end, next) in [
+            (lane.line[0], lane.line[1]),
+            (lane.line[n - 1], lane.line[n - 2]),
+        ] {
+            for (at, street) in streets.iter().enumerate() {
+                let m = street.line.len();
+                if m < 2 {
+                    continue;
+                }
+                for (last, before) in [
+                    (street.line[0], street.line[1]),
+                    (street.line[m - 1], street.line[m - 2]),
+                ] {
+                    let goes_on = near.around(last, MEETS).any(|(a, b, of)| {
+                        *of != at && crate::plane::nearest(last, *a, *b).1 < MEETS
+                    });
+                    if length(sub(last, end)) > MEETS || goes_on {
+                        continue;
+                    }
+                    let (Some(out_of), Some(off)) = (unit(sub(last, before)), unit(sub(next, end)))
+                    else {
+                        continue;
+                    };
+                    if dot(out_of, off).abs() < 0.5 {
+                        out.push(Street {
+                            line: vec![last, along(last, out_of, lane.width / 2.0)],
+                            width: street.width,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Takes the traffic islands out of the shapes' holes.
 fn islands(whole: &mut [Shape]) -> Vec<Shape> {
     let mut found = Vec::new();
@@ -188,6 +234,7 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
     let streets = drawn(ways.streets.iter());
     let mut whole = streets.clone();
     whole.extend(drawn(bridges.iter().chain(&tunnels)));
+    whole.extend(drawn(elbows(&ways.streets, &ways.lanes).iter()));
     whole.extend(tapers(ways.streets.iter()));
     let mut whole = union(&whole);
     let islands = islands(&mut whole);
