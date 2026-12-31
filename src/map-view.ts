@@ -10,6 +10,7 @@ import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatL
 import type { FeatureCollection, Point as GeoJSONPoint, MultiPolygon, Polygon } from 'geojson';
 import region from '../config/region.json';
 import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyle, neighbourhoodFilter } from './map-style';
+import { parkAreaKinds } from './map-style-layers';
 import { sideStreetsSource } from './side-streets';
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
@@ -451,9 +452,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       const matches: string[] = [];
       for (const { kind, id, image } of images) {
         map.addImage(id, image, { pixelRatio });
-        if (kind) matches.push(kind, id);
+        if (kind && !parkAreaKinds.includes(kind)) matches.push(kind, id);
       }
-      const icon: ExpressionSpecification = ['match', ['get', 'kind'], 'park', '', ...matches, 'wayline-poi-default'];
+      const icon: ExpressionSpecification = ['match', ['get', 'kind'], parkAreaKinds, '', ...matches, 'wayline-poi-default'];
       for (const layer of poiLayers) {
         if (map.getLayer(layer)) map.setLayoutProperty(layer, 'icon-image', icon);
       }

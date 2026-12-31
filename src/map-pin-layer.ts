@@ -73,7 +73,7 @@ function pinShape(glyph: Glyph, selected: boolean, dot = false, red = false, mar
   if (red) return 'result-pin';
   if (mark) return 'pin';
   if (isRoundBadgeKind(glyph.kind)) return 'round';
-  return glyph.kind === 'parking' ? 'parking' : isBadgeKind(glyph.kind) ? 'badge' : 'pin';
+  return glyph.kind === 'parking' || glyph.kind === 'parking_entrance' ? 'parking' : isBadgeKind(glyph.kind) ? 'badge' : 'pin';
 }
 
 export function pinImageId(

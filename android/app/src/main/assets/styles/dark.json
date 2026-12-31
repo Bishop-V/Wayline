@@ -10381,75 +10381,59 @@
      "rail"
     ],
     [
+     "!",
+     [
+      "any",
+      [
+       "has",
+       "is_tunnel"
+      ],
+      [
+       "<",
+       [
+        "coalesce",
+        [
+         "get",
+         "layer"
+        ],
+        0
+       ],
+       0
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "subway"
+       ],
+       [
+        "!",
+        [
+         "has",
+         "is_bridge"
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
      "step",
      [
       "zoom"
      ],
      [
-      "all",
-      [
-       "!",
-       [
-        "has",
-        "service"
-       ]
-      ],
-      [
-       "any",
-       [
-        "!",
-        [
-         "has",
-         "is_tunnel"
-        ]
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "rail"
-       ]
-      ]
-     ],
-     14,
-     [
-      "any",
-      [
-       "!",
-       [
-        "has",
-        "is_tunnel"
-       ]
-      ],
-      [
-       "all",
-       [
-        "!",
-        [
-         "has",
-         "service"
-        ]
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "rail"
-       ]
-      ]
-     ],
-     16,
-     [
       "!",
       [
        "has",
-       "is_tunnel"
+       "service"
       ]
-     ]
+     ],
+     14,
+     true
     ]
    ],
    "paint": {
@@ -10480,75 +10464,59 @@
       "rail"
      ],
      [
+      "!",
+      [
+       "any",
+       [
+        "has",
+        "is_tunnel"
+       ],
+       [
+        "<",
+        [
+         "coalesce",
+         [
+          "get",
+          "layer"
+         ],
+         0
+        ],
+        0
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "subway"
+        ],
+        [
+         "!",
+         [
+          "has",
+          "is_bridge"
+         ]
+        ]
+       ]
+      ]
+     ],
+     [
       "step",
       [
        "zoom"
       ],
       [
-       "all",
-       [
-        "!",
-        [
-         "has",
-         "service"
-        ]
-       ],
-       [
-        "any",
-        [
-         "!",
-         [
-          "has",
-          "is_tunnel"
-         ]
-        ],
-        [
-         "==",
-         [
-          "get",
-          "kind_detail"
-         ],
-         "rail"
-        ]
-       ]
-      ],
-      14,
-      [
-       "any",
-       [
-        "!",
-        [
-         "has",
-         "is_tunnel"
-        ]
-       ],
-       [
-        "all",
-        [
-         "!",
-         [
-          "has",
-          "service"
-         ]
-        ],
-        [
-         "==",
-         [
-          "get",
-          "kind_detail"
-         ],
-         "rail"
-        ]
-       ]
-      ],
-      16,
-      [
        "!",
        [
         "has",
-        "is_tunnel"
+        "service"
        ]
-      ]
+      ],
+      14,
+      true
      ]
     ],
     [
@@ -21747,77 +21715,68 @@
    "filter": [
     "all",
     [
-     "all",
-     [
-      "in",
-      [
-       "get",
-       "kind"
-      ],
-      [
-       "literal",
-       [
-        "beach",
-        "forest",
-        "marina",
-        "park",
-        "peak",
-        "zoo",
-        "garden",
-        "bench",
-        "aerodrome",
-        "station",
-        "bus_stop",
-        "ferry_terminal",
-        "stadium",
-        "university",
-        "library",
-        "school",
-        "animal",
-        "toilets",
-        "drinking_water",
-        "post_office",
-        "building",
-        "townhall",
-        "restaurant",
-        "fast_food",
-        "cafe",
-        "bar",
-        "supermarket",
-        "convenience",
-        "books",
-        "beauty",
-        "electronics",
-        "clothes",
-        "attraction",
-        "museum",
-        "theatre",
-        "artwork"
-       ]
-      ]
-     ],
-     [
-      ">=",
-      [
-       "zoom"
-      ],
-      [
-       "+",
-       [
-        "get",
-        "min_zoom"
-       ],
-       0
-      ]
-     ]
-    ],
-    [
-     "!=",
+     "in",
      [
       "get",
       "kind"
      ],
-     "building"
+     [
+      "literal",
+      [
+       "park",
+       "national_park",
+       "nature_reserve",
+       "protected_area",
+       "beach",
+       "forest",
+       "marina",
+       "peak",
+       "zoo",
+       "garden",
+       "bench",
+       "aerodrome",
+       "station",
+       "bus_stop",
+       "ferry_terminal",
+       "stadium",
+       "university",
+       "library",
+       "school",
+       "animal",
+       "toilets",
+       "drinking_water",
+       "post_office",
+       "townhall",
+       "restaurant",
+       "fast_food",
+       "cafe",
+       "bar",
+       "supermarket",
+       "convenience",
+       "books",
+       "beauty",
+       "electronics",
+       "clothes",
+       "attraction",
+       "museum",
+       "theatre",
+       "artwork"
+      ]
+     ]
+    ],
+    [
+     ">=",
+     [
+      "zoom"
+     ],
+     [
+      "coalesce",
+      [
+       "get",
+       "min_zoom"
+      ],
+      0
+     ]
     ],
     [
      "any",
@@ -21832,6 +21791,63 @@
        "kind"
       ],
       "bench"
+     ]
+    ],
+    [
+     "any",
+     [
+      ">=",
+      [
+       "zoom"
+      ],
+      14
+     ],
+     [
+      "!",
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "zoo",
+         "garden"
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "any",
+     [
+      ">=",
+      [
+       "zoom"
+      ],
+      16
+     ],
+     [
+      "!",
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "bench",
+         "toilets",
+         "drinking_water",
+         "animal",
+         "artwork"
+        ]
+       ]
+      ]
      ]
     ]
    ],
@@ -22746,12 +22762,100 @@
      "right"
     ],
     "symbol-sort-key": [
-     "number",
+     "+",
      [
-      "get",
-      "min_zoom"
+      "number",
+      [
+       "get",
+       "min_zoom"
+      ],
+      24
      ],
-     24
+     [
+      "case",
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "park",
+         "national_park",
+         "nature_reserve",
+         "protected_area",
+         "forest"
+        ]
+       ]
+      ],
+      -4,
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "aerodrome",
+         "station",
+         "ferry_terminal",
+         "university",
+         "stadium"
+        ]
+       ]
+      ],
+      -3,
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "museum",
+         "attraction",
+         "theatre",
+         "library",
+         "townhall",
+         "peak",
+         "beach",
+         "marina"
+        ]
+       ]
+      ],
+      -1,
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "zoo",
+         "garden",
+         "bus_stop",
+         "convenience",
+         "beauty",
+         "electronics",
+         "bench",
+         "toilets",
+         "drinking_water",
+         "animal",
+         "artwork"
+        ]
+       ]
+      ],
+      4,
+      0
+     ]
     ]
    },
    "paint": {
@@ -22766,10 +22870,13 @@
       [
        "literal",
        [
+        "park",
+        "national_park",
+        "nature_reserve",
+        "protected_area",
         "beach",
         "forest",
         "marina",
-        "park",
         "peak",
         "zoo",
         "garden",
@@ -22812,7 +22919,6 @@
         "toilets",
         "drinking_water",
         "post_office",
-        "building",
         "townhall"
        ]
       ]
@@ -32977,6 +33083,7 @@
     "text-halo-width": 2,
     "text-halo-blur": 1.5
    },
+   "maxzoom": 13.5,
    "minzoom": 3
   },
   {
