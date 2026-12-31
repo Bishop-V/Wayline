@@ -62,6 +62,10 @@ const RIM: f64 = 0.8;
 const CARRIED: f64 = 0.8;
 /// How many square metres of a footbridge are over a road when it doesn't just come down on it.
 const ON_ROAD: f64 = 6.0;
+/// A whole bridge of streets ends square where a street comes down: its outline is cut off this
+/// far past there, and this far to both sides of the street.
+const PAST: f64 = 8.0;
+const ASIDE: f64 = 5.0;
 /// How far to both sides of a street a whole bridge that comes down with it has no edges.
 const FOOT: f64 = 15.0;
 
@@ -493,6 +497,14 @@ pub(crate) fn foot(line: &Line, wide: f64) -> Option<Shape> {
     Some(boxed(line[0], way, [-wide, 3.0], [-wide, wide]))
 }
 
+/// The ground just past where `street`, which starts there, comes down. A mapped outline that
+/// reaches it leaves a spike in the road it leads to, and a ragged step beside it.
+fn past(street: &Street) -> Option<Shape> {
+    let way = unit(sub(street.line[1], street.line[0]))?;
+    let side = street.width / 2.0 + ASIDE;
+    Some(boxed(street.line[0], way, [-PAST, 0.0], [-side, side]))
+}
+
 /// What a bridge covers of the ground that `street`, which starts where it comes down, leads to.
 fn lap(street: &Street) -> Option<Shape> {
     let way = unit(sub(street.line[1], street.line[0]))?;
@@ -725,6 +737,20 @@ fn carrying(outline: Shape, ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
     all
 }
 
+/// Adds road to the first street on a bridge at this level, or as one of its own without edges.
+fn pave(out: &mut Vec<Bridge>, level: u8, shape: Vec<Shape>) {
+    if let Some(bridge) = out.iter_mut().find(|bridge| bridge.level == level) {
+        bridge.shape.extend(shape);
+        bridge.shape = union(&bridge.shape);
+    } else {
+        out.push(Bridge {
+            level,
+            edge: Vec::new(),
+            shape: union(&shape),
+        });
+    }
+}
+
 /// The bridges: whole ones, the paths on them, and the streets on bridges, the lowest first.
 pub(crate) struct Bridges {
     pub span: Vec<Span>,
@@ -761,7 +787,25 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         .flat_map(|outline| carrying(outline, ways, &decks))
         .collect();
     high.extend(high_paths);
-    let covered = closed(&high);
+    // Which passes over which goes by the lanes as mapped, not by ends that slant into others.
+    let under: Vec<Vec<usize>> = mapped_as
+        .iter()
+        .map(|one| {
+            let others = mapped_as.iter().enumerate();
+            let below = others
+                .filter(|(_, other)| !joint::one_surface(one, other) && passes_over(one, other));
+            below.map(|(at, _)| at).collect()
+        })
+        .collect();
+    let mut level = vec![0_u8; decks.len()];
+    for _ in 0..LEVELS {
+        for (at, below) in under.iter().enumerate() {
+            let highest = below.iter().map(|other| level[*other] + 1).max();
+            level[at] = highest.unwrap_or(0).min(LEVELS);
+        }
+    }
+    let mut covered = closed(&high);
+    let gores = mend::between(&decks, &level, &mut covered);
     let carried = Cutter::new(&grow(&covered, 0.2));
     let (joins, mut walkway) = paths(ways, &low, &covered);
     let below = Below {
@@ -789,6 +833,7 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         lower.extend(specks.map(|ring| vec![ring.into_iter().rev().collect()]));
     }
     let lower = closed(&lower);
+    let past = union(&down.iter().filter_map(past).collect());
     // Where a path goes from one to the other, neither has an edge along the other.
     let joins = union(&joins);
     let spans = |low: bool, shapes: &[Shape], other: &[Shape]| -> Vec<Span> {
@@ -808,41 +853,29 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
                 (None, FADE)
             };
             let open = open.as_ref();
-            let edge = |ring| around(ring, open.unwrap_or(&all_open), &met, most);
+            let edge = |ring: &Line| around(ring, open.unwrap_or(&all_open), &met, most);
             let own = vec![shape.clone()];
-            let inside = Cutter::new(&own);
-            let meeting = |edge| mend::off_walls(edge, &inside, &walls);
-            Span {
-                low,
-                narrow,
-                outlined: total(&intersection(&own, &outlines)) > total(&own) / 2.0,
-                over: below.under(&own),
-                edge: shape.iter().flat_map(edge).flat_map(meeting).collect(),
-                shape: vec![shape.clone()],
-            }
+            let parts = if narrow { own } else { difference(&own, &past) };
+            let part = |shape: Shape| {
+                let own = vec![shape.clone()];
+                let inside = Cutter::new(&own);
+                let meeting = |edge| mend::off_walls(edge, &inside, &walls);
+                Span {
+                    low,
+                    narrow,
+                    outlined: total(&intersection(&own, &outlines)) > total(&own) / 2.0,
+                    over: below.under(&own),
+                    edge: shape.iter().flat_map(edge).flat_map(meeting).collect(),
+                    shape: vec![shape.clone()],
+                }
+            };
+            parts.into_iter().map(part).collect::<Vec<_>>()
         };
-        shapes.iter().map(span).collect()
+        shapes.iter().flat_map(span).collect()
     };
     let mut span = spans(true, &lower, &covered);
     span.extend(spans(false, &covered, &lower));
     let landings = Cutter::new(&landings);
-    // Which passes over which goes by the lanes as mapped, not by ends that slant into others.
-    let under: Vec<Vec<usize>> = mapped_as
-        .iter()
-        .map(|one| {
-            let others = mapped_as.iter().enumerate();
-            let below = others
-                .filter(|(_, other)| !joint::one_surface(one, other) && passes_over(one, other));
-            below.map(|(at, _)| at).collect()
-        })
-        .collect();
-    let mut level = vec![0_u8; decks.len()];
-    for _ in 0..LEVELS {
-        for (at, below) in under.iter().enumerate() {
-            let highest = below.iter().map(|other| level[*other] + 1).max();
-            level[at] = highest.unwrap_or(0).min(LEVELS);
-        }
-    }
     let mut out: Vec<Bridge> = Vec::new();
     for (at, deck) in decks.iter().enumerate() {
         let mut open: Vec<Shape> = Vec::new();
@@ -875,13 +908,17 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
             shape,
         });
     }
-    // What the streets don't cover by themselves, where one carries on or forks from another.
-    for (level, shape) in mend::paving(&decks, &level, &covered) {
-        out.push(Bridge {
-            level,
-            edge: Vec::new(),
-            shape: union(&shape),
-        });
+    // What the streets don't cover by themselves: between them, beside them, and where one
+    // carries on or forks from another.
+    let mut bare = mend::paving(&decks, &level, &covered);
+    for (level, shape) in gores {
+        bare.entry(level).or_default().extend(shape);
+    }
+    let paved: Vec<Shape> = bare.values().flatten().cloned().collect();
+    let thin = mend::slivers(&decks, &paved, &covered);
+    bare.entry(0).or_default().extend(thin);
+    for (level, shape) in bare.into_iter().filter(|(_, shape)| !shape.is_empty()) {
+        pave(&mut out, level, shape);
     }
     out.sort_by_key(|bridge| bridge.level);
     joint::stitch(&mut out);
