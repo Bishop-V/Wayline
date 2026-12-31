@@ -46,6 +46,7 @@ httpdate = "1"
 # Joining, growing and cutting polygons, for the shapes of streets. Pure Rust.
 i_overlay = "9"
 clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"
 # Gzip for the map archives the data build writes. Pure Rust (miniz_oxide).
 fs4 = "0.13"
 flate2 = "1"

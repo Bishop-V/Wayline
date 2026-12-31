@@ -14,7 +14,7 @@ use std::{
     sync::Arc,
 };
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 use wayline_kit::{Metrics, Release, Settings, Shared};
 use wayline_server::{App, ClientIds, build_modules, logging, metrics_router, router, with_site};
@@ -43,19 +43,40 @@ struct Args {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Writes a settings file for a new server, asking for anything not given as an option.
+    #[command(
+        after_help = "Examples:\n  wayline init\n  wayline init --yes --data-folder /var/lib/wayline/data"
+    )]
     Init(Box<init::InitArgs>),
     /// Checks the settings file and stops.
-    Check,
+    #[command(
+        after_help = "Exit codes: 0 valid, 2 not valid.\n\nExamples:\n  wayline check\n  wayline check --quiet --config /etc/wayline/wayline.toml   # for systemd ExecStartPre"
+    )]
+    Check(CheckArgs),
     /// Builds the data the server reads, from the `[data]` settings.
     #[command(subcommand)]
     Data(DataCommand),
     /// Checks the settings and the running server, and says what to fix before going public.
-    Doctor,
+    #[command(
+        after_help = "Exit codes: 0 no problems (warnings too, unless --strict), 1 a problem, or a warning with --strict.\n\nExamples:\n  wayline doctor\n  wayline doctor --json | jq '.findings[] | select(.level != \"ok\")'"
+    )]
+    Doctor(doctor::DoctorArgs),
+    /// Prints a completion script for a shell, such as `wayline completions bash`.
+    #[command(
+        after_help = "Examples:\n  wayline completions bash | sudo tee /etc/bash_completion.d/wayline\n  wayline completions zsh > ~/.zfunc/_wayline"
+    )]
+    Completions {
+        /// The shell to write completions for.
+        shell: clap_complete::Shell,
+    },
+    /// Says which settings file is in use.
+    #[command(subcommand)]
+    Config(ConfigCommand),
     /// Starts the server, with the built web app too when `[web]` names it. This is what
     /// `wayline` does with no command.
     Serve,
     /// Prints the API's OpenAPI description.
     Spec,
+    #[command(after_help = "Examples:\n  wayline update --check\n  wayline update --to 0.3.0")]
     /// Installs the latest release (or `--to` a version) into `update.folder`, restarts the
     /// server, and puts the last release back if the new one doesn't come up.
     Update(cli::install::UpdateArgs),
@@ -64,7 +85,25 @@ enum Command {
 }
 
 #[derive(Debug, Subcommand)]
+enum ConfigCommand {
+    /// Prints the settings file in use and why: `--config`, `WAYLINE_CONFIG`, `./wayline.toml`,
+    /// `/etc/wayline/wayline.toml`, or none (every setting at its default).
+    Path,
+}
+
+#[derive(Debug, clap::Args)]
+struct CheckArgs {
+    /// Print nothing and answer with the exit code only.
+    #[arg(long, short, conflicts_with = "json")]
+    quiet: bool,
+    /// Print the result as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Subcommand)]
 enum DataCommand {
+    #[command(after_help = "Examples:\n  wayline data sync\n  wayline data sync --force")]
     /// Gets the map extract, rebuilds what changed into a new release folder, and points the
     /// data folder's `current` at it in one step. Runs in the foreground and never serves.
     Sync(data::SyncArgs),
@@ -81,6 +120,9 @@ struct VersionArgs {
     /// server.
     #[arg(long)]
     check: bool,
+    /// Print the versions (and the `--check` answer) as JSON.
+    #[arg(long)]
+    json: bool,
 }
 
 /// The file in the current folder that is used when no settings file is named.
@@ -97,6 +139,24 @@ fn settings_path(named: Option<PathBuf>) -> Option<PathBuf> {
             .into_iter()
             .find(|path| path.is_file())
     })
+}
+
+/// Prints which settings file is in use, and why.
+fn config_path(named: Option<PathBuf>) -> ExitCode {
+    let why = if named.is_some() {
+        if std::env::var_os("WAYLINE_CONFIG").is_some() {
+            "named by --config or WAYLINE_CONFIG"
+        } else {
+            "named by --config"
+        }
+    } else {
+        "found by looking in ./wayline.toml, then /etc/wayline/wayline.toml"
+    };
+    match settings_path(named) {
+        Some(path) => show(&format!("{}\n({why})\n", path.display())),
+        None => show("none\n(no settings file found, so every setting is at its default)\n"),
+    }
+    ExitCode::SUCCESS
 }
 
 fn load_settings(path: Option<&PathBuf>) -> Result<Settings, String> {
@@ -118,7 +178,27 @@ async fn main() -> ExitCode {
             show(&wayline_server::openapi_json());
             return ExitCode::SUCCESS;
         }
+        Command::Completions { shell } => {
+            let mut command = Args::command();
+            clap_complete::generate(shell, &mut command, "wayline", &mut std::io::stdout());
+            return ExitCode::SUCCESS;
+        }
+        Command::Config(ConfigCommand::Path) => {
+            return config_path(args.config);
+        }
         Command::Version(version) => {
+            if version.json {
+                let mut out = serde_json::json!({
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "api": wayline_server::API_VERSION,
+                });
+                if version.check {
+                    let found = update::check(update::releases_url().as_deref()).await;
+                    out["update"] = serde_json::Value::String(found.message());
+                }
+                show(&format!("{out}\n"));
+                return ExitCode::SUCCESS;
+            }
             show(&format!(
                 "wayline {}\nAPI {}\n",
                 env!("CARGO_PKG_VERSION"),
@@ -151,24 +231,40 @@ async fn main() -> ExitCode {
     data::coverage_from_areas(&mut settings);
 
     match command {
-        Command::Check => {
-            let spinner = cli::ui::Spinner::start("Checking settings");
-            match build_modules(&mut settings, &Shared::new(), true).await {
+        Command::Check(check) => {
+            let quiet = check.quiet || check.json;
+            let spinner = (!quiet).then(|| cli::ui::Spinner::start("Checking settings"));
+            let result = build_modules(&mut settings, &Shared::new(), true).await;
+            if check.json {
+                let file = path.as_ref().map(|path| path.display().to_string());
+                let out = match &result {
+                    Ok(_) => serde_json::json!({"valid": true, "file": file}),
+                    Err(error) => serde_json::json!({
+                        "valid": false, "file": file, "error": error.to_string(),
+                    }),
+                };
+                show(&format!("{out}\n"));
+            }
+            match result {
                 Ok(_) => {
                     let message = match &path {
                         Some(path) => format!("{} is valid", path.display()),
                         None => "no settings file, and the defaults are valid".to_owned(),
                     };
-                    spinner.finish_ok(message, None);
+                    if let Some(spinner) = spinner {
+                        spinner.finish_ok(message, None);
+                    }
                     ExitCode::SUCCESS
                 }
                 Err(error) => {
-                    spinner.finish_err("Settings check failed", Some(&error.to_string()));
+                    if let Some(spinner) = spinner {
+                        spinner.finish_err("Settings check failed", Some(&error.to_string()));
+                    }
                     ExitCode::from(2)
                 }
             }
         }
-        Command::Doctor => doctor::run(settings, path.as_deref()).await,
+        Command::Doctor(doctor_args) => doctor::run(settings, path.as_deref(), &doctor_args).await,
         Command::Data(DataCommand::Sync(sync)) => {
             data::run(&settings.data, &settings.update.service, &sync)
         }
@@ -440,7 +536,7 @@ mod tests {
         ] {
             let args = Args::try_parse_from(list).expect("valid arguments");
             assert_eq!(args.config.as_deref(), Some("a.toml".as_ref()));
-            assert!(matches!(args.command, Some(Command::Check)));
+            assert!(matches!(args.command, Some(Command::Check(_))));
         }
     }
 
@@ -487,6 +583,22 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn scripting_options_parse() {
+        for words in [
+            &["wayline", "completions", "bash"][..],
+            &["wayline", "config", "path"],
+            &["wayline", "doctor", "--json", "--strict"],
+            &["wayline", "check", "--quiet"],
+            &["wayline", "check", "--json"],
+            &["wayline", "version", "--json", "--check"],
+        ] {
+            assert!(Args::try_parse_from(words).is_ok(), "{words:?}");
+        }
+        assert!(Args::try_parse_from(["wayline", "check", "--quiet", "--json"]).is_err());
+        assert!(Args::try_parse_from(["wayline", "completions", "nope"]).is_err());
+    }
+
     #[test]
     fn finds_only_a_valid_current_release() {
         let folder = std::env::temp_dir().join(format!(
