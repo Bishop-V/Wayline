@@ -1,6 +1,7 @@
 //! Mends what the data leaves uneven on bridges: a jog where two tiles cut an outline a little
-//! differently, a step where a road changes width, a wedge of bare deck where a road forks, and
-//! the arm of an outline whose road is missing from the data.
+//! differently, a step where a road changes width, bare deck between roads that fork or beside a
+//! road, a narrow slot between two roads, and the arm of an outline whose road is missing from
+//! the data.
 
 use std::collections::BTreeMap;
 
@@ -8,8 +9,8 @@ use crate::{
     Deck, Edge, Line, Point, Shape, Street, Ways,
     deck::apart,
     plane::{
-        Cutter, Measured, closed, difference, grow, intersection, length, line_length, smooth,
-        start, stroke, sub, union, unit,
+        Cutter, Measured, area, closed, difference, grow, grow_flat, intersection, length,
+        line_length, smooth, start, stroke, sub, union, unit,
     },
 };
 
@@ -27,6 +28,10 @@ const FORK: f64 = 3.0;
 const WALL: f64 = 1.2;
 /// A deck that runs along a wall for this long meets the building there.
 const ALONGSIDE: f64 = 6.0;
+/// Bare deck narrower than this beside a road is road too.
+const SLIVER: f64 = 1.0;
+/// Smaller bits of it than this, in square metres, are left alone.
+const CRUMB: f64 = 0.5;
 /// Road ends this near to another road join it.
 const JOINS: f64 = 0.8;
 /// A change of width is spread over this many metres for each metre of it.
@@ -187,8 +192,65 @@ fn eased(one: &Street, other: &Street) -> Option<Shape> {
     Some(vec![right])
 }
 
-/// The road surface to add on whole bridges, a level at a time: the run from one width to
-/// another, and the ground between two roads where they fork.
+/// Paves between the roads of whole bridges, a level at a time, wherever they are close: the
+/// wedge where they fork or join, however their lines were mapped. A narrow slot in the outline
+/// there is filled in as well, so an opening starts with a round nose where the roads part.
+/// Returns what was paved at each level.
+pub(crate) fn between(
+    decks: &[Deck],
+    level: &[u8],
+    covered: &mut Vec<Shape>,
+) -> BTreeMap<u8, Vec<Shape>> {
+    let mut out: BTreeMap<u8, Vec<Shape>> = BTreeMap::new();
+    if covered.is_empty() {
+        return out;
+    }
+    let near = closed(covered, FORK, NOSE);
+    for &at in level {
+        out.entry(at).or_insert_with(|| {
+            let on = decks.iter().zip(level).filter(|(_, other)| **other == at);
+            let roads = streets(&on.map(|(deck, _)| deck.clone()).collect::<Vec<_>>());
+            let mut gores = intersection(&difference(&closed(&roads, FORK, NOSE), &roads), &near);
+            // Closing leaves hairs along every edge it moves out and back: thousands of them.
+            gores.retain(|part| area(part) > CRUMB);
+            gores
+        });
+    }
+    let filled: Vec<Shape> = out.values().flatten().cloned().collect();
+    if !filled.is_empty() {
+        covered.extend(filled);
+        *covered = union(covered);
+    }
+    out
+}
+
+/// The strips of a whole bridge left bare beside its roads that are too thin to be anything: they
+/// are road, and the edge is right beside it.
+pub(crate) fn slivers(decks: &[Deck], paved: &[Shape], covered: &Vec<Shape>) -> Vec<Shape> {
+    let mut roads = streets(decks);
+    // Paving leaves specks of its own. Joining hundreds of them makes tens of thousands of points.
+    roads.extend(paved.iter().filter(|part| area(part) > CRUMB).cloned());
+    let roads = union(&roads);
+    let mut bare = difference(covered, &roads);
+    // Specks too small to matter are costly to shrink, and can stall it.
+    bare.retain(|part| area(part) > CRUMB);
+    // What stays of the bare deck shrunk by half a sliver, worked out from the outline and the
+    // roads: shrinking the ragged bare deck itself is slow, and can stall.
+    let half = SLIVER / 2.0;
+    let mut core = difference(&grow_flat(covered, -half), &grow_flat(&roads, half));
+    core.retain(|part| area(part) > CRUMB);
+    // Its many tiny steps make growing it back slow.
+    smooth(&mut core, 0.05);
+    let wide = grow_flat(&core, half + 0.05);
+    let beside = grow_flat(&roads, 0.1);
+    difference(&bare, &wide)
+        .into_iter()
+        .filter(|part| area(part) > CRUMB && !intersection(&vec![part.clone()], &beside).is_empty())
+        .collect()
+}
+
+/// The road surface to add where one road carries on or forks from another: the run from one width
+/// to the other, and the ground between them.
 pub(crate) fn paving(decks: &[Deck], level: &[u8], covered: &[Shape]) -> BTreeMap<u8, Vec<Shape>> {
     let covered: Vec<Shape> = covered.to_vec();
     let mut out: BTreeMap<u8, Vec<Shape>> = BTreeMap::new();
@@ -223,7 +285,7 @@ pub(crate) fn paving(decks: &[Deck], level: &[u8], covered: &[Shape]) -> BTreeMa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Point, Styled, plane::area};
+    use crate::{Point, Styled};
 
     fn deck(line: &[Point], width: f64) -> Deck {
         Deck {
@@ -354,5 +416,40 @@ mod tests {
             [20.0, 30.0],
         ]));
         assert_eq!(off_walls(edge, &deck, &under).len(), 1);
+    }
+
+    #[test]
+    fn a_wedge_between_two_roads_is_paved_though_neither_ends_on_the_other() {
+        // Two roads mapped side by side, parting: a metre apart at one end and 9 m at the other.
+        let decks = [
+            deck(&[[0.0, 0.0], [80.0, 0.0]], 6.0),
+            deck(&[[0.0, 7.0], [80.0, 15.0]], 6.0),
+        ];
+        // The outline has a slot between them that runs most of the way back.
+        let mut covered = union(&vec![
+            vec![vec![[0.0, -3.0], [80.0, -3.0], [80.0, 3.2], [0.0, 3.2]]],
+            vec![vec![[0.0, 3.8], [80.0, 11.8], [80.0, 18.0], [0.0, 10.0]]],
+            vec![vec![[0.0, 3.0], [8.0, 3.0], [8.0, 4.8], [0.0, 4.0]]],
+        ]);
+        let added = between(&decks, &[0, 0], &mut covered);
+        let gore = union(&added[&0]);
+        // 20 m along the roads are 3 m apart, and 70 m along 8 m.
+        let near = outline(&[[19.0, 4.0], [21.0, 4.0], [21.0, 5.0], [19.0, 5.0]]);
+        let far = outline(&[[69.0, 6.0], [71.0, 6.0], [71.0, 7.0], [69.0, 7.0]]);
+        assert!(total(&intersection(&gore, &near)) > 1.9, "{gore:?}");
+        assert!(total(&intersection(&covered, &near)) > 1.9, "{covered:?}");
+        assert!(total(&intersection(&covered, &far)) < 0.1, "{covered:?}");
+    }
+
+    #[test]
+    fn a_strip_too_thin_to_be_a_sidewalk_is_road() {
+        let decks = [deck(&[[0.0, 0.0], [80.0, 0.0]], 8.0)];
+        // Half a metre beyond the road on one side, and three on the other.
+        let covered = outline(&[[0.0, -4.5], [80.0, -4.5], [80.0, 7.0], [0.0, 7.0]]);
+        let thin = slivers(&decks, &[], &covered);
+        let rim = outline(&[[20.0, -4.5], [60.0, -4.5], [60.0, -4.0], [20.0, -4.0]]);
+        let walk = outline(&[[20.0, 4.5], [60.0, 4.5], [60.0, 6.5], [20.0, 6.5]]);
+        assert!(total(&intersection(&thin, &rim)) > 19.0, "{thin:?}");
+        assert!(total(&intersection(&thin, &walk)) < 0.1, "{thin:?}");
     }
 }

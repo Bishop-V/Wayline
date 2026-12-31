@@ -725,6 +725,20 @@ fn carrying(outline: Shape, ways: &Ways, decks: &[Deck]) -> Vec<Shape> {
     all
 }
 
+/// Adds road to the first street on a bridge at this level, or as one of its own without edges.
+fn pave(out: &mut Vec<Bridge>, level: u8, shape: Vec<Shape>) {
+    if let Some(bridge) = out.iter_mut().find(|bridge| bridge.level == level) {
+        bridge.shape.extend(shape);
+        bridge.shape = union(&bridge.shape);
+    } else {
+        out.push(Bridge {
+            level,
+            edge: Vec::new(),
+            shape: union(&shape),
+        });
+    }
+}
+
 /// The bridges: whole ones, the paths on them, and the streets on bridges, the lowest first.
 pub(crate) struct Bridges {
     pub span: Vec<Span>,
@@ -761,7 +775,25 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         .flat_map(|outline| carrying(outline, ways, &decks))
         .collect();
     high.extend(high_paths);
-    let covered = closed(&high);
+    // Which passes over which goes by the lanes as mapped, not by ends that slant into others.
+    let under: Vec<Vec<usize>> = mapped_as
+        .iter()
+        .map(|one| {
+            let others = mapped_as.iter().enumerate();
+            let below = others
+                .filter(|(_, other)| !joint::one_surface(one, other) && passes_over(one, other));
+            below.map(|(at, _)| at).collect()
+        })
+        .collect();
+    let mut level = vec![0_u8; decks.len()];
+    for _ in 0..LEVELS {
+        for (at, below) in under.iter().enumerate() {
+            let highest = below.iter().map(|other| level[*other] + 1).max();
+            level[at] = highest.unwrap_or(0).min(LEVELS);
+        }
+    }
+    let mut covered = closed(&high);
+    let gores = mend::between(&decks, &level, &mut covered);
     let carried = Cutter::new(&grow(&covered, 0.2));
     let (joins, mut walkway) = paths(ways, &low, &covered);
     let below = Below {
@@ -826,23 +858,6 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     let mut span = spans(true, &lower, &covered);
     span.extend(spans(false, &covered, &lower));
     let landings = Cutter::new(&landings);
-    // Which passes over which goes by the lanes as mapped, not by ends that slant into others.
-    let under: Vec<Vec<usize>> = mapped_as
-        .iter()
-        .map(|one| {
-            let others = mapped_as.iter().enumerate();
-            let below = others
-                .filter(|(_, other)| !joint::one_surface(one, other) && passes_over(one, other));
-            below.map(|(at, _)| at).collect()
-        })
-        .collect();
-    let mut level = vec![0_u8; decks.len()];
-    for _ in 0..LEVELS {
-        for (at, below) in under.iter().enumerate() {
-            let highest = below.iter().map(|other| level[*other] + 1).max();
-            level[at] = highest.unwrap_or(0).min(LEVELS);
-        }
-    }
     let mut out: Vec<Bridge> = Vec::new();
     for (at, deck) in decks.iter().enumerate() {
         let mut open: Vec<Shape> = Vec::new();
@@ -875,13 +890,17 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
             shape,
         });
     }
-    // What the streets don't cover by themselves, where one carries on or forks from another.
-    for (level, shape) in mend::paving(&decks, &level, &covered) {
-        out.push(Bridge {
-            level,
-            edge: Vec::new(),
-            shape: union(&shape),
-        });
+    // What the streets don't cover by themselves: between them, beside them, and where one
+    // carries on or forks from another.
+    let mut bare = mend::paving(&decks, &level, &covered);
+    for (level, shape) in gores {
+        bare.entry(level).or_default().extend(shape);
+    }
+    let paved: Vec<Shape> = bare.values().flatten().cloned().collect();
+    let thin = mend::slivers(&decks, &paved, &covered);
+    bare.entry(0).or_default().extend(thin);
+    for (level, shape) in bare.into_iter().filter(|(_, shape)| !shape.is_empty()) {
+        pave(&mut out, level, shape);
     }
     out.sort_by_key(|bridge| bridge.level);
     joint::stitch(&mut out);
