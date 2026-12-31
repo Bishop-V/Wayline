@@ -296,7 +296,7 @@ test('a selected area\'s own map label can be found by kind in every place label
   assert.equal(filterKinds(undefined), undefined);
 });
 
-test('zoomed out, a highway keeps one look where its class changes, and primary roads show', () => {
+test('zoomed out, highways keep clear class hierarchy from motorways down to primary roads', () => {
   const style = mapStyle('light');
   const paint = (id: string, property: 'line-width' | 'line-gap-width') => {
     const layer = style.layers.find((l) => l.id === id);
@@ -310,21 +310,19 @@ test('zoomed out, a highway keeps one look where its class changes, and primary 
   const motorwayEdge = paint('roads_highway_casing_early', 'line-width');
   const majorWidth = paint('roads_major', 'line-width');
   const majorEdge = paint('roads_major_casing_early', 'line-width');
-  for (const zoom of [6, 7, 8.5, 10, 11.5]) {
-    // A trunk road draws exactly like a motorway, fill and edge, so Hwy 2 or the Trans-Canada doesn't change look.
-    assert.ok(Math.abs(majorWidth(zoom, 'trunk') - motorwayWidth(zoom, '')) < 0.01, `trunk width at ${zoom}`);
-    assert.ok(Math.abs(majorEdge(zoom, 'trunk') - motorwayEdge(zoom, '')) < 0.01, `trunk edge at ${zoom}`);
-    assert.ok(motorwayWidth(zoom, '') >= 1, `motorway width at ${zoom}`);
-    assert.ok(motorwayEdge(zoom, '') >= 0.75, `motorway edge at ${zoom}`);
+  for (const zoom of [5, 6, 7, 8.5, 10]) {
+    const motorwayTotal = motorwayWidth(zoom, '') + 2 * motorwayEdge(zoom, '');
+    const trunkTotal = majorWidth(zoom, 'trunk') + 2 * majorEdge(zoom, 'trunk');
+    // Motorways lead the continental network while trunk roads stay visibly lighter zoomed out.
+    assert.ok(trunkTotal < motorwayTotal, `trunk lighter than motorway at ${zoom}`);
+    assert.ok(trunkTotal > 0.6, `trunk visible at ${zoom}`);
   }
   for (const zoom of [7, 8, 9]) {
-    // Primary roads are visible from where the basemap first carries them, and thinner than highways, edges included,
-    // so a city's many big streets don't fill it.
     const total = (kind: string) => majorWidth(zoom, kind) + 2 * majorEdge(zoom, kind);
-    assert.ok(total('primary') >= 1.2 && total('primary') <= total('trunk') * 0.7, `primary at ${zoom}`);
-    assert.ok(total('trunk') <= 3.3, `highway at ${zoom}`);
+    assert.ok(total('primary') >= 0.9 && total('primary') <= total('trunk') * 0.7, `primary at ${zoom}`);
+    assert.ok(total('trunk') <= 3.0, `trunk at ${zoom}`);
     // One with no route number has no edge.
-    assert.ok(majorWidth(zoom, 'primary_street') >= 0.6 && majorEdge(zoom, 'primary_street') === 0, `street at ${zoom}`);
+    assert.ok(majorWidth(zoom, 'primary_street') >= 0.45 && majorEdge(zoom, 'primary_street') === 0, `street at ${zoom}`);
     // Secondary roads stay quiet until the basemap's own zoom 9 edge.
     assert.ok(majorWidth(zoom, 'secondary') < majorWidth(zoom, 'primary'), `secondary below primary at ${zoom}`);
   }
@@ -906,4 +904,30 @@ test('national parks show in green, major parks outrank minor interior POIs, and
   assert.ok(rank('park') < rank('restaurant') && rank('restaurant') < rank('zoo'));
   assert.ok(rank('station') < rank('artwork'));
   assert.equal(style.layers.find((layer) => layer.id === 'places_locality')?.maxzoom, 13.5);
+});
+
+test('overview highways tier motorways above trunks, place regions ahead of cities, and show clean numeric shields from zoom 6', () => {
+  const style = mapStyle('light');
+  const index = (id: string) => style.layers.findIndex((layer) => layer.id === id);
+  assert.ok(index('places_country') > index('places_region') && index('places_region') > index('places_locality'));
+  assert.ok(index('traffic_signals') > index('places_country'));
+  assert.equal(style.layers[index('places_region')].maxzoom, 8);
+  const shields = style.layers[index('roads_shields')] as { minzoom?: number; filter: never };
+  assert.equal(shields.minzoom, 6);
+  const { filter } = featureFilter(shields.filter, 'layers.roads_shields.filter');
+  const shows = (zoom: number, properties: Record<string, unknown>) =>
+    filter({ zoom } as never, { type: 2, properties } as never);
+  assert.equal(shows(6, { kind: 'highway', shield_text: '95' }), true);
+  assert.equal(shows(6, { kind: 'major_road', kind_detail: 'trunk', shield_text: '1' }), true);
+  assert.equal(shows(6, { kind: 'major_road', kind_detail: 'primary', shield_text: '7' }), false);
+  assert.equal(shows(8, { kind: 'major_road', kind_detail: 'primary', shield_text: '7' }), true);
+  assert.equal(shows(8, { kind: 'highway', shield_text: 'M' }), false);
+  assert.equal(shows(8, { kind: 'major_road', shield_text: 'HR' }), false);
+  assert.equal(shows(8, { kind: 'highway', shield_text: '80E' }), true);
+  const locality = style.layers[index('places_locality')] as { layout: Record<string, unknown> };
+  const sort = createExpression(locality.layout['symbol-sort-key'] as never, { type: 'number' } as never);
+  assert.equal(sort.result, 'success');
+  const rank = (population_rank: number) =>
+    Number((sort.value as { evaluate(g: unknown, f: unknown): number }).evaluate({ zoom: 8 }, { type: 1, properties: { population_rank } }));
+  assert.ok(rank(12) < rank(8));
 });

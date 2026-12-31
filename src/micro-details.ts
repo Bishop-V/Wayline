@@ -496,6 +496,11 @@ function bikeParkingGroundLayers(palette: MicroColors): LayerSpecification[] {
   ];
 }
 
+// A planter mapped as a line is a row of boxes, not one long hedge. Dashes are counted in line
+// widths, so the edge's are shorter by how much wider it is, and both break in the same places.
+const planterDashes = [1.7, 0.7];
+const planterEdgeDashes = [1, 0.41];
+
 function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
   const edgeColor: ExpressionSpecification = ['match', ['get', 'material'],
     'wood', palette.material.wood,
@@ -538,10 +543,11 @@ function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.planter,
       filter: ['all', isMicro('planter'), isLine],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      layout: { 'line-join': 'round' },
       paint: {
         'line-color': edgeColor,
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 4.2, 19, 9.5, 20, 17],
+        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 3.4, 19, 7.5, 20, 13],
+        'line-dasharray': planterEdgeDashes,
         'line-opacity': fade(microDetailZoom.planter),
       },
     },
@@ -551,10 +557,11 @@ function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.planter,
       filter: ['all', isMicro('planter'), isLine],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      layout: { 'line-join': 'round' },
       paint: {
         'line-color': lineFill,
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 2.2, 19, 5.5, 20, 10.5],
+        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 2, 19, 4.4, 20, 8],
+        'line-dasharray': planterDashes,
         'line-opacity': fade(microDetailZoom.planter),
       },
     },
@@ -607,20 +614,6 @@ function speedBumpGroundLayers(palette: MicroColors): LayerSpecification[] {
       paint: { 'fill-color': palette.bumpTableFill, 'fill-opacity': fade(microDetailZoom.speedBump) },
     },
     {
-      id: 'micro_speed_bumps_area_edge',
-      type: 'line',
-      source: microDetailsSource,
-      minzoom: microDetailZoom.speedBump,
-      filter: ['all', isMicro('speed_bump'), isArea],
-      layout: { 'line-join': 'round' },
-      paint: {
-        'line-color': palette.bumpTableEdge,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 17.5, 1, 19, 1.8, 20, 2.6],
-        'line-dasharray': [2, 1.2],
-        'line-opacity': fade(microDetailZoom.speedBump),
-      },
-    },
-    {
       id: 'micro_speed_bumps_line',
       type: 'line',
       source: microDetailsSource,
@@ -628,9 +621,9 @@ function speedBumpGroundLayers(palette: MicroColors): LayerSpecification[] {
       filter: ['all', isMicro('speed_bump'), isLine],
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: {
-        'line-color': ['case', ['==', ['get', 'style'], 'rumble_strip'], palette.bumpYellow, palette.bumpTableEdge],
+        'line-color': palette.bumpTableFill,
         'line-width': ['interpolate', ['linear'], ['zoom'], 17.5, 2.2, 19, 3.6, 20, 5.2],
-        'line-dasharray': ['case', ['==', ['get', 'style'], 'rumble_strip'], ['literal', [0.7, 0.9]], ['literal', [1.4, 0.8]]],
+        'line-dasharray': ['case', ['==', ['get', 'style'], 'rumble_strip'], ['literal', [0.3, 0.6]], ['literal', [1, 0]]],
         'line-opacity': fade(microDetailZoom.speedBump),
       },
     },
@@ -784,7 +777,8 @@ function speedBumpSymbolLayer(): LayerSpecification {
     type: 'symbol',
     source: microDetailsSource,
     minzoom: microDetailZoom.speedBump,
-    filter: ['all', isMicro('speed_bump'), isPoint],
+    // The street tiles draw the rest as bands on the road. A dip is no bump, so it keeps its sign.
+    filter: ['all', isMicro('speed_bump'), isPoint, ['==', ['get', 'style'], 'dip']],
     layout: {
       ...commonSymbolLayout,
       'icon-image': bumpIcon,

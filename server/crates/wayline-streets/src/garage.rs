@@ -2,8 +2,9 @@
 //! under the building, fading out from the road's colour.
 
 use crate::{
-    Garage, Line, Point, Shape, Street, Ways,
-    plane::{Cutter, Measured, along, intersection, length, stroke, sub, union, unit},
+    Deck, Garage, Line, Point, Shape, Street, Ways,
+    deck::apart,
+    plane::{Cutter, Measured, along, grow, intersection, length, stroke, sub, union, unit},
 };
 
 /// A lane passes through an entrance when it is this close.
@@ -106,16 +107,26 @@ fn slice(part: &Line, width: f64, drawn: &mut [Vec<Shape>; STEPS]) {
     }
 }
 
-pub(crate) fn entrances(ways: &Ways) -> Entrances {
+/// Whether an entrance is out of sight under a bridge: `over` covers it, and no lane on a bridge
+/// leads to it.
+fn hidden(garage: &Garage, over: &Cutter, ways: &Ways) -> bool {
+    let up = |deck: &Deck| apart(garage.at, &deck.street.line) < MEETS;
+    over.holds(garage.at) && !ways.decks.iter().any(up)
+}
+
+/// The entrances that can be seen. `bridges` is what the bridges cover.
+pub(crate) fn entrances(ways: &Ways, bridges: &Vec<Shape>) -> Entrances {
     let mut out = Entrances::default();
     if ways.garages.is_empty() {
         return out;
     }
+    // A wall under a bridge's edge is as good as under it.
+    let over = Cutter::new(&grow(bridges, 1.5));
     let rings = ways.buildings.iter().map(|ring| vec![ring.clone()]);
     let walls = union(&rings.collect());
     let inside = Cutter::new(&walls);
     let mut drawn: [Vec<Shape>; STEPS] = Default::default();
-    for garage in &ways.garages {
+    for garage in ways.garages.iter().filter(|g| !hidden(g, &over, ways)) {
         let own = |p: &Point| length(sub(*p, garage.at)) < OWN_SIGN;
         if !ways.car_parks.iter().any(own) {
             out.signs.push(garage.at);

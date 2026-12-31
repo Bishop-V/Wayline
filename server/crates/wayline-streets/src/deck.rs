@@ -36,6 +36,8 @@ const CARRIES: f64 = 10.0;
 const SHARE: f64 = 1.0 / 3.0;
 /// It does so in this many steps, too many to see them.
 pub(crate) const STEPS: u8 = 16;
+/// An edge that has turned this far, as a cosine, has turned a corner.
+const CORNER: f64 = 0.766;
 
 /// How wide the map draws a sidewalk on a bridge.
 const SIDEWALK_BAND: f64 = 2.8;
@@ -372,15 +374,39 @@ fn edges(side: &Line, landings: &Cutter) -> Vec<Edge> {
         // An end of the side itself is where the edge of another bridge carries on.
         let cut = [from > 0.01, to < measured.total() - 0.01];
         let fade = FADE.min((to - from) * SHARE);
+        let line = measured.between(from, to);
         Edge {
-            line: measured.between(from, to),
-            fades: cut.map(|cut| if cut { fade } else { 0.0 }),
+            fades: fades(&line, cut, fade),
+            line,
         }
     };
     parts
         .map(edge)
         .filter(|edge| edge.line.len() >= 2)
         .collect()
+}
+
+/// How far an edge fades in from each end that is `cut` off at the ground. Each step is drawn by
+/// itself, so a fade round a corner leaves its shadow in spikes: it stops short of the first one,
+/// which is then inside the unfaded piece, its two sides joined.
+fn fades(line: &Line, cut: [bool; 2], most: f64) -> [f64; 2] {
+    let back: Line = line.iter().rev().copied().collect();
+    let runs = [run(line), run(&back)];
+    [0, 1].map(|end| {
+        let fade = most.min(runs[end] - 1.0);
+        // Under a metre, the steps would be specks of their own.
+        if cut[end] && fade >= 1.0 { fade } else { 0.0 }
+    })
+}
+
+/// How far a line runs from its start before it turns a corner.
+fn run(line: &[Point]) -> f64 {
+    let ways = line.windows(2).map(|s| sub(s[1], s[0]));
+    let Some(first) = ways.clone().find_map(unit) else {
+        return 0.0;
+    };
+    let straight = |way: &Point| unit(*way).is_none_or(|way| dot(way, first) > CORNER);
+    ways.take_while(straight).map(length).sum()
 }
 
 impl Edge {
@@ -481,8 +507,9 @@ fn around(ring: &Line, open: &Cutter, joins: &Cutter, most: f64) -> Vec<Edge> {
     let edge = |line: Line| {
         let whole = length(sub(line[0], line[line.len() - 1])) < 0.01;
         let fade = most.min(line_length(&line) * SHARE);
+        let cut = ends(&line).map(|p| !whole && !joins.holds(p));
         Edge {
-            fades: ends(&line).map(|p| if whole || joins.holds(p) { 0.0 } else { fade }),
+            fades: fades(&line, cut, fade),
             line,
         }
     };
@@ -743,6 +770,13 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     };
     rail(&mut walkway, &taken(&decks, &mapped), &below);
     let outlines = union(&mapped);
+    let walls = Cutter::new(&union(
+        &ways
+            .buildings
+            .iter()
+            .map(|ring| vec![ring.clone()])
+            .collect(),
+    ));
     let mut ramps = landings.clone();
     ramps.extend(down.iter().filter_map(|street| foot(&street.line, FOOT)));
     let mut open = ramps.clone();
@@ -776,12 +810,14 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
             let open = open.as_ref();
             let edge = |ring| around(ring, open.unwrap_or(&all_open), &met, most);
             let own = vec![shape.clone()];
+            let inside = Cutter::new(&own);
+            let meeting = |edge| mend::off_walls(edge, &inside, &walls);
             Span {
                 low,
                 narrow,
                 outlined: total(&intersection(&own, &outlines)) > total(&own) / 2.0,
                 over: below.under(&own),
-                edge: shape.iter().flat_map(edge).collect(),
+                edge: shape.iter().flat_map(edge).flat_map(meeting).collect(),
                 shape: vec![shape.clone()],
             }
         };
@@ -854,5 +890,25 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
         walkway,
         bridge: out,
         open: open_areas,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fade_stops_where_the_edge_turns_a_corner() {
+        let side = vec![[0.0, 0.0], [6.0, 0.0], [6.0, 60.0]];
+        let ground = vec![vec![vec![
+            [-5.0, -2.0],
+            [1.0, -2.0],
+            [1.0, 2.0],
+            [-5.0, 2.0],
+        ]]];
+        let edges = edges(&side, &Cutter::new(&ground));
+        assert_eq!(edges.len(), 1);
+        let [from, to] = edges[0].fades;
+        assert!((from - 4.0).abs() < 0.1 && to == 0.0, "{from} {to}");
     }
 }
