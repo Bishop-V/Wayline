@@ -793,6 +793,35 @@ fn a_kerb_for_people_is_in_the_middle_of_the_crosswalk_it_is_for() {
 }
 
 #[test]
+fn a_lane_that_slants_over_a_wide_sidewalk_has_a_lowered_kerb_all_the_way() {
+    let wide = |line: &[[f64; 2]], width| Street {
+        line: line.to_vec(),
+        width,
+    };
+    // A side lane from one street to another, past the corner where their sidewalks meet.
+    let drawn = shapes(&Ways {
+        streets: vec![
+            wide(&[[24.5, 24.7], [-60.0, -61.0]], 12.0),
+            wide(&[[-1.4, -1.6], [33.3, -37.2]], 11.7),
+        ],
+        sidewalks: vec![
+            walk(&[[45.2, 24.7], [18.9, -2.7], [19.7, -7.0], [70.3, -59.8]]),
+            walk(&[[8.4, -3.5], [11.1, -0.8]]),
+            walk(&[[14.2, -1.8], [11.1, -0.8], [9.7, 1.0]]),
+        ],
+        lanes: vec![wide(
+            &[[14.2, -17.5], [15.0, -6.4], [18.5, 6.4], [36.2, 24.7]],
+            4.7,
+        )],
+        ..Ways::default()
+    });
+    let kerb = Cutter::new(&drawn.kerb);
+    for y in [-9.0, -6.9, -4.5] {
+        assert!(kerb.holds([15.0, y]), "{y}");
+    }
+}
+
+#[test]
 fn a_lane_under_a_building_has_no_lowered_kerb() {
     let mut ways = crossroads(2.0);
     ways.lanes.push(Street {

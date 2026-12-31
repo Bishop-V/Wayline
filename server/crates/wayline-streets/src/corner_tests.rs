@@ -147,3 +147,30 @@ fn a_lane_leaving_a_street_end_sideways_makes_one_square_corner() {
     assert!(road.holds([1.8, -2.5]));
     assert!(!road.holds([3.2, -2.5]));
 }
+
+#[test]
+fn a_street_end_is_one_whether_its_lines_come_twice_or_cut() {
+    let street = |line: &[[f64; 2]], width| Street {
+        line: line.to_vec(),
+        width,
+    };
+    let end = street(&[[-30.0, 0.0], [0.0, 0.0]], 7.0);
+    let road = |streets, lanes| {
+        let drawn = shapes(&Ways {
+            streets,
+            lanes,
+            ..Ways::default()
+        });
+        Cutter::new(&drawn.road).holds([1.8, -2.5])
+    };
+    // The same street from two tiles still ends there.
+    let lane = street(&[[0.0, 0.0], [0.0, 20.0]], 4.7);
+    assert!(road(vec![end.clone(), end.clone()], vec![lane]));
+    // A lane that goes on past the end does not turn a corner there, in one line or two.
+    let whole = vec![street(&[[0.0, -20.0], [0.0, 20.0]], 4.7)];
+    let cut = vec![
+        street(&[[0.0, -20.0], [0.0, 0.0]], 4.7),
+        street(&[[0.0, 0.0], [0.0, 20.0]], 4.7),
+    ];
+    assert_eq!(road(vec![end.clone()], whole), road(vec![end], cut));
+}
