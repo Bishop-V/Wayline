@@ -410,6 +410,32 @@ fn middles(lines: &[Line]) -> Vec<Line> {
     out
 }
 
+/// Clips a bike path only where non-parallel (crossing) streets cross it, so a separated bike lane
+/// that runs parallel inside a street's fixed drawn width keeps its full band along the block.
+fn clip_cycle(line: &Line, streets: &[Street], street_near: &Near) -> Vec<Line> {
+    let mut parts = Vec::new();
+    for step in line.windows(2) {
+        let [p0, p1] = [step[0], step[1]];
+        let span = sub(p1, p0);
+        let len = length(span);
+        let Some(way) = unit(span) else {
+            continue;
+        };
+        let mid = along(p0, span, 0.5);
+        let cross_shapes: Vec<Shape> = street_near
+            .around(mid, len / 2.0 + 10.0)
+            .filter(|(a, b, _)| unit(sub(*b, *a)).is_some_and(|dir| dot(dir, way).abs() < 0.7))
+            .flat_map(|(a, b, at)| stroke(&vec![*a, *b], streets[*at].width))
+            .collect();
+        if cross_shapes.is_empty() {
+            parts.push(vec![p0, p1]);
+        } else {
+            parts.extend(Cutter::new(&union(&cross_shapes)).clip(&[p0, p1], false));
+        }
+    }
+    run_on(parts.into_iter())
+}
+
 /// The paths outside the roadbed and off the paved squares.
 fn footpaths(
     ways: &Ways,
@@ -419,22 +445,31 @@ fn footpaths(
     squared: &Squared,
     hidden: &Cutter,
 ) -> Vec<Path> {
+    let mut street_near = Near::default();
+    if ways.paths.iter().any(|path| path.footing == Footing::Cycle) {
+        for (at, street) in ways.streets.iter().enumerate() {
+            street_near.add_line(&street.line, at);
+        }
+    }
     ways.paths
         .iter()
         .flat_map(|path| {
-            let line = if path.footing == Footing::Cycle {
-                path.line.clone()
+            let lines: Vec<Line> = if path.footing == Footing::Cycle {
+                clip_cycle(&path.line, &ways.streets, &street_near)
+                    .into_iter()
+                    .flat_map(|line| squared.outside(&line))
+                    .collect()
             } else {
-                curbs.joined(&path.line, &walks.near)
+                bed.clip(&curbs.joined(&path.line, &walks.near), false)
+                    .into_iter()
+                    .flat_map(|line| squared.showing(&line, hidden))
+                    .collect()
             };
-            bed.clip(&line, false)
-                .into_iter()
-                .flat_map(|line| squared.showing(&line, hidden))
-                .map(|line| Path {
-                    line,
-                    footing: path.footing,
-                    surface: None,
-                })
+            lines.into_iter().map(|line| Path {
+                line,
+                footing: path.footing,
+                surface: None,
+            })
         })
         .filter(|path| line_length(&path.line) > 0.5)
         .collect()
@@ -802,11 +837,11 @@ pub fn shapes(ways: &Ways) -> Shapes {
     } = roadbed::roadbed(ways);
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
-    let crossing = crossing::crossings(ways, &Cutter::new(&road));
-    // One with no paint is only shown, faintly: nothing is built for it.
-    let (unmarked, crossing): (Vec<_>, Vec<_>) = crossing
+    let all_crossings = crossing::crossings(ways, &Cutter::new(&road));
+    // Unmarked and bike crossings don't trigger pedestrian sidewalk carrying or kerb ramps.
+    let (other_crossings, crossing): (Vec<_>, Vec<_>) = all_crossings
         .into_iter()
-        .partition(|crossing| crossing.style.as_deref() == Some("none"));
+        .partition(|crossing| matches!(crossing.style.as_deref(), Some("none" | "cycle")));
     let ends = crossing::walked_to(ways, &crossing);
     let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
@@ -868,7 +903,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         square: plaza::squares(&ways.squares, &solid, &paved, &path),
         edge: edges(&paved, &solid),
         path,
-        crossing: crossing.into_iter().chain(unmarked).collect(),
+        crossing: crossing.into_iter().chain(other_crossings).collect(),
         lane: lane_ground(ways, &road, &paved),
         kerb: lowered.kerb,
         slope: lowered.slope,

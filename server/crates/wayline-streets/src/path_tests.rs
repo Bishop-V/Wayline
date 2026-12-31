@@ -295,3 +295,88 @@ fn a_bike_lane_well_inside_the_road_does_not_detach_a_normal_curb_sidewalk() {
     let paved = crate::plane::Cutter::new(&paved);
     assert!(paved.holds([0.0, curb + 0.1]), "normal curb sidewalk snaps");
 }
+
+#[test]
+fn a_parallel_bike_lane_inside_a_streets_drawn_width_stays_drawn_and_stops_at_cross_streets() {
+    let width = 12.0;
+    let drawn = shapes(&Ways {
+        streets: vec![
+            crate::Street {
+                line: vec![[-60.0, 0.0], [60.0, 0.0]],
+                width,
+            },
+            crate::Street {
+                line: vec![[0.0, -60.0], [0.0, 60.0]],
+                width,
+            },
+        ],
+        paths: vec![Path {
+            // Parallel to the east-west street and inside its 6.0 m drawn half-width.
+            line: vec![[-60.0, 4.8], [60.0, 4.8]],
+            footing: Footing::Cycle,
+            surface: None,
+        }],
+        ..Ways::default()
+    });
+    let cycle_paths: Vec<_> = drawn
+        .path
+        .iter()
+        .filter(|path| path.footing == Footing::Cycle)
+        .collect();
+    assert_eq!(cycle_paths.len(), 2, "kept on both sides of cross street");
+    let min_x = |p: &Path| p.line.iter().map(|pt| pt[0]).fold(f64::MAX, f64::min);
+    let max_x = |p: &Path| p.line.iter().map(|pt| pt[0]).fold(f64::MIN, f64::max);
+    assert!(
+        cycle_paths
+            .iter()
+            .any(|p| min_x(p) <= -59.0 && (max_x(p) + 6.0).abs() < 0.5),
+        "left block kept up to cross-street curb"
+    );
+    assert!(
+        cycle_paths
+            .iter()
+            .any(|p| (min_x(p) - 6.0).abs() < 0.5 && max_x(p) >= 59.0),
+        "right block kept from cross-street curb"
+    );
+    assert!(
+        drawn
+            .crossing
+            .iter()
+            .any(|c| c.style.as_deref() == Some("cycle")),
+        "implicit bike crossing emitted over cross street"
+    );
+}
+
+#[test]
+fn a_short_sidewalk_behind_a_bike_lane_is_kept() {
+    let width = 12.0;
+    let curb = width / 2.0;
+    let drawn = shapes(&Ways {
+        streets: vec![crate::Street {
+            line: vec![[-60.0, 0.0], [60.0, 0.0]],
+            width,
+        }],
+        paths: vec![Path {
+            line: vec![[-60.0, curb + 2.0], [60.0, curb + 2.0]],
+            footing: Footing::Cycle,
+            surface: None,
+        }],
+        sidewalks: vec![crate::Walk {
+            line: vec![[0.0, curb + 6.0], [2.5, curb + 6.0]],
+            surface: None,
+        }],
+        ..Ways::default()
+    });
+    let paved: Vec<_> = drawn
+        .sidewalk
+        .iter()
+        .flat_map(|s| s.of.iter().cloned())
+        .collect();
+    let paved = crate::plane::Cutter::new(&paved);
+    assert!(!paved.holds([1.25, curb + 0.2]), "not pulled onto the curb");
+    assert!(!paved.holds([1.25, curb + 2.0]), "bike lane stays clear");
+    assert!(
+        paved.holds([1.25, curb + 6.0]),
+        "short detached sidewalk is preserved"
+    );
+}

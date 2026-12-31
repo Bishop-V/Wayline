@@ -3,7 +3,7 @@
 import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification, SymbolLayerSpecification } from 'maplibre-gl';
 import type { Theme } from './map-palette';
 import { asset } from './region';
-import { roadWidth, widthAt, widthGrowth } from './map-detail';
+import { onStreetBikeLaneWidth, roadWidth, widthAt, widthGrowth } from './map-detail';
 import { cellLoader } from './map-cells';
 import { streetTilesSource, streetTilesZoom } from './street-tiles';
 
@@ -23,12 +23,18 @@ export const maxMarkedLanes = 8;
 function streetMarkingColors(theme: Theme) {
   // A shade off each road's own fill, so the markings read without competing with names and routes.
   return theme === 'dark'
-    ? { zebra: '#8b97a8', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac' }
-    : { zebra: '#e4ebf2', surface: '#bfccd9', lane: '#cfd9e4', localLane: '#c6d1dd', highwayLane: '#c4d0e0', arrow: '#6f8096', highwayArrow: '#c4d0e0' };
+    ? {
+      zebra: '#8b97a8', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac',
+      bikeLane: '#4ba67c', bikeLaneBand: '#254237', bikeLaneEdge: '#3e725c', bikeLaneCrossing: '#2a5241',
+    }
+    : {
+      zebra: '#e4ebf2', surface: '#bfccd9', lane: '#cfd9e4', localLane: '#c6d1dd', highwayLane: '#c4d0e0', arrow: '#6f8096', highwayArrow: '#c4d0e0',
+      bikeLane: '#3a8f68', bikeLaneBand: '#d6efe2', bikeLaneEdge: '#8bc4a8', bikeLaneCrossing: '#b5e4cc',
+    };
 }
 
 /** Markings around a view. Each one is in every grid cell it touches, so the loader needs no margin. */
-export const streetMarkingsAround = cellLoader<{ marking: string; lanes?: number; road?: string; style?: string }>({
+export const streetMarkingsAround = cellLoader<{ marking: string; lanes?: number; road?: string; style?: string; side?: string }>({
   directory: 'street-markings', regionalFile: streetMarkingsFile, maxCells: 16, firstPointCells: false,
 });
 
@@ -42,6 +48,54 @@ const byRoad = (highway: string | number, local: string | number, major: string 
   ['match', ['get', 'road'], 'highway', highway, 'local', local, major] as ExpressionSpecification;
 // The road widths that the lines are spread across, at the zooms where the road width curves have their stops.
 const laneStops = [17, 18, 20];
+
+/**
+ * On-street bike lanes (`cycleway=*` / `cycleway:left=*` / `cycleway:right=*` / `cycleway:both=*`),
+ * drawn as a dedicated green-tinted band with crisp edges and a dashed centre stripe, flush inside
+ * the road edge from zoom 17.
+ */
+function bikeLaneMarkingLayers(theme: Theme): LayerSpecification[] {
+  const colors = streetMarkingColors(theme);
+  const sideSign: ExpressionSpecification = ['match', ['get', 'side'], 'left', -1, 1];
+  const offsetAt = (zoom: number): ExpressionSpecification => {
+    const laneHalf = widthAt(onStreetBikeLaneWidth, zoom) / 2;
+    return ['*', sideSign, byRoad(
+      widthAt(roadWidth.highway, zoom) / 2 - laneHalf,
+      widthAt(roadWidth.local, zoom) / 2 - laneHalf,
+      widthAt(roadWidth.major, zoom) / 2 - laneHalf,
+    )];
+  };
+  const offset: ExpressionSpecification = [
+    'interpolate', widthGrowth, ['zoom'],
+    ...laneStops.flatMap((zoom) => [zoom, offsetAt(zoom)]),
+  ] as ExpressionSpecification;
+  const bandWidth = (extra: number): ExpressionSpecification => [
+    'interpolate', widthGrowth, ['zoom'],
+    ...onStreetBikeLaneWidth.flatMap(([zoom, width]) => [zoom, width + extra]),
+  ] as ExpressionSpecification;
+  const base = {
+    type: 'line',
+    source: streetMarkingsSource,
+    minzoom: streetTilesZoom,
+    filter: marking('bike_lane'),
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+  } as const;
+  return [
+    { ...base, id: 'street_bike_lanes_edge', paint: { 'line-color': colors.bikeLaneEdge, 'line-width': bandWidth(1.4), 'line-offset': offset } },
+    { ...base, id: 'street_bike_lanes', paint: { 'line-color': colors.bikeLaneBand, 'line-width': bandWidth(0), 'line-offset': offset } },
+    {
+      ...base,
+      id: 'street_bike_lanes_line',
+      paint: {
+        'line-color': colors.bikeLane,
+        'line-width': ['interpolate', widthGrowth, ['zoom'], 17, 0.8, 18, 1.2, 20, 3.2],
+        'line-dasharray': [4, 3],
+        'line-opacity': 0.7,
+        'line-offset': offset,
+      },
+    },
+  ] as LayerSpecification[];
+}
 
 /**
  * One layer for each line between lanes: the kth line sits k lane widths in from the road's left edge, as a share of
@@ -80,6 +134,7 @@ export function streetMarkingLayers(
 ): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
   return [
+    ...bikeLaneMarkingLayers(theme),
     ...laneLines(theme),
     {
       id: 'street_arrows', type: 'fill', source: streetMarkingsSource, minzoom: streetMarkingZoom.arrows, filter: marking('arrow'),
@@ -150,6 +205,15 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
     }, cap));
   return [
     layer('street_crossings_surface', styles('surface'), { 'line-color': colors.surface, 'line-width': depth((width) => width) }),
+    layer('street_crossings_cycle', styles('cycle'),
+      { 'line-color': colors.bikeLaneCrossing, 'line-width': depth((width) => width * 0.85), 'line-opacity': 0.92 }),
+    ...[-0.5, 0.5].map((side, i) => layer(`street_crossings_cycle_edge_${i + 1}`, styles('cycle'), {
+      'line-color': colors.zebra,
+      'line-width': depth((width) => width / 6),
+      'line-offset': depth((width) => side * width * 0.85),
+      'line-dasharray': [1.6, 1.8],
+      'line-opacity': 0.95,
+    })),
     layer('street_crossings', styles('zebra', 'ladder', 'marked'),
       { 'line-width': depth((width) => width), 'line-dasharray': [0.12, 0.14] }),
     ...edges('lines', ['lines', 'ladder']),
@@ -157,7 +221,7 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
     ...edges('dots', ['dots'], [0, 2.2], 'round'),
     // A crossing with nothing said about its paint, as in cells built before styles, keeps a plain line.
     layer('street_crossings_plain', crossings(['match', ['get', 'style'],
-      ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'none'], false, true]),
+      ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'cycle', 'none'], false, true]),
       { 'line-color': plain.color, 'line-width': plain.width }),
     // Much fainter than any paint, and only closer in, so the two can't be taken for each other.
     ...[-0.5, 0.5].map((side, i) => ({

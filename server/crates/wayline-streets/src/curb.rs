@@ -262,8 +262,9 @@ impl Curbs {
         let mut parts: Vec<Line> = Vec::new();
         let mut part: Line = Vec::new();
         let mut last: Option<Point> = None;
-        let mut close = |part: &mut Line, end: Option<Point>| {
-            if line_length(part) > 3.0 {
+        let mut any_taken = false;
+        let close = |parts: &mut Vec<Line>, part: &mut Line, end: Option<Point>, least: f64| {
+            if line_length(part) > least {
                 part.extend(end);
                 parts.push(std::mem::take(part));
             } else {
@@ -286,12 +287,13 @@ impl Curbs {
                     })
                 });
                 if taken {
+                    any_taken = true;
                     let at = nearest_walked.map(|(at, _, _)| at);
                     let end = at.filter(|&at| {
                         part.last()
                             .is_none_or(|&prev| !cycle_between(at, prev, cycles))
                     });
-                    close(&mut part, end);
+                    close(&mut parts, &mut part, end, 3.0);
                     last = at;
                 } else {
                     if part.is_empty()
@@ -305,7 +307,12 @@ impl Curbs {
                 k += 1.0;
             }
         }
-        close(&mut part, None);
+        close(
+            &mut parts,
+            &mut part,
+            None,
+            if any_taken { 3.0 } else { 0.5 },
+        );
         parts
     }
 
