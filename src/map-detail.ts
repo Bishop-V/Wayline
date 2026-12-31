@@ -27,7 +27,7 @@ export const roadBands = {
 
 export const roadLabelSpacing = {
   major: { overview: 325, detail: 240 },
-  shield: { overview: 600, detail: 420 },
+  shield: { far: 220, overview: 360, detail: 340 },
 };
 
 export type WidthStops = readonly (readonly [zoom: number, width: number])[];
@@ -48,9 +48,11 @@ export const roadWidth = {
   tertiary: [[6, 0], [12, 1.2], [14, 2.6], [15, 4.2], [16, 12], [17, 30], [18, 60], [20, 240]],
   // Primary roads link towns across a province, so they show as thin lines from the overview, where the basemap first
   // carries them (zoom 7), instead of fading in with secondary roads.
-  primary: [[6, 0], [7, 0.6], [9, 1], [12, 1.9], [14, 3.8], [15, 5.7], [16, 13.5], [17, 30], [18, 60], [20, 240]],
-  // Motorways and trunk roads keep a clear width when zoomed out, so a highway reads as one unbroken line.
-  highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
+  primary: [[6, 0], [7, 0.45], [9, 0.9], [12, 1.9], [14, 3.8], [15, 5.7], [16, 13.5], [17, 30], [18, 60], [20, 240]],
+  // Trunk routes stay a step slimmer than motorways zoomed out so continental networks keep clear hierarchy.
+  trunk: [[5, 0.35], [7, 0.8], [9, 1.35], [12, 1.95], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
+  // Motorways keep a clear width when zoomed out without crowding borders and state labels.
+  highway: [[3, 0.3], [5, 0.6], [7, 1.15], [9, 1.6], [12, 2], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
   // Service roads, driveways and parking aisles share one width, as on Google Maps, where they all draw alike.
   service: [[15.5, 2.5], [16, 5], [17, 12], [18, 24], [20, 96]],
 } satisfies Record<string, WidthStops>;
@@ -105,6 +107,8 @@ export const mainRoadKinds = ['highway', 'major_road'];
 
 // Lower numbers get first choice of space for labels.
 export const labelPriority = {
+  country: -0.5,
+  region: -0.25,
   locality: 0,
   highway: 1,
   neighbourhood: 2,
