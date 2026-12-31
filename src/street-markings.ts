@@ -25,11 +25,11 @@ function streetMarkingColors(theme: Theme) {
   return theme === 'dark'
     ? {
       zebra: '#8b97a8', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac',
-      bikeLane: '#4ba67c', bikeLaneBand: '#254237', bikeLaneEdge: '#3e725c', bikeLaneCrossing: '#2a5241',
+      bikeLaneEdge: '#66738a', bikeLaneCrossing: '#2f6b4c',
     }
     : {
       zebra: '#e4ebf2', surface: '#bfccd9', lane: '#cfd9e4', localLane: '#c6d1dd', highwayLane: '#c4d0e0', arrow: '#6f8096', highwayArrow: '#c4d0e0',
-      bikeLane: '#3a8f68', bikeLaneBand: '#d6efe2', bikeLaneEdge: '#8bc4a8', bikeLaneCrossing: '#b5e4cc',
+      bikeLaneEdge: '#eaeff5', bikeLaneCrossing: '#93d5b2',
     };
 }
 
@@ -50,51 +50,34 @@ const byRoad = (highway: string | number, local: string | number, major: string 
 const laneStops = [17, 18, 20];
 
 /**
- * On-street bike lanes (`cycleway=*` / `cycleway:left=*` / `cycleway:right=*` / `cycleway:both=*`),
- * drawn as a dedicated green-tinted band with crisp edges and a dashed centre stripe, flush inside
- * the road edge from zoom 17.
+ * On-street bike lanes (`cycleway=*` / `cycleway:left=*` / `cycleway:right=*` / `cycleway:both=*`), painted on the road
+ * as they are on the street: the road's own asphalt, set off from traffic by a solid line, from zoom 17.
  */
 function bikeLaneMarkingLayers(theme: Theme): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
   const sideSign: ExpressionSpecification = ['match', ['get', 'side'], 'left', -1, 1];
+  // In from the middle of the road to the line between the lane and the traffic.
   const offsetAt = (zoom: number): ExpressionSpecification => {
-    const laneHalf = widthAt(onStreetBikeLaneWidth, zoom) / 2;
+    const lane = widthAt(onStreetBikeLaneWidth, zoom);
     return ['*', sideSign, byRoad(
-      widthAt(roadWidth.highway, zoom) / 2 - laneHalf,
-      widthAt(roadWidth.local, zoom) / 2 - laneHalf,
-      widthAt(roadWidth.major, zoom) / 2 - laneHalf,
+      widthAt(roadWidth.highway, zoom) / 2 - lane,
+      widthAt(roadWidth.local, zoom) / 2 - lane,
+      widthAt(roadWidth.major, zoom) / 2 - lane,
     )];
   };
-  const offset: ExpressionSpecification = [
-    'interpolate', widthGrowth, ['zoom'],
-    ...laneStops.flatMap((zoom) => [zoom, offsetAt(zoom)]),
-  ] as ExpressionSpecification;
-  const bandWidth = (extra: number): ExpressionSpecification => [
-    'interpolate', widthGrowth, ['zoom'],
-    ...onStreetBikeLaneWidth.flatMap(([zoom, width]) => [zoom, width + extra]),
-  ] as ExpressionSpecification;
-  const base = {
+  return [{
+    id: 'street_bike_lanes',
     type: 'line',
     source: streetMarkingsSource,
     minzoom: streetTilesZoom,
     filter: marking('bike_lane'),
     layout: { 'line-join': 'round', 'line-cap': 'butt' },
-  } as const;
-  return [
-    { ...base, id: 'street_bike_lanes_edge', paint: { 'line-color': colors.bikeLaneEdge, 'line-width': bandWidth(1.4), 'line-offset': offset } },
-    { ...base, id: 'street_bike_lanes', paint: { 'line-color': colors.bikeLaneBand, 'line-width': bandWidth(0), 'line-offset': offset } },
-    {
-      ...base,
-      id: 'street_bike_lanes_line',
-      paint: {
-        'line-color': colors.bikeLane,
-        'line-width': ['interpolate', widthGrowth, ['zoom'], 17, 0.8, 18, 1.2, 20, 3.2],
-        'line-dasharray': [4, 3],
-        'line-opacity': 0.7,
-        'line-offset': offset,
-      },
+    paint: {
+      'line-color': colors.bikeLaneEdge,
+      'line-width': ['interpolate', widthGrowth, ['zoom'], 17, 0.9, 18, 1.5, 20, 5],
+      'line-offset': ['interpolate', widthGrowth, ['zoom'], ...laneStops.flatMap((zoom) => [zoom, offsetAt(zoom)])],
     },
-  ] as LayerSpecification[];
+  } as LayerSpecification];
 }
 
 /**
@@ -213,7 +196,8 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
       'line-color': colors.zebra,
       'line-width': depth((width) => width / 6),
       'line-offset': depth((width) => side * width * 0.85),
-      'line-dasharray': [1.6, 1.8],
+      // Square blocks, as the paint is.
+      'line-dasharray': [1, 1],
       'line-opacity': 0.95,
     })),
     layer('street_crossings', styles('zebra', 'ladder', 'marked'),

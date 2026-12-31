@@ -200,6 +200,8 @@ test('a bump mapped as a line is drawn only when it is short and carries on into
   const street = line('speed_bump', 300, 420);
   const pieces = [line('speed_bump', 500, 510), line('speed_bump', 510, 523)];
   assert.deepEqual(micro.withoutCalmedStreets([across, planter, street, ...pieces]), [across, planter]);
+  // One on a cell's edge comes from both cells.
+  assert.deepEqual(micro.withoutCalmedStreets([across, across]), [across, across]);
 });
 
 test('mapStyle includes micro-details below labels and omits them when lazyDetails is false', () => {
