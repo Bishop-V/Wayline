@@ -110,6 +110,7 @@ async fn download(
     let status = response.status();
     if status == reqwest::StatusCode::NOT_MODIFIED && known.is_some() {
         tracing::info!(url, "the extract hasn't changed");
+        crate::progress::emit(crate::progress::Event::TransferUnchanged { label: file_name });
         return Ok((path, Fetched::Unchanged));
     }
     if !status.is_success() {
@@ -127,6 +128,11 @@ async fn download(
     let last_modified = header(reqwest::header::LAST_MODIFIED);
     let expected = response.content_length();
     tracing::info!(url, bytes = expected, "downloading the extract");
+    crate::progress::emit(crate::progress::Event::TransferStart {
+        label: file_name,
+        total: expected,
+        index: None,
+    });
     let started = Instant::now();
 
     let mut part = path.as_os_str().to_owned();
@@ -146,6 +152,10 @@ async fn download(
         file.write_all(&chunk)
             .with_context(|| format!("writing {}", part.display()))?;
         size += chunk.len() as u64;
+        crate::progress::emit(crate::progress::Event::TransferProgress {
+            downloaded: size,
+            total: expected,
+        });
         if reported.elapsed() > Duration::from_secs(30) {
             tracing::info!(bytes = size, of = expected, "still downloading");
             reported = Instant::now();
@@ -161,11 +171,13 @@ async fn download(
     drop(file);
     fs::rename(&part, &path).with_context(|| format!("moving {} into place", path.display()))?;
     cleanup.disarm();
-    tracing::info!(
-        bytes = size,
-        seconds = started.elapsed().as_secs_f64(),
-        "downloaded the extract"
-    );
+    let elapsed = started.elapsed().as_secs_f64();
+    tracing::info!(bytes = size, seconds = elapsed, "downloaded the extract");
+    crate::progress::emit(crate::progress::Event::TransferDone {
+        label: file_name,
+        bytes: size,
+        seconds: elapsed,
+    });
 
     let record = Record {
         url: url.to_owned(),
@@ -210,6 +222,17 @@ pub fn content_length(url: &str) -> anyhow::Result<Option<u64>> {
 
 /// Downloads a small file, such as a GeoJSON outline, into memory, up to `limit` bytes.
 pub fn download_small(url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
+    let label = url
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(url);
+    download_small_progress(url, limit, label)
+}
+
+/// Downloads a file into memory up to `limit` bytes, emitting transfer progress events labeled
+/// with `label` when a reporter is installed.
+pub fn download_small_progress(url: &str, limit: usize, label: &str) -> anyhow::Result<Vec<u8>> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -231,6 +254,13 @@ pub fn download_small(url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
             if !status.is_success() {
                 anyhow::bail!("downloading {url}: the server answered {status}");
             }
+            let expected = response.content_length();
+            crate::progress::emit(crate::progress::Event::TransferStart {
+                label,
+                total: expected,
+                index: None,
+            });
+            let started = Instant::now();
             let mut body = Vec::new();
             while let Some(chunk) = response
                 .chunk()
@@ -241,7 +271,16 @@ pub fn download_small(url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
                 if body.len() > limit {
                     anyhow::bail!("downloading {url}: larger than {limit} bytes");
                 }
+                crate::progress::emit(crate::progress::Event::TransferProgress {
+                    downloaded: body.len() as u64,
+                    total: expected,
+                });
             }
+            crate::progress::emit(crate::progress::Event::TransferDone {
+                label,
+                bytes: body.len() as u64,
+                seconds: started.elapsed().as_secs_f64(),
+            });
             Ok(body)
         })
 }

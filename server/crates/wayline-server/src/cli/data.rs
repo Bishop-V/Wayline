@@ -5,12 +5,15 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::Arc,
+    time::Instant,
 };
 
 use wayline_build::{
     areas::{AREAS_FOLDER, OUTLINE_FILE, Wanted, outline_rings},
     download::{DownloadPlan, DownloadReport, LastSync, download_release, write_last_sync},
     export::{ExportOptions, export_release},
+    progress::{Reporter, with_reporter},
     stage::{Outcome, Stage},
     stages::{
         self, Basemap, BasemapPlan, COVERAGE_FILE, Coverage, MainRoads, MapAssets, PackPlan, Packs,
@@ -21,7 +24,7 @@ use wayline_build::{
 };
 use wayline_kit::{DataSettings, Settings, find_area};
 
-use crate::cli::say;
+use crate::cli::{say, ui};
 
 /// Options for `wayline data sync`.
 #[derive(Debug, clap::Args)]
@@ -59,24 +62,29 @@ pub(crate) fn run_export(data: &DataSettings, args: &ExportArgs) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    ui::header("data export", Some(&args.output.display().to_string()));
     let options = ExportOptions {
         release,
         output: args.output.clone(),
         flat: args.flat,
     };
-    match export_release(&options) {
+    let reporter: Arc<dyn Reporter> = Arc::new(ui::BuildReporter::new());
+    let started = Instant::now();
+    let result = with_reporter(reporter, || export_release(&options));
+    match result {
         Ok(report) => {
-            say(&format!(
-                "exported release {} ({} files, {} bytes) to {}",
+            ui::ok(&format!(
+                "Exported release {} ({} files, {}) to {} in {}",
                 report.release_id,
                 report.files,
-                report.bytes,
-                options.output.display()
+                ui::format_bytes(report.bytes),
+                options.output.display(),
+                ui::format_duration(started.elapsed()),
             ));
             ExitCode::SUCCESS
         }
         Err(error) => {
-            say(&format!("data export failed: {error:#}"));
+            ui::err(&format!("data export failed: {error:#}"));
             ExitCode::FAILURE
         }
     }
@@ -290,10 +298,12 @@ pub(crate) fn runnable_stages(data: &DataSettings) -> Result<Vec<&'static dyn St
 /// it asks the server to load it (`systemctl reload`, which sends SIGHUP), so the new data is live
 /// without a restart.
 pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
+    let style = ui::Style::stderr();
+    let default_filter = if style.interactive { "warn" } else { "info" };
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default_filter)),
         )
         .with_writer(std::io::stderr)
         .try_init();
@@ -313,13 +323,18 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
         }
     };
 
+    ui::header("data sync", Some(&data.folder));
     let coverage = |folder: &Path| fs::read(folder.join(CURRENT_LINK).join(COVERAGE_FILE)).ok();
     let folder = PathBuf::from(&data.folder);
     let covered = coverage(&folder);
+    let started = Instant::now();
     // The stages start async runtimes of their own, so the sync runs on a plain thread.
-    let result = std::thread::spawn(move || sync(&plan, &chosen))
-        .join()
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("the sync stopped unexpectedly")));
+    let result = std::thread::spawn(move || {
+        let reporter: Arc<dyn Reporter> = Arc::new(ui::BuildReporter::new());
+        with_reporter(reporter, || sync(&plan, &chosen))
+    })
+    .join()
+    .unwrap_or_else(|_| Err(anyhow::anyhow!("the sync stopped unexpectedly")));
     let finished_at = wayline_build::download::now_rfc3339();
     match result {
         Ok(report) => {
@@ -333,18 +348,26 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
                     error: None,
                 },
             );
-            say(&summary(&report));
+            ui::ok(&format!(
+                "{} ({})",
+                summary(&report),
+                ui::format_duration(started.elapsed()),
+            ));
             if report.published && !args.no_reload {
                 if !service.is_empty() {
+                    let spinner = ui::Spinner::start(format!("Reloading {service}"));
                     // The server reads its coverage when it starts, so a new one needs that.
-                    say(&if coverage(&folder) == covered {
+                    let msg = if coverage(&folder) == covered {
                         reload("systemctl", service)
                     } else {
                         restart_for_coverage("systemctl", service)
-                    });
+                    };
+                    spinner.finish_ok(msg, None);
                 }
                 for unit in &data.restart {
-                    say(&restart(unit));
+                    let spinner = ui::Spinner::start(format!("Restarting {unit}"));
+                    let msg = restart(unit);
+                    spinner.finish_ok(msg, None);
                 }
             }
             ExitCode::SUCCESS
@@ -360,7 +383,7 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
                     error: Some(format!("{error:#}")),
                 },
             );
-            say(&format!("data sync failed: {error:#}"));
+            ui::err(&format!("data sync failed: {error:#}"));
             ExitCode::FAILURE
         }
     }
@@ -373,30 +396,43 @@ fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
         );
         return ExitCode::from(2);
     }
+    ui::header("data sync", Some(&data.release_url));
     let download_plan = DownloadPlan {
         folder: PathBuf::from(&data.folder),
         url: data.release_url.clone(),
         keep_releases: usize::try_from(data.keep_releases).unwrap_or(usize::MAX),
         force: args.force,
     };
-    let result = std::thread::spawn(move || download_release(&download_plan))
-        .join()
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("the download stopped unexpectedly")));
+    let started = Instant::now();
+    let result = std::thread::spawn(move || {
+        let reporter: Arc<dyn Reporter> = Arc::new(ui::BuildReporter::new());
+        with_reporter(reporter, || download_release(&download_plan))
+    })
+    .join()
+    .unwrap_or_else(|_| Err(anyhow::anyhow!("the download stopped unexpectedly")));
     match result {
         Ok(report) => {
-            say(&remote_summary(&report));
+            ui::ok(&format!(
+                "{} ({})",
+                remote_summary(&report),
+                ui::format_duration(started.elapsed()),
+            ));
             if report.published && !args.no_reload {
                 if !service.is_empty() {
-                    say(&reload("systemctl", service));
+                    let spinner = ui::Spinner::start(format!("Reloading {service}"));
+                    let msg = reload("systemctl", service);
+                    spinner.finish_ok(msg, None);
                 }
                 for unit in &data.restart {
-                    say(&restart(unit));
+                    let spinner = ui::Spinner::start(format!("Restarting {unit}"));
+                    let msg = restart(unit);
+                    spinner.finish_ok(msg, None);
                 }
             }
             ExitCode::SUCCESS
         }
         Err(error) => {
-            say(&format!("data sync failed: {error:#}"));
+            ui::err(&format!("data sync failed: {error:#}"));
             ExitCode::FAILURE
         }
     }
@@ -405,8 +441,11 @@ fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
 fn remote_summary(report: &DownloadReport) -> String {
     if report.published {
         format!(
-            "downloaded {} files ({} bytes, reused {}); current now points at releases/{}",
-            report.downloaded_files, report.downloaded_bytes, report.reused_files, report.release
+            "downloaded {} files ({}, reused {}); current now points at releases/{}",
+            report.downloaded_files,
+            ui::format_bytes(report.downloaded_bytes),
+            report.reused_files,
+            report.release
         )
     } else {
         format!(

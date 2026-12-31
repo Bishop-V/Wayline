@@ -145,6 +145,9 @@ pub(crate) fn run(args: &InitArgs) -> ExitCode {
         return ExitCode::from(2);
     }
     let ask = !args.yes && std::io::stdin().is_terminal();
+    if ask {
+        super::ui::header("init", Some("configure a new Wayline server"));
+    }
     let answers = match gather(args, ask) {
         Ok(answers) => answers,
         Err(message) => {
@@ -168,7 +171,20 @@ pub(crate) fn run(args: &InitArgs) -> ExitCode {
         say(&format!("can't write {}: {error}", args.output.display()));
         return ExitCode::FAILURE;
     }
-    show(&next_steps(&args.output, &answers));
+    let style = super::ui::Style::stdout();
+    if style.color {
+        super::ui::ok(&format!(
+            "Wrote {}",
+            style.bold(&args.output.display().to_string())
+        ));
+        let steps = next_steps(&args.output, &answers);
+        let rest = steps.lines().skip(1).collect::<Vec<_>>().join("\n");
+        if !rest.is_empty() {
+            show(&format!("{rest}\n"));
+        }
+    } else {
+        show(&next_steps(&args.output, &answers));
+    }
     ExitCode::SUCCESS
 }
 
@@ -364,8 +380,16 @@ fn prompt(
     default: &str,
     check: impl Fn(&str) -> Result<(), &'static str>,
 ) -> Result<String, String> {
+    let style = super::ui::Style::stderr();
     loop {
-        if default.is_empty() {
+        if style.color {
+            let suffix = if default.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", style.dim(&format!("[{default}]")))
+            };
+            say(&format!("{}{suffix}:", style.bold(question)));
+        } else if default.is_empty() {
             say(&format!("{question}:"));
         } else {
             say(&format!("{question} [{default}]:"));
@@ -383,7 +407,7 @@ fn prompt(
         };
         match check(&answer) {
             Ok(()) => return Ok(answer),
-            Err(hint) => say(hint),
+            Err(hint) => super::ui::warn(hint),
         }
     }
 }

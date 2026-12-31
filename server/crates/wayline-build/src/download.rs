@@ -177,8 +177,17 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
         .build()
         .context("building HTTP client")?;
 
+    crate::progress::emit(crate::progress::Event::StepStart {
+        label: "Fetching release manifest",
+        detail: Some(base),
+    });
     let manifest = fetch_manifest(&client, &format!("{base}/{MANIFEST_FILE}")).await?;
     validate_manifest(&manifest)?;
+    let manifest_detail = format!("{} ({} files)", manifest.id, manifest.files.len());
+    crate::progress::emit(crate::progress::Event::StepDone {
+        label: "Fetched release manifest",
+        detail: Some(&manifest_detail),
+    });
 
     let releases_dir = plan.folder.join(RELEASES_FOLDER);
     fs::create_dir_all(&releases_dir)
@@ -195,6 +204,10 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
             release = manifest.id,
             "the current release already matches the remote manifest"
         );
+        crate::progress::emit(crate::progress::Event::StepSkip {
+            label: "Remote release unchanged",
+            detail: Some(&current_id),
+        });
         let removed = prune(&plan.folder, plan.keep_releases, &current_id)?;
         return Ok(DownloadReport {
             release: current_id,
@@ -206,6 +219,10 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
         });
     }
 
+    crate::progress::emit(crate::progress::Event::StepStart {
+        label: "Checking local files for reuse",
+        detail: None,
+    });
     let local_index = index_local_files(&plan.folder, &releases_dir);
     let downloads_dir = plan.folder.join(DOWNLOADS_FOLDER);
     fs::create_dir_all(&downloads_dir)
@@ -215,6 +232,8 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
     let mut plan_items: Vec<(&FileEntry, Option<PathBuf>)> =
         Vec::with_capacity(manifest.files.len());
     let mut bytes_to_download = 0_u64;
+    let mut files_to_download = 0_usize;
+    let mut files_to_reuse = 0_usize;
     for entry in &manifest.files {
         if entry.size == 0 {
             anyhow::ensure!(
@@ -224,6 +243,7 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
                 entry.sha256
             );
             plan_items.push((entry, None));
+            files_to_reuse += 1;
             continue;
         }
         let local = local_index
@@ -231,6 +251,7 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
             .filter(|path| path.is_file() && hash_file(path).ok().as_deref() == Some(&entry.sha256))
             .cloned();
         if local.is_none() {
+            files_to_download += 1;
             let part_path = part_file_path(&downloads_dir, &entry.sha256);
             let have = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
             if have < entry.size {
@@ -238,9 +259,16 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
             } else if have > entry.size {
                 bytes_to_download = bytes_to_download.saturating_add(entry.size);
             }
+        } else {
+            files_to_reuse += 1;
         }
         plan_items.push((entry, local));
     }
+    let reuse_detail = format!("{files_to_reuse} reused, {files_to_download} to download");
+    crate::progress::emit(crate::progress::Event::StepDone {
+        label: "Checked local files",
+        detail: Some(&reuse_detail),
+    });
 
     if bytes_to_download > 0 {
         let free = fs4::available_space(&plan.folder)
@@ -262,6 +290,7 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
     let mut reused_files = 0_usize;
     let mut downloaded_files = 0_usize;
     let mut downloaded_bytes = 0_u64;
+    let mut file_idx = 0_usize;
 
     let stage_result = async {
         for (entry, local) in plan_items {
@@ -281,16 +310,28 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
                 reused_files += 1;
                 continue;
             }
+            file_idx += 1;
             let remote_name = entry.asset.as_deref().unwrap_or(&entry.path);
             let file_url = format!("{base}/{}", remote_name.trim_start_matches('/'));
             let part_path = part_file_path(&downloads_dir, &entry.sha256);
-            let fetched = download_file(&client, &file_url, &part_path, entry).await?;
+            let fetched = download_file(
+                &client,
+                &file_url,
+                &part_path,
+                entry,
+                Some((file_idx, files_to_download)),
+            )
+            .await?;
             downloaded_files += 1;
             downloaded_bytes = downloaded_bytes.saturating_add(fetched);
             link_or_copy(&part_path, &dest)?;
         }
 
         // Write manifest last so a half-staged release never looks finished.
+        crate::progress::emit(crate::progress::Event::StepStart {
+            label: "Activating release",
+            detail: Some(&manifest.id),
+        });
         write_atomically(&part_release.join(MANIFEST_FILE), |path| {
             fs::write(path, serde_json::to_vec_pretty(&manifest)?)?;
             Ok(())
@@ -315,6 +356,10 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
     point_current_at(&plan.folder, &manifest.id)?;
     let _ = fs::remove_dir_all(&downloads_dir);
     let removed = prune(&plan.folder, plan.keep_releases, &manifest.id)?;
+    crate::progress::emit(crate::progress::Event::StepDone {
+        label: "Activated release",
+        detail: Some(&manifest.id),
+    });
 
     tracing::info!(
         release = manifest.id,
@@ -476,6 +521,7 @@ async fn download_file(
     url: &str,
     part_path: &Path,
     entry: &FileEntry,
+    index: Option<(usize, usize)>,
 ) -> anyhow::Result<u64> {
     let expected_sha = entry.sha256.to_ascii_lowercase();
     let mut existing_len = fs::metadata(part_path).map(|m| m.len()).unwrap_or(0);
@@ -532,8 +578,20 @@ async fn download_file(
         _ => anyhow::bail!("couldn't download {url}: HTTP {status}"),
     };
 
+    let started = std::time::Instant::now();
+    crate::progress::emit(crate::progress::Event::TransferStart {
+        label: &entry.path,
+        total: Some(entry.size),
+        index,
+    });
     let mut written = existing_len;
     let mut downloaded_now = 0_u64;
+    if written > 0 {
+        crate::progress::emit(crate::progress::Event::TransferProgress {
+            downloaded: written,
+            total: Some(entry.size),
+        });
+    }
     while let Some(chunk) = response
         .chunk()
         .await
@@ -552,6 +610,10 @@ async fn download_file(
             .with_context(|| format!("writing {}", part_path.display()))?;
         written += chunk.len() as u64;
         downloaded_now += chunk.len() as u64;
+        crate::progress::emit(crate::progress::Event::TransferProgress {
+            downloaded: written,
+            total: Some(entry.size),
+        });
     }
     file.flush()
         .with_context(|| format!("flushing {}", part_path.display()))?;
@@ -575,6 +637,11 @@ async fn download_file(
             entry.path
         );
     }
+    crate::progress::emit(crate::progress::Event::TransferDone {
+        label: &entry.path,
+        bytes: written,
+        seconds: started.elapsed().as_secs_f64(),
+    });
     Ok(downloaded_now)
 }
 

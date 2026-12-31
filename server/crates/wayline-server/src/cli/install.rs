@@ -143,13 +143,14 @@ pub(crate) async fn run(settings: &Settings, config: Option<&Path>, args: &Updat
         super::say(&message);
         return 1;
     }
+    super::ui::header("update", args.to.as_deref());
     match update(settings, config, args, super::update::releases_base()).await {
         Ok(message) => {
-            super::say(&message);
+            super::ui::ok(&message);
             0
         }
         Err(error) => {
-            super::say(&format!("{error:#}"));
+            super::ui::err(&format!("{error:#}"));
             1
         }
     }
@@ -225,13 +226,20 @@ async fn update(
     }
 
     let program = folder.release(&target).join("wayline");
-    check_program(&program, &target, config)?;
+    let check_spinner =
+        super::ui::Spinner::start(format!("Checking wayline {target} with current settings"));
+    if let Err(error) = check_program(&program, &target, config) {
+        check_spinner.finish_err("New version rejected settings", None);
+        return Err(error);
+    }
+    check_spinner.finish_ok(format!("Verified wayline {target}"), None);
     let before = installed_now;
     let before_target = folder.current_target();
     if before.as_ref() == Some(&target) {
         return Ok(format!("wayline {target} is already the current release"));
     }
     folder.switch(&target)?;
+    super::ui::ok(&format!("Switched current -> releases/{target}"));
     if update.service.is_empty() || args.no_restart {
         prune(&folder, &target, before.as_ref(), update.keep);
         return Ok(format!(
@@ -241,9 +249,14 @@ async fn update(
     }
 
     let address = local_address(settings.server.listen);
-    let restarted = restart(&update.service).and_then(|()| wait_ready(address));
+    let restart_spinner = super::ui::Spinner::start(format!("Restarting {}", update.service));
+    let restarted = restart(&update.service).and_then(|()| {
+        restart_spinner.set_label("Waiting for server to become ready");
+        wait_ready_with_spinner(address, &restart_spinner)
+    });
     match restarted {
         Ok(()) => {
+            restart_spinner.finish_ok(format!("wayline {target} is ready"), None);
             prune(&folder, &target, before.as_ref(), update.keep);
             Ok(format!(
                 "wayline {target} is running and ready{}",
@@ -255,13 +268,23 @@ async fn update(
             ))
         }
         Err(error) => {
+            restart_spinner.finish_err(format!("wayline {target} didn't come up"), None);
             let (Some(before), Some(before_target)) = (before, before_target) else {
                 return Err(error.context(format!(
                     "wayline {target} didn't come up, and no earlier release is installed to put back"
                 )));
             };
+            let rollback_spinner =
+                super::ui::Spinner::start(format!("Rolling back to wayline {before}"));
             folder.point_at(&before_target)?;
-            let back = restart(&update.service).and_then(|()| wait_ready(address));
+            let back = restart(&update.service)
+                .and_then(|()| wait_ready_with_spinner(address, &rollback_spinner));
+            match &back {
+                Ok(()) => rollback_spinner
+                    .finish_warn(format!("Rolled back to wayline {before}"), Some("ready")),
+                Err(_) => rollback_spinner
+                    .finish_err(format!("Rollback to wayline {before} failed"), None),
+            }
             Err(anyhow!(
                 "wayline {target} didn't come up ({error:#}), so {before} is back{}",
                 match back {
@@ -279,15 +302,31 @@ fn running() -> Version {
 
 /// The latest release that isn't a draft or a pre-release, or the one tagged with `version`.
 async fn find_release(base: &str, version: Option<&Version>) -> anyhow::Result<Release> {
-    let url = match version {
-        Some(version) => format!("{base}/tags/v{version}"),
-        None => format!("{base}/latest"),
+    let (url, label) = match version {
+        Some(version) => (
+            format!("{base}/tags/v{version}"),
+            format!("Looking up release v{version}"),
+        ),
+        None => (
+            format!("{base}/latest"),
+            "Checking for latest release".to_owned(),
+        ),
     };
-    let release: Release = serde_json::from_slice(&download(&url, SMALL_BYTES).await?)
-        .context("reading GitHub's answer about the release")?;
+    let spinner = super::ui::Spinner::start(label);
+    let bytes = match download(&url, SMALL_BYTES, "release metadata").await {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            spinner.finish_err("Couldn't reach releases", None);
+            return Err(error);
+        }
+    };
+    let release: Release =
+        serde_json::from_slice(&bytes).context("reading GitHub's answer about the release")?;
     if release.draft || (version.is_none() && release.prerelease) {
+        spinner.finish_err("Release not published", Some(&release.tag_name));
         bail!("{} isn't a published release", release.tag_name);
     }
+    spinner.finish_ok("Found release", Some(&release.tag_name));
     Ok(release)
 }
 
@@ -330,16 +369,23 @@ async fn install(
     for (file, top, is_web) in &archives {
         let found = asset(file)?;
         let bytes = download_asset(base, found, ARCHIVE_BYTES).await?;
+        let unpack_spinner = super::ui::Spinner::start(format!("Verifying and unpacking {file}"));
         let digest = hex(&Sha256::digest(&bytes));
-        let listed = sums
-            .get(file.as_str())
-            .ok_or_else(|| anyhow!("SHA256SUMS doesn't list {file}"))?;
+        let listed = match sums.get(file.as_str()) {
+            Some(listed) => listed,
+            None => {
+                unpack_spinner.finish_err(format!("{file} missing from SHA256SUMS"), None);
+                bail!("SHA256SUMS doesn't list {file}");
+            }
+        };
         if &digest != listed {
+            unpack_spinner.finish_err(format!("{file} checksum mismatch"), None);
             bail!("{file} doesn't match SHA256SUMS, so it wasn't installed");
         }
         if let Some(recorded) = &found.digest
             && recorded.strip_prefix("sha256:") != Some(digest.as_str())
         {
+            unpack_spinner.finish_err(format!("{file} digest mismatch"), None);
             bail!(
                 "{file} doesn't match the SHA-256 GitHub recorded for it, so it wasn't installed"
             );
@@ -349,7 +395,11 @@ async fn install(
         } else {
             part.clone()
         };
-        unpack(&bytes, top, &target).with_context(|| format!("unpacking {file}"))?;
+        if let Err(error) = unpack(&bytes, top, &target) {
+            unpack_spinner.finish_err(format!("Failed to unpack {file}"), None);
+            return Err(error).with_context(|| format!("unpacking {file}"));
+        }
+        unpack_spinner.finish_ok(format!("Verified and unpacked {file}"), None);
     }
     if !part.join("wayline").is_file() {
         bail!("the program archive has no wayline program");
@@ -436,14 +486,21 @@ async fn download_asset(base: &str, asset: &Asset, limit: usize) -> anyhow::Resu
     if !url.starts_with("https://") && origin(url) != origin(base) {
         bail!("{} would be downloaded without HTTPS", asset.name);
     }
-    download(url, limit).await
+    download(url, limit, &asset.name).await
 }
 
-async fn download(url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
+async fn download(url: &str, limit: usize, label: &str) -> anyhow::Result<Vec<u8>> {
     let url = url.to_owned();
-    tokio::task::spawn_blocking(move || wayline_build::fetch::download_small(&url, limit))
-        .await
-        .map_err(|error| anyhow!("the download stopped: {error}"))?
+    let label = label.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let reporter: std::sync::Arc<dyn wayline_build::progress::Reporter> =
+            std::sync::Arc::new(super::ui::BuildReporter::new());
+        wayline_build::progress::with_reporter(reporter, || {
+            wayline_build::fetch::download_small_progress(&url, limit, &label)
+        })
+    })
+    .await
+    .map_err(|error| anyhow!("the download stopped: {error}"))?
 }
 
 /// Runs the new program's `version` and `check` with the current settings.
@@ -489,18 +546,21 @@ fn restart(service: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Waits for the server's `/readyz` to answer 200.
-fn wait_ready(address: SocketAddr) -> anyhow::Result<()> {
+/// Waits for the server's `/readyz` to answer 200, updating `spinner` with elapsed time.
+fn wait_ready_with_spinner(
+    address: SocketAddr,
+    spinner: &super::ui::Spinner,
+) -> anyhow::Result<()> {
     let start = Instant::now();
+    let max_secs = READY_WITHIN.as_secs();
     loop {
         if ready(address) {
             return Ok(());
         }
-        if start.elapsed() > READY_WITHIN {
-            bail!(
-                "it wasn't ready at {address} within {} seconds",
-                READY_WITHIN.as_secs()
-            );
+        let elapsed = start.elapsed();
+        spinner.set_detail(format!("{}s / {max_secs}s", elapsed.as_secs()));
+        if elapsed > READY_WITHIN {
+            bail!("it wasn't ready at {address} within {max_secs} seconds");
         }
         std::thread::sleep(Duration::from_secs(2));
     }

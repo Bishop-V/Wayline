@@ -6,6 +6,7 @@ pub(crate) mod data;
 pub(crate) mod doctor;
 pub(crate) mod init;
 pub(crate) mod install;
+pub(crate) mod ui;
 pub(crate) mod update;
 
 /// Writes a message for the person at the terminal, before logging starts.
@@ -14,7 +15,12 @@ pub(crate) mod update;
     reason = "the command's messages to the person running it"
 )]
 pub(crate) fn say(message: &str) {
-    eprintln!("wayline: {message}");
+    let style = ui::Style::stderr();
+    if style.color {
+        eprintln!("{} {message}", style.cyan_bold("wayline:"));
+    } else {
+        eprintln!("wayline: {message}");
+    }
 }
 
 /// Writes a command's answer, as is.
