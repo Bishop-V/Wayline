@@ -15,8 +15,11 @@ use crate::{
 const BED: [f64; 2] = [2.0, 1.2];
 /// Beds side by side with a gap under twice this are one.
 const BESIDE: f64 = 1.0;
-/// How far a slope reaches from the bed.
-const SLOPE: f64 = 2.4;
+/// How far a slope reaches from the bed, up an embankment and, deeper, down a cutting.
+const SLOPE: [f64; 2] = [2.4, 3.6];
+/// Tracks on the same embankment or in the same cutting with a gap under twice this share its
+/// gravel, with no slope between them.
+const BETWEEN: f64 = 2.5;
 /// How far the side of a slope that is turned from the light is shifted out, or in.
 const SHADE: f64 = 1.5;
 /// A track this near an embankment's line stands on it.
@@ -137,8 +140,9 @@ pub(crate) fn rails(ways: &Ways, road: &[Shape]) -> Rails {
             .collect();
     }
     let mut beds: [Vec<Shape>; 2] = Default::default();
-    let mut raised = Vec::new();
-    let mut sunk = Vec::new();
+    // The lines on an embankment and those in a cutting, each with the width of its bed.
+    let mut raised: Vec<(&Line, f64)> = Vec::new();
+    let mut sunk: Vec<(&Line, f64)> = Vec::new();
     for track in &ways.tracks {
         // A line with no length has no direction to draw along.
         let ends = track.line.first().zip(track.line.last());
@@ -149,7 +153,8 @@ pub(crate) fn rails(ways: &Ways, road: &[Shape]) -> Rails {
             out.tunnel.push(track.line.clone());
             continue;
         }
-        let bed = stroke(&track.line, track.gauge + BED[usize::from(track.service)]);
+        let width = track.gauge + BED[usize::from(track.service)];
+        let bed = stroke(&track.line, width);
         let on_bridge = track.stands == "bridge";
         out.track[usize::from(on_bridge)].push((track.line.clone(), track.gauge));
         if on_bridge {
@@ -159,31 +164,49 @@ pub(crate) fn rails(ways: &Ways, road: &[Shape]) -> Rails {
         let banked =
             track.stands == "embankment" || track.stands == "ground" && banked(track, &ways.banks);
         if banked {
-            raised.extend(bed.iter().cloned());
+            raised.push((&track.line, width));
         } else if track.stands == "cutting" {
-            sunk.extend(bed.iter().cloned());
+            sunk.push((&track.line, width));
         }
         beds[usize::from(track.service)].extend(bed);
     }
     let joined = |shapes: &Vec<Shape>| grow(&grow(&union(shapes), BESIDE), -BESIDE);
-    let [main, yard] = beds;
+    let widened = |lines: &[(&Line, f64)], by: f64| -> Vec<Shape> {
+        let strokes = lines
+            .iter()
+            .flat_map(|&(line, width)| stroke(line, width + by));
+        union(&strokes.collect())
+    };
+    // The light is from the north-west: a raised bed shades its south-east side, and a sunk
+    // one has the shade of its north-western wall on it.
+    let slopes: Vec<_> = [
+        (&raised, SLOPE[0], [SHADE, -SHADE]),
+        (&sunk, SLOPE[1], [-SHADE, SHADE]),
+    ]
+    .into_iter()
+    .filter(|(lines, ..)| !lines.is_empty())
+    .map(|(lines, reach, away)| {
+        let own = widened(lines, 0.0);
+        let here = grow(&grow(&own, BETWEEN), -BETWEEN);
+        (lines, reach, away, difference(&here, &own), here)
+    })
+    .collect();
+    let [mut main, yard] = beds;
+    for (.., between, _) in &slopes {
+        main.extend(between.iter().cloned());
+    }
     let main = joined(&main);
     let yard = difference(&joined(&yard), &main);
     out.bridge = joined(&out.bridge);
     let all = union(&main.iter().chain(&yard).cloned().collect());
     let mut bank = Vec::new();
     let mut shade = Vec::new();
-    // The light is from the north-west: a raised bed shades its south-east side, and a sunk
-    // one has the shade of its north-western wall on it.
-    for (shapes, away) in [(raised, [SHADE, -SHADE]), (sunk, [-SHADE, SHADE])] {
-        if shapes.is_empty() {
-            continue;
-        }
-        let here = joined(&shapes);
-        let slope = difference(&grow(&here, SLOPE), &all);
+    for (lines, reach, away, _, here) in slopes {
+        // Widened line by line, so a slope ends square where its track does.
+        let slope = difference(&difference(&widened(lines, 2.0 * reach), &here), &all);
         shade.extend(intersection(
             &slope,
-            &moved(&grow(&here, SLOPE / 2.0), away),
+            &moved(&grow(&here, reach / 2.0), away),
         ));
         bank.extend(slope);
     }

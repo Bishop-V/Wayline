@@ -46,7 +46,7 @@ The street markings give each entrance to an underground or multi-storey car par
 
 ### Railway tracks
 
-Where the street markings give the tracks' tags, a tile has a gravel bed under them (`rail_bed`, one for tracks side by side, `rail_yard` for sidings), two rails a track at their gauge (`rail_line`, `rail_bridge_line`), the slopes of embankments and cuttings (`rail_bank`, their shaded sides in `rail_shade`), and dashes for tunnels (`rail_tunnel`). A railway bridge (`rail_bridge`) takes the outline mapped for it (`rail_bridge_side`) unless a street is on it too, and paths under it are not drawn. A footbridge that goes over a railway bridge is cut there as well, as nothing says which is on top. Trams and other tracks set into a street have no bed. Without the tags, `rail_plain` is the basemap's line over the roads it crosses.
+Where the street markings give the tracks' tags, a tile has a gravel bed under them (`rail_bed`, one for tracks side by side, `rail_yard` for sidings), two rails a track at their gauge (`rail_line`, `rail_bridge_line`), the slopes of embankments and cuttings (`rail_bank`, their shaded sides in `rail_shade`; a cutting's reach further, tracks in one of them share its gravel, and a slope ends square where its track does), and dashes for tunnels (`rail_tunnel`). A railway bridge (`rail_bridge`) takes the outline mapped for it (`rail_bridge_side`) unless a street is on it too, and paths under it are not drawn. A footbridge that goes over a railway bridge is cut there as well, as nothing says which is on top. Trams and other tracks set into a street have no bed. Without the tags, `rail_plain` is the basemap's line over the roads it crosses.
 
 ### Passages
 

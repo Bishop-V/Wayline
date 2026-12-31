@@ -48,6 +48,27 @@ fn an_embankment_has_slopes_that_stop_at_the_bridge() {
 }
 
 #[test]
+fn a_slope_ends_square_where_its_track_does() {
+    let rails = drawn(vec![track("cutting", &[[-40.0, 0.0], [0.0, 0.0]])]).rails;
+    let ends = |p: &[f64; 2]| (-40.1..0.1).contains(&p[0]);
+    assert!(total(&rails.bank[0]) > 100.0);
+    assert!(rails.bank[0].iter().flatten().flatten().all(ends));
+}
+
+#[test]
+fn tracks_in_one_cutting_have_no_slope_between_them() {
+    // 6 m from middle to middle leaves more than the usual gap between two beds.
+    let rails = drawn(vec![
+        track("cutting", &[[-40.0, 0.0], [40.0, 0.0]]),
+        track("cutting", &[[-40.0, 6.0], [40.0, 6.0]]),
+    ])
+    .rails;
+    assert_eq!(rails.bed[0].len(), 1);
+    let between = |p: &[f64; 2]| p[1] > 0.5 && p[1] < 5.5 && p[0].abs() < 30.0;
+    assert!(!rails.bank[0].iter().flatten().flatten().any(between));
+}
+
+#[test]
 fn a_path_under_a_railway_bridge_is_out_of_sight() {
     let outline = vec![vec![[-20.0, -5.0], [20.0, -5.0], [20.0, 5.0], [-20.0, 5.0]]];
     let path = |line: &[[f64; 2]]| Styled {
