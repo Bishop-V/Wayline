@@ -3,7 +3,7 @@
 use crate::{
     Crossing, Footing, Line, Path, Point, Street, Walk, Ways,
     plane::line_length,
-    plane::{Cutter, along, nearest, sub, unit},
+    plane::{Cutter, along, cross, nearest, sub, unit},
     shapes,
 };
 
@@ -331,4 +331,28 @@ fn a_crossing_cut_in_two_where_tiles_meet_is_one_again() {
         .collect();
     assert_eq!(painted.len(), 1, "one crosswalk");
     assert!(line_length(&painted[0].line) > 7.0, "curb to curb");
+}
+
+#[test]
+fn a_bike_paths_own_crossing_stays_where_it_is_mapped() {
+    let mut ways = richards_and_smithe();
+    ways.crossings.push(Crossing {
+        line: vec![[-16.5, 9.6], [-7.1, 2.2]],
+        style: Some("dots".to_owned()),
+    });
+    ways.paths.push(Path {
+        line: vec![[-18.4, 11.1], [-5.2, 0.7]],
+        footing: Footing::Cycle,
+        surface: None,
+    });
+    let dots = shapes(&ways)
+        .crossing
+        .into_iter()
+        .find(|c| c.style.as_deref() == Some("dots"))
+        .expect("the bike path's dots");
+    for p in dots.line {
+        // Off the mapped line, which goes (9.4, -7.4) from its first end.
+        let far = cross([9.4, -7.4], sub(p, [-16.5, 9.6])).abs() / 9.4_f64.hypot(7.4);
+        assert!(far < 0.05, "{p:?} {far}");
+    }
 }

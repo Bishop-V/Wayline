@@ -129,6 +129,8 @@ struct Piece {
     kerbs: [bool; 2],
     rank: u8,
     style: Option<String>,
+    /// Whether it is walked: see [`is_walked`].
+    walked: bool,
 }
 
 /// The mapped crossings, and what they ask of the roadbed.
@@ -366,10 +368,21 @@ fn unbent(line: Line) -> Line {
     if straight { vec![first, last] } else { line }
 }
 
-/// Whether a crossing of this style is painted for walking: nothing is built for one with no
-/// paint, or for a bike crossing.
-fn is_walked(style: &Option<String>) -> bool {
+/// Whether a crossing is painted for walking: nothing is built for one with no paint, or for a
+/// bike crossing, whether it says it is one or runs along a bike path.
+fn is_walked(ways: &Ways, style: &Option<String>, line: &Line) -> bool {
+    let [first, last] = tips(line);
+    let middle = along(first, sub(last, first), 0.5);
+    let way = unit(sub(last, first));
+    let along_it = |step: &[Point]| {
+        nearest(middle, step[0], step[1]).1 < BESIDE
+            && way.is_some_and(|way| {
+                unit(sub(step[1], step[0])).is_some_and(|on| dot(on, way).abs() > 0.9)
+            })
+    };
+    let mut tracks = ways.paths.iter().filter(|p| p.footing == Footing::Cycle);
     !matches!(style.as_deref(), Some("none" | "cycle"))
+        && !tracks.any(|track| track.line.windows(2).any(along_it))
 }
 
 /// How far a crosswalk along `line` moves to clear a street that it runs beside, when an end on a
@@ -402,7 +415,7 @@ fn out_of_streets(line: &Line, ends: [End; 2], streets: &Near, all: &[Street]) -
 fn part_pieces(pieces: &mut [Piece]) {
     let lines: Vec<(&Line, bool)> = pieces
         .iter()
-        .map(|piece| (&piece.line, is_walked(&piece.style)))
+        .map(|piece| (&piece.line, piece.walked))
         .collect();
     let steps = steps(&lines);
     for (piece, step) in pieces.iter_mut().zip(steps) {
@@ -460,6 +473,7 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
         let line = unbent(line);
         found.push((ends, tips(&line)));
         out.pieces.push(Piece {
+            walked: is_walked(ways, &crossing.style, &line),
             line,
             kerbs: ends.map(|end| end != End::Open),
             rank: match crossing.style.as_deref() {
@@ -471,17 +485,15 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
         });
     }
     for (piece, (ends, _)) in out.pieces.iter_mut().zip(&found) {
-        let step = out_of_streets(&piece.line, *ends, &middles, &ways.streets);
-        step_aside(&mut piece.line, step);
+        if piece.walked {
+            let step = out_of_streets(&piece.line, *ends, &middles, &ways.streets);
+            step_aside(&mut piece.line, step);
+        }
     }
     part_pieces(&mut out.pieces);
     let pieces = std::mem::take(&mut out.pieces);
     // Nothing is built for a crossing with no paint.
-    for (piece, found) in pieces
-        .iter()
-        .zip(&found)
-        .filter(|(p, _)| is_walked(&p.style))
-    {
+    for (piece, found) in pieces.iter().zip(&found).filter(|(p, _)| p.walked) {
         out.reach_curbs(&piece.line, *found, (ways, &islands, road));
     }
     out.pieces = pieces;
@@ -748,6 +760,8 @@ fn join(mut pieces: Vec<Piece>, road: &Cutter) -> Vec<Piece> {
 
 /// Ends of two crosswalks closer than this make their paint run into each other at a corner.
 const APART: f64 = 3.6;
+/// A crossing this close along a bike path is the path's own.
+const BESIDE: f64 = 2.5;
 
 /// How far a crosswalk steps aside from `other`, whose end comes to one of its own at a corner:
 /// square to itself and away from where the other goes, so it still runs from curb to curb.
