@@ -385,3 +385,17 @@ test('smoothMicroFeature handles Polygon holes, MultiPolygon, LineString and Poi
   };
   assert.equal(micro.smoothMicroFeature(pt), pt);
 });
+
+test('a planter mapped as a line is drawn as separate boxes, edge and fill breaking together', () => {
+  const layers = micro.microDetailGroundLayers('light');
+  const dashes = (id: string) => {
+    const layer = layers.find((one) => one.id === id);
+    assert.ok(layer?.type === 'line');
+    return layer.paint?.['line-dasharray'] as number[];
+  };
+  const fill = dashes('micro_planters_line');
+  const edge = dashes('micro_planters_line_edge');
+  assert.equal(fill.length, 2);
+  // The edge is about 1.7 times as wide, and dashes are counted in widths.
+  fill.forEach((dash, at) => assert.ok(Math.abs(dash / edge[at]! - 1.7) < 0.05));
+});
