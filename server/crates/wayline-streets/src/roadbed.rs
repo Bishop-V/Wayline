@@ -148,8 +148,16 @@ fn bays(streets: &[Street], outlines: &[Line]) -> Vec<Shape> {
     };
     let mut out = Vec::new();
     for outline in outlines {
-        let joins: Vec<Shape> = outline
-            .windows(2)
+        // A long edge is joined piece by piece, as a street may be cut into several along it.
+        let pieces = outline.windows(2).flat_map(|edge| {
+            let along_it = sub(edge[1], edge[0]);
+            let count = (crate::plane::length(along_it) / 2.0).ceil().max(1.0);
+            (0..count as usize).map(move |k| {
+                let at = |k: usize| along(edge[0], along_it, k as f64 / count);
+                [at(k), at(k + 1)]
+            })
+        });
+        let joins: Vec<Shape> = pieces
             .filter_map(|edge| {
                 let mid = along(edge[0], sub(edge[1], edge[0]), 0.5);
                 let (p, q) = near
@@ -301,7 +309,9 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
     whole.extend(drawn(bridges.iter().chain(&tunnels)));
     let elbows = elbows(&ways.streets, &ways.lanes);
     whole.extend(drawn(elbows.iter()));
-    let bays = bays(&ways.streets, &ways.bays);
+    // A service road has parking beside it too.
+    let beside: Vec<Street> = ways.streets.iter().chain(&ways.lanes).cloned().collect();
+    let bays = bays(&beside, &ways.bays);
     whole.extend(bays.iter().cloned());
     whole.extend(tapers(ways.streets.iter()));
     let mut whole = union(&whole);

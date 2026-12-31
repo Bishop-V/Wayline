@@ -64,11 +64,17 @@ pub(super) fn spot<'a>(nodes: &[i64], tag: impl Fn(&str) -> Option<&'a str>) -> 
     })
 }
 
-/// The nodes of the parking beside a street that a way outlines.
-pub(super) fn bay<'a>(nodes: &[i64], tag: impl Fn(&str) -> Option<&'a str>) -> Option<Vec<i64>> {
+/// Whether a closed way's tags make it parking beside a street on the ground, which is drawn
+/// with the street.
+pub(in crate::stages) fn is_bay<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
     let beside =
         tag("amenity") == Some("parking") && matches!(tag("parking"), Some("street_side" | "lane"));
-    (beside && closed(nodes) && !off_the_street(&tag)).then(|| nodes.to_vec())
+    beside && !off_the_street(&tag)
+}
+
+/// The nodes of the parking beside a street that a way outlines.
+pub(super) fn bay<'a>(nodes: &[i64], tag: impl Fn(&str) -> Option<&'a str>) -> Option<Vec<i64>> {
+    (closed(nodes) && is_bay(tag)).then(|| nodes.to_vec())
 }
 
 /// The paved area a way outlines, where it says what it is made of.

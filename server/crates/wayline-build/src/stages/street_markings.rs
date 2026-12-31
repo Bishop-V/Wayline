@@ -22,6 +22,7 @@ use anyhow::Context as _;
 use osmpbf::{Element, ElementReader};
 
 mod areas;
+pub(super) use areas::is_bay;
 pub mod crossings;
 mod garages;
 mod read;

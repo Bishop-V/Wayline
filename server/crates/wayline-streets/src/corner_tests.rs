@@ -201,3 +201,33 @@ fn parking_beside_a_street_is_part_of_its_road() {
     let walks = drawn.sidewalk.iter().flat_map(|walk| walk.of.clone());
     assert!(!Cutter::new(&walks.collect::<Vec<_>>()).holds([0.0, 5.0]));
 }
+
+#[test]
+fn a_long_bay_joins_a_street_cut_into_short_pieces_and_a_service_road() {
+    let outline = vec![
+        [-20.0, 4.5],
+        [20.0, 4.5],
+        [20.0, 7.0],
+        [-20.0, 7.0],
+        [-20.0, 4.5],
+    ];
+    let line: Vec<_> = (0..=12)
+        .map(|k| [-30.0 + 5.0 * f64::from(k), 0.0])
+        .collect();
+    let street = Street { line, width: 7.0 };
+    for ways in [
+        Ways {
+            streets: vec![street.clone()],
+            bays: vec![outline.clone()],
+            ..Ways::default()
+        },
+        Ways {
+            lanes: vec![street.clone()],
+            bays: vec![outline.clone()],
+            ..Ways::default()
+        },
+    ] {
+        let road = Cutter::new(&shapes(&ways).road);
+        assert!(road.holds([17.0, 4.0]) && road.holds([-17.0, 4.0]) && road.holds([2.5, 5.5]));
+    }
+}

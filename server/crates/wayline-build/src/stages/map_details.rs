@@ -20,6 +20,7 @@ use anyhow::Context as _;
 use osmpbf::{Element, ElementReader, RelMemberType};
 
 use super::indoor::facilities::{SKIPPED_TOILET_ACCESS, flags_json, toilet_flags};
+use super::street_markings;
 use crate::{
     stage::{Context, Stage, replace_folder, write_atomically},
     tiles::js_round,
@@ -41,15 +42,8 @@ const SKIPPED_SIGNALS: [&str; 5] = [
     "lane_control",
     "level_crossing",
 ];
-/// Lots underground or in a parking garage are drawn by the building, if at all, and parking
-/// beside a street is part of its road.
-const SKIPPED_PARKING: [&str; 5] = [
-    "underground",
-    "multi-storey",
-    "rooftop",
-    "street_side",
-    "lane",
-];
+/// Lots underground or in a parking garage are drawn by the building, if at all.
+const SKIPPED_PARKING: [&str; 3] = ["underground", "multi-storey", "rooftop"];
 /// Signal nodes closer than this belong to one junction, as on each approach of a divided road.
 const JUNCTION_METRES: f64 = 35.0;
 const METRES_PER_DEGREE: f64 = 111_195.0;
@@ -403,7 +397,9 @@ fn read_details(extract: &Path) -> anyhow::Result<BTreeMap<String, Cell>> {
                 let refs: Vec<i64> = way.refs().collect();
                 let closed = refs.len() >= 4 && refs.first() == refs.last();
                 let area = closed && tag(&tags, "area") != "no";
-                let kind = kind_of(&tags, area);
+                // Parking beside a street is drawn with the street, not as a lot.
+                let bay = street_markings::is_bay(|key| tags.get(key).copied());
+                let kind = kind_of(&tags, area).filter(|kind| !(bay && *kind == Kind::Parking));
                 if kind.is_some() || relation_ways.contains(&id) {
                     wanted.member_ways.insert(id, refs.clone());
                 }
