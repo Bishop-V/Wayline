@@ -465,7 +465,7 @@ fn middles(lines: &[Line]) -> Vec<Line> {
 /// that runs parallel inside a street's fixed drawn width keeps its full band along the block.
 fn clip_cycle(line: &Line, streets: &[Street], street_near: &Near) -> Vec<Line> {
     let mut parts = Vec::new();
-    for step in line.windows(2) {
+    for (at, step) in line.windows(2).enumerate() {
         let [p0, p1] = [step[0], step[1]];
         let span = sub(p1, p0);
         let len = length(span);
@@ -473,9 +473,18 @@ fn clip_cycle(line: &Line, streets: &[Street], street_near: &Near) -> Vec<Line> 
             continue;
         };
         let mid = along(p0, span, 0.5);
+        // A path's last step onto the middle of a street is where it joins the traffic, so it
+        // only counts as running along the street when it is nearly straight with it.
+        let on_street = |p: Point| {
+            street_near
+                .around(p, 1.0)
+                .any(|(a, b, _)| plane::nearest(p, *a, *b).1 < 0.5)
+        };
+        let joins = (at == 0 && on_street(p0)) || (at + 2 == line.len() && on_street(p1));
+        let level = if joins { 0.9 } else { 0.7 };
         let cross_shapes: Vec<Shape> = street_near
             .around(mid, len / 2.0 + 10.0)
-            .filter(|(a, b, _)| unit(sub(*b, *a)).is_some_and(|dir| dot(dir, way).abs() < 0.7))
+            .filter(|(a, b, _)| unit(sub(*b, *a)).is_some_and(|dir| dot(dir, way).abs() < level))
             .flat_map(|(a, b, at)| stroke(&vec![*a, *b], streets[*at].width))
             .collect();
         if cross_shapes.is_empty() {

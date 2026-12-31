@@ -73,6 +73,7 @@
   { "name": "vancouver-bute-planters", "map": "19.3/49.28640/-123.12680" },
   { "name": "vancouver-bute-planters-dark", "map": "19.3/49.28640/-123.12680", "dark": true },
   {"name":"vancouver-howe-robson-side-lane","map":"19/49.28203/-123.12081"},
+  { "name": "vancouver-smithe-pacific", "map": "19/49.27487/-123.11303" },
   { "name": "vancouver-beatty-georgia", "map": "18.8/49.27850/-123.11207" },
   { "name": "vancouver-beatty-georgia-dark", "map": "18.8/49.27850/-123.11207", "dark": true },
   { "name": "vancouver-hornby-smithe", "map": "19.4/49.28156/-123.12332" },
