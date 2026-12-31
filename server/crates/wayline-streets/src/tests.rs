@@ -320,6 +320,23 @@ fn a_corner_that_a_crosswalk_lands_on_is_paved_all_round() {
 }
 
 #[test]
+fn every_crosswalk_on_a_paved_corner_has_its_ramp() {
+    let mut ways = crossroads(2.0);
+    ways.sidewalks[0] = walk(&[[60.0, 6.0], [20.0, 6.0]]);
+    ways.sidewalks.push(walk(&[[6.0, 60.0], [6.0, 29.0]]));
+    // Two crosswalks land on the corner, both further from a sidewalk than one is carried.
+    for y in [11.0, 14.0] {
+        ways.sidewalks.push(walk(&[[9.0, y], [10.0, y + 1.0]]));
+        ways.crossings.push(Crossing {
+            line: vec![[-9.0, y], [9.0, y]],
+            style: None,
+        });
+    }
+    let kerbs = Cutter::new(&shapes(&ways).kerb);
+    assert!(kerbs.holds([4.5, 11.0]) && kerbs.holds([4.5, 14.0]));
+}
+
+#[test]
 fn an_island_that_two_crosswalks_come_to_is_paved_all_over() {
     // Four streets round an island fourteen metres square.
     let side = 11.0;
