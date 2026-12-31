@@ -680,7 +680,8 @@ function takeLayer(styled: LayerSpecification[], id: string): LayerSpecification
 }
 
 /** Puts the basemap's lines for tracks under the gravel beds, which hide them where the tracks' tags are prepared.
- *  Trams have no bed, so theirs stay over the streets they run in. */
+ *  Trams have no bed, so theirs stay over the streets they run in. So do all of them further out, where there is no
+ *  bed and the roads would cover them. */
 function bedOverOldTracks(styled: LayerSpecification[]) {
   const tram: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'tram'];
   for (const id of ['roads_rail', 'roads_rail_ticks']) {
@@ -688,7 +689,7 @@ function bedOverOldTracks(styled: LayerSpecification[]) {
     if (at < 0) continue;
     const layer = styled[at] as LineLayerSpecification;
     const only = (which: ExpressionSpecification) => ['all', layer.filter as ExpressionSpecification, which] as ExpressionSpecification;
-    styled.splice(at, 1, { ...layer, id: id + '_tram', filter: only(tram) });
+    styled.splice(at, 1, { ...layer, id: id + '_tram', filter: only(['step', ['zoom'], true, streetTilesZoom, tram]) });
     styled.splice(styled.findIndex((other) => other.id === 'street_rail_bank'), 0, { ...layer, filter: only(['!', tram]) });
   }
 }
@@ -826,7 +827,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
   const surfaceMarkings = [
-    ...(lazyDetails ? [...streetRailBedLayers(palette), ...streetGroundLayers(palette, lotLayers(theme)), ...streetRailLayers(palette)] : []),
+    ...(lazyDetails ? [...streetGroundLayers(palette, lotLayers(theme)), ...streetRailLayers(palette)] : []),
     ...microBumpLayers(theme, lazyDetails),
     ...bikeLaneLayers(palette, lazyDetails),
     ...(lazyDetails ? [] : [surfaceCrossing(crossing)]),
@@ -870,7 +871,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const footpathFills = basemapFootpaths.filter((layer) => !isEdge(layer));
   const sidewalkFills = [...mappedSidewalks, ...taggedSidewalks].filter((layer) => !isEdge(layer));
   styled.splice(styled.findIndex((layer) => layer.id === 'buildings'), 0,
-    ...(lazyDetails ? [...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
+    // Track beds lie under every path on the ground, so none is painted over.
+    ...(lazyDetails ? [...streetRailBedLayers(palette), ...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
     ...pedestrianEdges,
     ...footpathFills,
     ...pathSurfaces(palette, lazyDetails),
