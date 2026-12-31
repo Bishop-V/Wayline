@@ -826,13 +826,17 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // Crosswalks draw over the road they cross, with the lane lines and turn arrows, above every road at ground level.
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
+  // A row of planters mapped across a bike lane has its gap for bikes there, so the lane goes over it.
+  const micro = microDetailGroundLayers(theme, lazyDetails);
+  const planterRows = micro.filter(({ id }) => id.startsWith('micro_planters_line'));
   const surfaceMarkings = [
     ...(lazyDetails ? [...streetGroundLayers(palette, lotLayers(theme)), ...streetRailLayers(palette)] : []),
     ...microBumpLayers(theme, lazyDetails),
+    ...planterRows,
     ...bikeLaneLayers(palette, lazyDetails),
     ...(lazyDetails ? [] : [surfaceCrossing(crossing)]),
     ...streetMarkingLayers(theme, crossing, lazyDetails),
-    ...microDetailGroundLayers(theme, lazyDetails),
+    ...micro.filter((layer) => !planterRows.includes(layer)),
     ...(lazyDetails ? streetRailBridgeLayers(palette) : []),
   ];
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
