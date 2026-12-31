@@ -18,7 +18,7 @@ import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMark
 import { farLotLayers, lotLayers, spotSignLayer, squareLayers } from './ground-areas';
 import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
-import { railFilter, stylePoiLayer } from './map-style-layers';
+import { railFilter, stylePlaceLayer, stylePoiLayer, styleShieldLayer } from './map-style-layers';
 import type { Theme } from './map-palette';
 
 export type { Theme };
@@ -189,8 +189,8 @@ function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPal
 }
 
 const symbolPriority: Record<string, number> = {
-  places_country: labelPriority.locality,
-  places_region: labelPriority.locality,
+  places_country: labelPriority.country,
+  places_region: labelPriority.region,
   places_locality: labelPriority.locality,
   roads_shields: labelPriority.highway,
   roads_labels_major_highway: labelPriority.highway,
@@ -287,8 +287,8 @@ const isNumberedRoute: ExpressionSpecification = ['any', isTrunk, ['all', isPrim
  * Trunk roads are tagged major_road but draw as wide as motorways, as they read as highways. Primary roads keep a
  * thin line at overview zooms. The other main roads have a width for their class. The curves share their stops.
  */
-const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roadWidth.tertiary, ...roadWidth.highway]
-  .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.major[0][0]))].sort((a, b) => a - b);
+const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roadWidth.tertiary, ...roadWidth.trunk]
+  .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.trunk[0][0]))].sort((a, b) => a - b);
 /** Close in, a slip road or ramp is as wide as a side street, so no wide end sits on the narrower street it joins. */
 const linkStops = 17;
 function asLink(zoom: number, width: number | ExpressionSpecification): number | ExpressionSpecification {
@@ -299,21 +299,20 @@ function asLink(zoom: number, width: number | ExpressionSpecification): number |
 }
 const majorWidth = ['interpolate', widthGrowth, ['zoom'], ...majorStops.flatMap((zoom) => {
   const width = widthAt(roadWidth.major, zoom);
-  const highway = Math.max(width, widthAt(roadWidth.highway, zoom));
-  return [zoom, asLink(zoom, ['case', isTrunk, highway,
+  const trunk = Math.max(width, widthAt(roadWidth.trunk, zoom));
+  return [zoom, asLink(zoom, ['case', isTrunk, trunk,
     ['any', isPrimary, isPrimaryStreet], Math.max(width, widthAt(roadWidth.primary, zoom)),
     isTertiary, widthAt(roadWidth.tertiary, zoom), width])];
 })] as ExpressionSpecification;
 /**
- * Road edges at overview zooms. Motorways and trunk roads get the same edge from zoom 5, so a highway keeps one look
- * where its class changes; primary roads get half of it from zoom 7, where they first appear, so they show on the land
- * without filling a city. Primary roads with no route number have none.
- * Other main roads keep the basemap's edge from zoom 9.
+ * Road edges at overview zooms. Motorways keep a crisp outline from zoom 5 while trunk and primary roads use lighter
+ * edges so continental networks do not crowd borders and state/province labels, and trunk transitions stay smooth.
  */
 const overviewCasing = {
-  highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.75, overviewHighwayZoom, 0.75, 10, 1] as ExpressionSpecification,
-  major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.75, 0],
-    7, ['case', isTrunk, 0.75, isPrimary, 0.4, 0], overviewHighwayZoom, ['case', isTrunk, 0.75, isPrimary, 0.4, 0], 10, 1] as ExpressionSpecification,
+  highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.45, 7, 0.65, overviewHighwayZoom, 0.75, 10, 1] as ExpressionSpecification,
+  major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.25, 0],
+    7, ['case', isTrunk, 0.45, isPrimary, 0.25, 0], overviewHighwayZoom, ['case', isTrunk, 0.7, isPrimary, 0.4, 0],
+    10, ['case', isTrunk, 0.8, isPrimary, 0.7, 1], 13, 1] as ExpressionSpecification,
 };
 const highwayWidth = ['interpolate', widthGrowth, ['zoom'],
   ...roadWidth.highway.flatMap(([zoom, width]) => [zoom, asLink(zoom, width)])] as ExpressionSpecification;
@@ -426,7 +425,7 @@ function worldLook(layer: LayerSpecification, palette: ReturnType<typeof mapPale
     'line-dasharray': ['step', ['zoom'], ['literal', [1, 0]], far, ['literal', [2, 1]]],
   };
   if (layer.type === 'line' && layer.id === 'boundaries') layer.paint = {
-    'line-color': fade(palette.region_border, palette.boundaries), 'line-width': fade(0.6, 0.4),
+    'line-color': fade(palette.region_border, palette.boundaries), 'line-width': fade(0.9, 0.75),
     'line-dasharray': [3, 2],
   };
   if (layer.type !== 'symbol' || !layer.layout) return;
@@ -720,9 +719,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
         ...(water ? {} : { 'text-halo-blur': labelGlow.blur }) };
     }
     if (layer.id === 'pois') stylePoiLayer(layer, palette, webPins);
-    if (layer.id === 'roads_shields') layer.layout['symbol-spacing'] = [
-      'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.shield.overview, 14, roadLabelSpacing.shield.detail,
-    ];
+    if (layer.id === 'roads_shields') styleShieldLayer(layer);
     if (layer.id === 'roads_labels_minor' || layer.id === 'roads_labels_major') {
       layer.layout['text-field'] = withShortStreetNames(layer.layout['text-field'], language) as ExpressionSpecification;
     }
@@ -735,32 +732,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     if (layer.id === 'roads_labels_major') layer.layout['symbol-spacing'] = [
       'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.major.overview, 14, roadLabelSpacing.major.detail,
     ];
-    if (layer.id === 'places_locality' || layer.id === 'places_subplace') {
-      const labelColor = layer.id === 'places_locality' ? palette.city_label : palette.subplace_label;
-      layer.paint = {
-        ...layer.paint,
-        'text-color': ['case', ['boolean', ['feature-state', 'hover'], false], areaLabelHoverColor(theme), labelColor],
-      };
-    }
-    if (layer.id === 'places_locality') {
-      // City and town names stand alone, centred on the place, with no dot under or beside them, as on Google Maps,
-      // and step aside once local street names come in so they don't cover downtown streets.
-      layer.maxzoom = roadBands.local.labelZoom;
-      delete layer.layout['icon-image'];
-      delete layer.layout['icon-size'];
-      delete layer.layout['icon-padding'];
-      delete layer.layout['text-radial-offset'];
-      layer.layout['text-variable-anchor'] = ['center'];
-    }
-    if (layer.id === 'places_subplace') {
-      layer.filter = neighbourhoodFilter;
-      layer.layout['text-field'] = ['get', 'name'];
-      layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 10, 13, 12, 15, 13, 18, 14];
-      layer.layout['text-letter-spacing'] = 0.04;
-      layer.layout['text-max-width'] = 16;
-      // Extra room around district names keeps them sparse, so streets and places stay readable.
-      layer.layout['text-padding'] = 12;
-    }
+    stylePlaceLayer(layer, theme, palette, neighbourhoodFilter);
   }
   basemapLayers.forEach((layer) => closeColor(layer, palette));
   basemapLayers.forEach((layer) => worldLook(layer, palette));
