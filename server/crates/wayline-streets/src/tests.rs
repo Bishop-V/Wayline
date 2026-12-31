@@ -1179,6 +1179,28 @@ fn a_footbridge_has_railings_and_a_shadow_only_over_something() {
 }
 
 #[test]
+fn a_tunnel_that_starts_beside_a_street_takes_nothing_out_of_the_ground_between() {
+    // Two streets side by side, near enough that the ground between them is filled, and a
+    // tunnel that starts where a third ends between them.
+    let streets = vec![
+        street(&[[-60.0, 0.0], [60.0, 0.0]]),
+        street(&[[-60.0, 9.0], [60.0, 9.0]]),
+        street(&[[-60.0, 4.5], [0.0, 4.5]]),
+    ];
+    let drawn = shapes(&Ways {
+        streets,
+        tunnels: vec![street(&[[0.0, 4.5], [40.0, 4.5]])],
+        ..Ways::default()
+    });
+    let road = Cutter::new(&drawn.road);
+    assert!(
+        road.holds([3.0, 4.5]) && road.holds([20.0, 4.5]),
+        "{:?}",
+        drawn.road
+    );
+}
+
+#[test]
 fn a_bike_path_crossing_a_street_draws_a_bike_crossing_beside_a_crosswalk() {
     let cycle = || crate::Path {
         line: vec![[0.0, -25.0], [0.0, 25.0]],
