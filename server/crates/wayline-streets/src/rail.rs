@@ -78,6 +78,7 @@ fn total(shapes: &[Shape]) -> f64 {
 const ALONG: f64 = 10.0;
 
 /// Makes the mapped outlines of railway bridges their decks, and takes away the paths under them.
+/// A path that stays beside the tracks is carried on the deck, so it stays.
 pub(crate) fn claim(
     rails: &mut Rails,
     span: &mut Vec<Span>,
@@ -114,16 +115,27 @@ pub(crate) fn claim(
     });
     rails.bridge = union(&deck);
     let under = Cutter::new(&rails.bridge);
+    let tracks = rails.track[1]
+        .iter()
+        .flat_map(|(line, _)| stroke(line, 0.2))
+        .collect();
+    let tracks = Cutter::new(&union(&tracks));
     *walkway = walkway
         .drain(..)
         .flat_map(|path| {
-            under
-                .clip(&path.line, false)
-                .into_iter()
-                .map(move |line| Walkway {
-                    line,
-                    ..path.clone()
-                })
+            let crosses = under
+                .clip(&path.line, true)
+                .iter()
+                .any(|part| !tracks.clip(part, true).is_empty());
+            let left = if crosses {
+                under.clip(&path.line, false)
+            } else {
+                vec![path.line.clone()]
+            };
+            left.into_iter().map(move |line| Walkway {
+                line,
+                ..path.clone()
+            })
         })
         .collect();
 }

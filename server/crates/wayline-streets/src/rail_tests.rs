@@ -81,11 +81,29 @@ fn a_path_under_a_railway_bridge_is_out_of_sight() {
             shape: outline,
             tile: [0, 0],
         }],
-        walkways: vec![path(&[[-18.0, -3.0], [18.0, -3.0]])],
+        walkways: vec![path(&[[-18.0, -4.0], [18.0, 4.0]])],
         ..Ways::default()
     });
     assert!(drawn.walkway.is_empty() && drawn.span.is_empty());
     assert!(total(&drawn.rails.bridge) > 300.0);
+}
+
+#[test]
+fn a_path_carried_beside_the_tracks_stays() {
+    let outline = vec![vec![[-20.0, -5.0], [20.0, -5.0], [20.0, 5.0], [-20.0, 5.0]]];
+    let drawn = shapes(&Ways {
+        tracks: vec![track("bridge", &[[-30.0, 0.0], [30.0, 0.0]])],
+        areas: vec![Area {
+            shape: outline,
+            tile: [0, 0],
+        }],
+        walkways: vec![Styled {
+            of: vec![[-18.0, -3.0], [18.0, -3.0]],
+            style: Some("cycleway".to_owned()),
+        }],
+        ..Ways::default()
+    });
+    assert_eq!(drawn.walkway.len(), 1);
 }
 
 #[test]
