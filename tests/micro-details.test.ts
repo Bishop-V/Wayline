@@ -43,7 +43,7 @@ function planterIds(): string[] {
   const potted = micro.planterMaterials.flatMap((material) =>
     micro.planterPlants.flatMap((plant) =>
       micro.planterShapes.map((shape) => micro.planterImageId(material, plant, shape))));
-  return [...potted, micro.planterSprigImageId('flowers'), micro.planterSprigImageId('tree')];
+  return potted;
 }
 
 function fountainIds(theme: 'light' | 'dark'): string[] {
@@ -66,7 +66,7 @@ function bikeIds(): string[] {
 }
 
 function speedBumpIds(): string[] {
-  return micro.speedBumpStyles.map((style) => micro.speedBumpImageId(style));
+  return [micro.speedDipImageId];
 }
 
 function expectedImageIds(theme: 'light' | 'dark'): Set<string> {
@@ -107,8 +107,6 @@ test('manhole and planter drawing routines render in both themes', () => {
         }
       }
     }
-    assertDrawn(`sprig flowers (${theme})`, (ctx) => micro.drawPlanterSprig(ctx, 'flowers', theme));
-    assertDrawn(`sprig tree (${theme})`, (ctx) => micro.drawPlanterSprig(ctx, 'tree', theme));
   }
 });
 
@@ -142,8 +140,11 @@ test('manhole and planter icon-image expressions resolve to registered IDs', () 
         }
       }
     }
-    assert.ok(valid.has(evalIcon(theme, 'micro_planters', 'Polygon', { micro: 'planter', plant: 'flowers' })));
-    assert.ok(valid.has(evalIcon(theme, 'micro_planters', 'Polygon', { micro: 'planter', plant: 'tree' })));
+    // A planter mapped as an area is drawn as its outline alone.
+    const planters = micro.microDetailSymbolLayers(theme).find((item) => item.id === 'micro_planters');
+    assert.ok(planters && planters.type === 'symbol');
+    assert.match(JSON.stringify(planters.filter), /"Point"/);
+    assert.doesNotMatch(JSON.stringify(planters.filter), /Polygon/);
   }
 });
 
@@ -174,12 +175,8 @@ test('fountain and bike parking icon-image expressions resolve and scale by capa
 test('speed bump drawing routines, expressions and rotation work in both themes', () => {
   for (const theme of ['light', 'dark'] as const) {
     const valid = expectedImageIds(theme);
-    for (const style of micro.speedBumpStyles) {
-      assertDrawn(`speed bump ${style} (${theme})`, (ctx) => micro.drawSpeedBump(ctx, style, theme));
-    }
-    for (const style of [undefined, ...micro.speedBumpStyles]) {
-      assert.ok(valid.has(evalIcon(theme, 'micro_speed_bumps', 'Point', { micro: 'speed_bump', style })));
-    }
+    assertDrawn(`dip (${theme})`, (ctx) => micro.drawSpeedDip(ctx, theme));
+    assert.ok(valid.has(evalIcon(theme, 'micro_speed_bumps', 'Point', { micro: 'speed_bump', style: 'dip' })));
     const bumpLayer = micro.microDetailSymbolLayers(theme).find((item) => item.id === 'micro_speed_bumps');
     assert.ok(bumpLayer && bumpLayer.type === 'symbol');
     const rotParsed = createPropertyExpression(bumpLayer.layout?.['icon-rotate'], 'micro_speed_bumps.icon-rotate', latest.layout_symbol['icon-rotate'] as never);
@@ -190,6 +187,19 @@ test('speed bump drawing routines, expressions and rotation work in both themes'
     assert.equal(evalRot(90), 90);
     assert.equal(evalRot(42), 42);
   }
+});
+
+test('a bump mapped as a line is drawn only when it is short and carries on into no other', () => {
+  const line = (micro_: 'speed_bump' | 'planter', from: number, to: number) => ({
+    type: 'Feature' as const,
+    properties: { micro: micro_ },
+    geometry: { type: 'LineString' as const, coordinates: [[-114, 51 + from / 111_320], [-114, 51 + to / 111_320]] },
+  });
+  const across = line('speed_bump', 0, 8);
+  const planter = line('planter', 100, 220);
+  const street = line('speed_bump', 300, 420);
+  const pieces = [line('speed_bump', 500, 510), line('speed_bump', 510, 523)];
+  assert.deepEqual(micro.withoutCalmedStreets([across, planter, street, ...pieces]), [across, planter]);
 });
 
 test('mapStyle includes micro-details below labels and omits them when lazyDetails is false', () => {
