@@ -1172,6 +1172,49 @@
      [
       "zoom"
      ],
+     5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      0.85,
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
+      ],
+      0,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "tertiary"
+      ],
+      0,
+      0
+     ],
      6,
      [
       "case",
@@ -1183,7 +1226,7 @@
        ],
        "trunk"
       ],
-      1.0666666666666667,
+      0.9166666666666666,
       [
        "any",
        [
@@ -1226,7 +1269,7 @@
        ],
        "trunk"
       ],
-      1.4,
+      1.05,
       [
        "any",
        [
@@ -1246,7 +1289,7 @@
         "primary_street"
        ]
       ],
-      0.6,
+      0.45,
       [
        "==",
        [
@@ -1269,7 +1312,7 @@
        ],
        "trunk"
       ],
-      1.7,
+      1.4,
       [
        "any",
        [
@@ -1289,7 +1332,7 @@
         "primary_street"
        ]
       ],
-      1,
+      0.9,
       [
        "==",
        [
@@ -1312,7 +1355,7 @@
        ],
        "trunk"
       ],
-      2,
+      1.95,
       [
        "any",
        [
@@ -1688,13 +1731,13 @@
       "zoom"
      ],
      3,
-     0.4,
+     0.45,
      5,
-     0.9,
+     1,
      7,
-     1.4,
+     1.35,
      9,
-     1.7,
+     1.65,
      12,
      2,
      14,
@@ -2308,6 +2351,49 @@
      [
       "zoom"
      ],
+     5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      0.85,
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
+      ],
+      0,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "tertiary"
+      ],
+      0,
+      0
+     ],
      6,
      [
       "case",
@@ -2319,7 +2405,7 @@
        ],
        "trunk"
       ],
-      1.0666666666666667,
+      0.9166666666666666,
       [
        "any",
        [
@@ -2362,7 +2448,7 @@
        ],
        "trunk"
       ],
-      1.4,
+      1.05,
       [
        "any",
        [
@@ -2382,7 +2468,7 @@
         "primary_street"
        ]
       ],
-      0.6,
+      0.45,
       [
        "==",
        [
@@ -2405,7 +2491,7 @@
        ],
        "trunk"
       ],
-      1.7,
+      1.4,
       [
        "any",
        [
@@ -2425,7 +2511,7 @@
         "primary_street"
        ]
       ],
-      1,
+      0.9,
       [
        "==",
        [
@@ -2448,7 +2534,7 @@
        ],
        "trunk"
       ],
-      2,
+      1.95,
       [
        "any",
        [
@@ -2868,13 +2954,13 @@
       "zoom"
      ],
      3,
-     0.4,
+     0.45,
      5,
-     0.9,
+     1,
      7,
-     1.4,
+     1.35,
      9,
-     1.7,
+     1.65,
      12,
      2,
      14,
@@ -5509,6 +5595,49 @@
      [
       "zoom"
      ],
+     5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      0.85,
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
+      ],
+      0,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "tertiary"
+      ],
+      0,
+      0
+     ],
      6,
      [
       "case",
@@ -5520,7 +5649,7 @@
        ],
        "trunk"
       ],
-      1.0666666666666667,
+      0.9166666666666666,
       [
        "any",
        [
@@ -5563,7 +5692,7 @@
        ],
        "trunk"
       ],
-      1.4,
+      1.05,
       [
        "any",
        [
@@ -5583,7 +5712,7 @@
         "primary_street"
        ]
       ],
-      0.6,
+      0.45,
       [
        "==",
        [
@@ -5606,7 +5735,7 @@
        ],
        "trunk"
       ],
-      1.7,
+      1.4,
       [
        "any",
        [
@@ -5626,7 +5755,7 @@
         "primary_street"
        ]
       ],
-      1,
+      0.9,
       [
        "==",
        [
@@ -5649,7 +5778,7 @@
        ],
        "trunk"
       ],
-      2,
+      1.95,
       [
        "any",
        [
@@ -6070,13 +6199,13 @@
       "zoom"
      ],
      3,
-     0.4,
+     0.45,
      5,
-     0.9,
+     1,
      7,
-     1.4,
+     1.35,
      9,
-     1.7,
+     1.65,
      12,
      2,
      14,
@@ -6933,6 +7062,49 @@
      [
       "zoom"
      ],
+     5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      0.85,
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
+      ],
+      0,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "tertiary"
+      ],
+      0,
+      0
+     ],
      6,
      [
       "case",
@@ -6944,7 +7116,7 @@
        ],
        "trunk"
       ],
-      1.0666666666666667,
+      0.9166666666666666,
       [
        "any",
        [
@@ -6987,7 +7159,7 @@
        ],
        "trunk"
       ],
-      1.4,
+      1.05,
       [
        "any",
        [
@@ -7007,7 +7179,7 @@
         "primary_street"
        ]
       ],
-      0.6,
+      0.45,
       [
        "==",
        [
@@ -7030,7 +7202,7 @@
        ],
        "trunk"
       ],
-      1.7,
+      1.4,
       [
        "any",
        [
@@ -7050,7 +7222,7 @@
         "primary_street"
        ]
       ],
-      1,
+      0.9,
       [
        "==",
        [
@@ -7073,7 +7245,7 @@
        ],
        "trunk"
       ],
-      2,
+      1.95,
       [
        "any",
        [
@@ -7400,7 +7572,7 @@
        ],
        "trunk"
       ],
-      0.75,
+      0.25,
       0
      ],
      7,
@@ -7414,7 +7586,7 @@
        ],
        "trunk"
       ],
-      0.75,
+      0.45,
       [
        "==",
        [
@@ -7423,7 +7595,7 @@
        ],
        "primary"
       ],
-      0.4,
+      0.25,
       0
      ],
      9,
@@ -7437,7 +7609,7 @@
        ],
        "trunk"
       ],
-      0.75,
+      0.7,
       [
        "==",
        [
@@ -7450,6 +7622,29 @@
       0
      ],
      10,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      0.8,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "primary"
+      ],
+      0.7,
+      1
+     ],
+     13,
      1
     ],
     "line-opacity": [
@@ -7639,6 +7834,49 @@
      [
       "zoom"
      ],
+     5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      0.85,
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
+      ],
+      0,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "tertiary"
+      ],
+      0,
+      0
+     ],
      6,
      [
       "case",
@@ -7650,7 +7888,7 @@
        ],
        "trunk"
       ],
-      1.0666666666666667,
+      0.9166666666666666,
       [
        "any",
        [
@@ -7693,7 +7931,7 @@
        ],
        "trunk"
       ],
-      1.4,
+      1.05,
       [
        "any",
        [
@@ -7713,7 +7951,7 @@
         "primary_street"
        ]
       ],
-      0.6,
+      0.45,
       [
        "==",
        [
@@ -7736,7 +7974,7 @@
        ],
        "trunk"
       ],
-      1.7,
+      1.4,
       [
        "any",
        [
@@ -7756,7 +7994,7 @@
         "primary_street"
        ]
       ],
-      1,
+      0.9,
       [
        "==",
        [
@@ -7779,7 +8017,7 @@
        ],
        "trunk"
       ],
-      2,
+      1.95,
       [
        "any",
        [
@@ -8206,13 +8444,13 @@
       "zoom"
      ],
      3,
-     0.4,
+     0.45,
      5,
-     0.9,
+     1,
      7,
-     1.4,
+     1.35,
      9,
-     1.7,
+     1.65,
      12,
      2,
      14,
@@ -8263,7 +8501,9 @@
      4,
      0,
      5,
-     0.75,
+     0.45,
+     7,
+     0.65,
      9,
      0.75,
      10,
@@ -8329,13 +8569,13 @@
       "zoom"
      ],
      3,
-     0.4,
+     0.45,
      5,
-     0.9,
+     1,
      7,
-     1.4,
+     1.35,
      9,
-     1.7,
+     1.65,
      12,
      2,
      14,
@@ -8512,6 +8752,386 @@
      1.35,
      20,
      3
+    ]
+   }
+  },
+  {
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "bike_lane"
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
+   },
+   "id": "street_bike_lanes_edge",
+   "paint": {
+    "line-color": "#3e725c",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     4.9,
+     18,
+     8.4,
+     20,
+     29.4
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       13.75,
+       "local",
+       7.25,
+       13.25
+      ]
+     ],
+     18,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       27.5,
+       "local",
+       14.5,
+       26.5
+      ]
+     ],
+     20,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       110,
+       "local",
+       58,
+       106
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "bike_lane"
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
+   },
+   "id": "street_bike_lanes",
+   "paint": {
+    "line-color": "#254237",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     3.5,
+     18,
+     7,
+     20,
+     28
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       13.75,
+       "local",
+       7.25,
+       13.25
+      ]
+     ],
+     18,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       27.5,
+       "local",
+       14.5,
+       26.5
+      ]
+     ],
+     20,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       110,
+       "local",
+       58,
+       106
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "bike_lane"
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
+   },
+   "id": "street_bike_lanes_line",
+   "paint": {
+    "line-color": "#4ba67c",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0.8,
+     18,
+     1.2,
+     20,
+     3.2
+    ],
+    "line-dasharray": [
+     4,
+     3
+    ],
+    "line-opacity": 0.7,
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       13.75,
+       "local",
+       7.25,
+       13.25
+      ]
+     ],
+     18,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       27.5,
+       "local",
+       14.5,
+       26.5
+      ]
+     ],
+     20,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       110,
+       "local",
+       58,
+       106
+      ]
+     ]
     ]
    }
   },
@@ -9702,6 +10322,205 @@
    }
   },
   {
+   "id": "street_crossings_cycle",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "cycle"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#2a5241",
+    "line-opacity": 0.92,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     4.675,
+     18,
+     8.5,
+     20,
+     32.3
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_cycle_edge_1",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "cycle"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#8b97a8",
+    "line-opacity": 0.95,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0.9166666666666666,
+     18,
+     1.6666666666666667,
+     20,
+     6.333333333333333
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     -2.3375,
+     18,
+     -4.25,
+     20,
+     -16.15
+    ],
+    "line-dasharray": [
+     1.6,
+     1.8
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_cycle_edge_2",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "cycle"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#8b97a8",
+    "line-opacity": 0.95,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0.9166666666666666,
+     18,
+     1.6666666666666667,
+     20,
+     6.333333333333333
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     2.3375,
+     18,
+     4.25,
+     20,
+     16.15
+    ],
+    "line-dasharray": [
+     1.6,
+     1.8
+    ]
+   }
+  },
+  {
    "id": "street_crossings",
    "type": "line",
    "source": "street-markings",
@@ -10221,6 +11040,7 @@
       "dashes",
       "dots",
       "surface",
+      "cycle",
       "none"
      ],
      false,
@@ -10381,75 +11201,59 @@
      "rail"
     ],
     [
+     "!",
+     [
+      "any",
+      [
+       "has",
+       "is_tunnel"
+      ],
+      [
+       "<",
+       [
+        "coalesce",
+        [
+         "get",
+         "layer"
+        ],
+        0
+       ],
+       0
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "subway"
+       ],
+       [
+        "!",
+        [
+         "has",
+         "is_bridge"
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
      "step",
      [
       "zoom"
      ],
      [
-      "all",
-      [
-       "!",
-       [
-        "has",
-        "service"
-       ]
-      ],
-      [
-       "any",
-       [
-        "!",
-        [
-         "has",
-         "is_tunnel"
-        ]
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "rail"
-       ]
-      ]
-     ],
-     14,
-     [
-      "any",
-      [
-       "!",
-       [
-        "has",
-        "is_tunnel"
-       ]
-      ],
-      [
-       "all",
-       [
-        "!",
-        [
-         "has",
-         "service"
-        ]
-       ],
-       [
-        "==",
-        [
-         "get",
-         "kind_detail"
-        ],
-        "rail"
-       ]
-      ]
-     ],
-     16,
-     [
       "!",
       [
        "has",
-       "is_tunnel"
+       "service"
       ]
-     ]
+     ],
+     14,
+     true
     ]
    ],
    "paint": {
@@ -10480,75 +11284,59 @@
       "rail"
      ],
      [
+      "!",
+      [
+       "any",
+       [
+        "has",
+        "is_tunnel"
+       ],
+       [
+        "<",
+        [
+         "coalesce",
+         [
+          "get",
+          "layer"
+         ],
+         0
+        ],
+        0
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "subway"
+        ],
+        [
+         "!",
+         [
+          "has",
+          "is_bridge"
+         ]
+        ]
+       ]
+      ]
+     ],
+     [
       "step",
       [
        "zoom"
       ],
       [
-       "all",
-       [
-        "!",
-        [
-         "has",
-         "service"
-        ]
-       ],
-       [
-        "any",
-        [
-         "!",
-         [
-          "has",
-          "is_tunnel"
-         ]
-        ],
-        [
-         "==",
-         [
-          "get",
-          "kind_detail"
-         ],
-         "rail"
-        ]
-       ]
-      ],
-      14,
-      [
-       "any",
-       [
-        "!",
-        [
-         "has",
-         "is_tunnel"
-        ]
-       ],
-       [
-        "all",
-        [
-         "!",
-         [
-          "has",
-          "service"
-         ]
-        ],
-        [
-         "==",
-         [
-          "get",
-          "kind_detail"
-         ],
-         "rail"
-        ]
-       ]
-      ],
-      16,
-      [
        "!",
        [
         "has",
-        "is_tunnel"
+        "service"
        ]
-      ]
+      ],
+      14,
+      true
      ]
     ],
     [
@@ -10666,9 +11454,9 @@
       "zoom"
      ],
      4,
-     0.6,
+     0.9,
      6,
-     0.4
+     0.75
     ],
     "line-dasharray": [
      3,
@@ -10823,6 +11611,42 @@
      3.5,
      19,
      7
+    ]
+   }
+  },
+  {
+   "id": "wayline-layer-biking-lanes",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 16.5,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "bike_lane"
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round",
+    "visibility": "none"
+   },
+   "paint": {
+    "line-color": "#1e7b34",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     16.5,
+     2.5,
+     19,
+     5
     ]
    }
   },
@@ -11420,6 +12244,49 @@
      [
       "zoom"
      ],
+     5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      0.85,
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
+      ],
+      0,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "tertiary"
+      ],
+      0,
+      0
+     ],
      6,
      [
       "case",
@@ -11431,7 +12298,7 @@
        ],
        "trunk"
       ],
-      1.0666666666666667,
+      0.9166666666666666,
       [
        "any",
        [
@@ -11474,7 +12341,7 @@
        ],
        "trunk"
       ],
-      1.4,
+      1.05,
       [
        "any",
        [
@@ -11494,7 +12361,7 @@
         "primary_street"
        ]
       ],
-      0.6,
+      0.45,
       [
        "==",
        [
@@ -11517,7 +12384,7 @@
        ],
        "trunk"
       ],
-      1.7,
+      1.4,
       [
        "any",
        [
@@ -11537,7 +12404,7 @@
         "primary_street"
        ]
       ],
-      1,
+      0.9,
       [
        "==",
        [
@@ -11560,7 +12427,7 @@
        ],
        "trunk"
       ],
-      2,
+      1.95,
       [
        "any",
        [
@@ -12302,6 +13169,49 @@
      [
       "zoom"
      ],
+     5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      0.85,
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
+      ],
+      0,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "tertiary"
+      ],
+      0,
+      0
+     ],
      6,
      [
       "case",
@@ -12313,7 +13223,7 @@
        ],
        "trunk"
       ],
-      1.0666666666666667,
+      0.9166666666666666,
       [
        "any",
        [
@@ -12356,7 +13266,7 @@
        ],
        "trunk"
       ],
-      1.4,
+      1.05,
       [
        "any",
        [
@@ -12376,7 +13286,7 @@
         "primary_street"
        ]
       ],
-      0.6,
+      0.45,
       [
        "==",
        [
@@ -12399,7 +13309,7 @@
        ],
        "trunk"
       ],
-      1.7,
+      1.4,
       [
        "any",
        [
@@ -12419,7 +13329,7 @@
         "primary_street"
        ]
       ],
-      1,
+      0.9,
       [
        "==",
        [
@@ -12442,7 +13352,7 @@
        ],
        "trunk"
       ],
-      2,
+      1.95,
       [
        "any",
        [
@@ -13204,6 +14114,49 @@
      [
       "zoom"
      ],
+     5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      0.85,
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary_street"
+       ]
+      ],
+      0,
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "tertiary"
+      ],
+      0,
+      0
+     ],
      6,
      [
       "case",
@@ -13215,7 +14168,7 @@
        ],
        "trunk"
       ],
-      1.0666666666666667,
+      0.9166666666666666,
       [
        "any",
        [
@@ -13258,7 +14211,7 @@
        ],
        "trunk"
       ],
-      1.4,
+      1.05,
       [
        "any",
        [
@@ -13278,7 +14231,7 @@
         "primary_street"
        ]
       ],
-      0.6,
+      0.45,
       [
        "==",
        [
@@ -13301,7 +14254,7 @@
        ],
        "trunk"
       ],
-      1.7,
+      1.4,
       [
        "any",
        [
@@ -13321,7 +14274,7 @@
         "primary_street"
        ]
       ],
-      1,
+      0.9,
       [
        "==",
        [
@@ -13344,7 +14297,7 @@
        ],
        "trunk"
       ],
-      2,
+      1.95,
       [
        "any",
        [
@@ -13754,13 +14707,13 @@
       "zoom"
      ],
      3,
-     0.4,
+     0.45,
      5,
-     0.9,
+     1,
      7,
-     1.4,
+     1.35,
      9,
-     1.7,
+     1.65,
      12,
      2,
      14,
@@ -13882,13 +14835,13 @@
       "zoom"
      ],
      3,
-     0.4,
+     0.45,
      5,
-     0.9,
+     1,
      7,
-     1.4,
+     1.35,
      9,
-     1.7,
+     1.65,
      12,
      2,
      14,
@@ -13993,13 +14946,13 @@
       "zoom"
      ],
      3,
-     0.4,
+     0.45,
      5,
-     0.9,
+     1,
      7,
-     1.4,
+     1.35,
      9,
-     1.7,
+     1.65,
      12,
      2,
      14,
@@ -14896,49 +15849,6 @@
    ],
    "layout": {
     "symbol-placement": "point",
-    "text-field": "O",
-    "text-font": [
-     "Noto Sans Regular"
-    ],
-    "text-size": [
-     "interpolate",
-     [
-      "exponential",
-      2
-     ],
-     [
-      "zoom"
-     ],
-     17,
-     18,
-     18,
-     36,
-     20,
-     144
-    ],
-    "text-rotation-alignment": "viewport",
-    "text-pitch-alignment": "viewport",
-    "text-padding": 0
-   },
-   "paint": {
-    "text-opacity": 0
-   }
-  },
-  {
-   "id": "arrows_clear_crossings",
-   "type": "symbol",
-   "source": "street-markings",
-   "minzoom": 16.5,
-   "filter": [
-    "==",
-    [
-     "get",
-     "marking"
-    ],
-    "crossing"
-   ],
-   "layout": {
-    "symbol-placement": "line-center",
     "text-field": "O",
     "text-font": [
      "Noto Sans Regular"
@@ -21790,77 +22700,68 @@
    "filter": [
     "all",
     [
-     "all",
-     [
-      "in",
-      [
-       "get",
-       "kind"
-      ],
-      [
-       "literal",
-       [
-        "beach",
-        "forest",
-        "marina",
-        "park",
-        "peak",
-        "zoo",
-        "garden",
-        "bench",
-        "aerodrome",
-        "station",
-        "bus_stop",
-        "ferry_terminal",
-        "stadium",
-        "university",
-        "library",
-        "school",
-        "animal",
-        "toilets",
-        "drinking_water",
-        "post_office",
-        "building",
-        "townhall",
-        "restaurant",
-        "fast_food",
-        "cafe",
-        "bar",
-        "supermarket",
-        "convenience",
-        "books",
-        "beauty",
-        "electronics",
-        "clothes",
-        "attraction",
-        "museum",
-        "theatre",
-        "artwork"
-       ]
-      ]
-     ],
-     [
-      ">=",
-      [
-       "zoom"
-      ],
-      [
-       "+",
-       [
-        "get",
-        "min_zoom"
-       ],
-       0
-      ]
-     ]
-    ],
-    [
-     "!=",
+     "in",
      [
       "get",
       "kind"
      ],
-     "building"
+     [
+      "literal",
+      [
+       "park",
+       "national_park",
+       "nature_reserve",
+       "protected_area",
+       "beach",
+       "forest",
+       "marina",
+       "peak",
+       "zoo",
+       "garden",
+       "bench",
+       "aerodrome",
+       "station",
+       "bus_stop",
+       "ferry_terminal",
+       "stadium",
+       "university",
+       "library",
+       "school",
+       "animal",
+       "toilets",
+       "drinking_water",
+       "post_office",
+       "townhall",
+       "restaurant",
+       "fast_food",
+       "cafe",
+       "bar",
+       "supermarket",
+       "convenience",
+       "books",
+       "beauty",
+       "electronics",
+       "clothes",
+       "attraction",
+       "museum",
+       "theatre",
+       "artwork"
+      ]
+     ]
+    ],
+    [
+     ">=",
+     [
+      "zoom"
+     ],
+     [
+      "coalesce",
+      [
+       "get",
+       "min_zoom"
+      ],
+      0
+     ]
     ],
     [
      "any",
@@ -21875,6 +22776,63 @@
        "kind"
       ],
       "bench"
+     ]
+    ],
+    [
+     "any",
+     [
+      ">=",
+      [
+       "zoom"
+      ],
+      14
+     ],
+     [
+      "!",
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "zoo",
+         "garden"
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "any",
+     [
+      ">=",
+      [
+       "zoom"
+      ],
+      16
+     ],
+     [
+      "!",
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "bench",
+         "toilets",
+         "drinking_water",
+         "animal",
+         "artwork"
+        ]
+       ]
+      ]
      ]
     ]
    ],
@@ -22789,12 +23747,100 @@
      "right"
     ],
     "symbol-sort-key": [
-     "number",
+     "+",
      [
-      "get",
-      "min_zoom"
+      "number",
+      [
+       "get",
+       "min_zoom"
+      ],
+      24
      ],
-     24
+     [
+      "case",
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "park",
+         "national_park",
+         "nature_reserve",
+         "protected_area",
+         "forest"
+        ]
+       ]
+      ],
+      -4,
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "aerodrome",
+         "station",
+         "ferry_terminal",
+         "university",
+         "stadium"
+        ]
+       ]
+      ],
+      -3,
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "museum",
+         "attraction",
+         "theatre",
+         "library",
+         "townhall",
+         "peak",
+         "beach",
+         "marina"
+        ]
+       ]
+      ],
+      -1,
+      [
+       "in",
+       [
+        "get",
+        "kind"
+       ],
+       [
+        "literal",
+        [
+         "zoo",
+         "garden",
+         "bus_stop",
+         "convenience",
+         "beauty",
+         "electronics",
+         "bench",
+         "toilets",
+         "drinking_water",
+         "animal",
+         "artwork"
+        ]
+       ]
+      ],
+      4,
+      0
+     ]
     ]
    },
    "paint": {
@@ -22809,10 +23855,13 @@
       [
        "literal",
        [
+        "park",
+        "national_park",
+        "nature_reserve",
+        "protected_area",
         "beach",
         "forest",
         "marina",
-        "park",
         "peak",
         "zoo",
         "garden",
@@ -22855,7 +23904,6 @@
         "toilets",
         "drinking_water",
         "post_office",
-        "building",
         "townhall"
        ]
       ]
@@ -28713,6 +29761,50 @@
    }
   },
   {
+   "id": "arrows_clear_crossings",
+   "type": "symbol",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "==",
+    [
+     "get",
+     "marking"
+    ],
+    "crossing"
+   ],
+   "layout": {
+    "symbol-placement": "line-center",
+    "text-field": "O",
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     18,
+     18,
+     36,
+     20,
+     144
+    ],
+    "text-rotation-alignment": "viewport",
+    "text-pitch-alignment": "viewport",
+    "text-padding": 0,
+    "text-allow-overlap": true
+   },
+   "paint": {
+    "text-opacity": 0
+   }
+  },
+  {
    "id": "places_subplace",
    "type": "symbol",
    "source": "basemap",
@@ -28828,6 +29920,155 @@
       ]
      ],
      5
+    ],
+    [
+     "any",
+     [
+      "!=",
+      [
+       "index-of",
+       "0",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ],
+     [
+      "!=",
+      [
+       "index-of",
+       "1",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ],
+     [
+      "!=",
+      [
+       "index-of",
+       "2",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ],
+     [
+      "!=",
+      [
+       "index-of",
+       "3",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ],
+     [
+      "!=",
+      [
+       "index-of",
+       "4",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ],
+     [
+      "!=",
+      [
+       "index-of",
+       "5",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ],
+     [
+      "!=",
+      [
+       "index-of",
+       "6",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ],
+     [
+      "!=",
+      [
+       "index-of",
+       "7",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ],
+     [
+      "!=",
+      [
+       "index-of",
+       "8",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ],
+     [
+      "!=",
+      [
+       "index-of",
+       "9",
+       [
+        "get",
+        "shield_text"
+       ]
+      ],
+      -1
+     ]
+    ],
+    [
+     "any",
+     [
+      ">=",
+      [
+       "zoom"
+      ],
+      8
+     ],
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "highway"
+     ],
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ]
     ]
    ],
    "layout": {
@@ -28883,11 +30124,57 @@
     "text-font": [
      "Noto Sans Regular"
     ],
-    "text-size": 8,
-    "icon-size": 0.8,
+    "text-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     6,
+     9,
+     10,
+     10
+    ],
+    "icon-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     6,
+     0.9,
+     10,
+     1
+    ],
     "symbol-placement": "line",
     "icon-rotation-alignment": "viewport",
     "text-rotation-alignment": "viewport",
+    "symbol-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "highway"
+     ],
+     0,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     1,
+     2
+    ],
     "symbol-spacing": [
      "interpolate",
      [
@@ -28896,15 +30183,18 @@
      [
       "zoom"
      ],
+     6,
+     220,
      11,
-     600,
+     360,
      14,
-     420
+     340
     ]
    },
    "paint": {
     "text-color": "#c4c9d0"
-   }
+   },
+   "minzoom": 6
   },
   {
    "id": "roads_labels_major_highway",
@@ -30975,6 +32265,1105 @@
    }
   },
   {
+   "id": "places_locality",
+   "type": "symbol",
+   "source": "basemap",
+   "source-layer": "places",
+   "filter": [
+    "==",
+    "kind",
+    "locality"
+   ],
+   "layout": {
+    "text-field": [
+     "case",
+     [
+      "all",
+      [
+       "any",
+       [
+        "has",
+        "name"
+       ],
+       [
+        "has",
+        "pgf:name"
+       ]
+      ],
+      [
+       "!",
+       [
+        "any",
+        [
+         "has",
+         "name2"
+        ],
+        [
+         "has",
+         "pgf:name2"
+        ]
+       ]
+      ],
+      [
+       "!",
+       [
+        "any",
+        [
+         "has",
+         "name3"
+        ],
+        [
+         "has",
+         "pgf:name3"
+        ]
+       ]
+      ]
+     ],
+     [
+      "case",
+      [
+       "has",
+       "script"
+      ],
+      [
+       "case",
+       [
+        "any",
+        [
+         "is-supported-script",
+         [
+          "get",
+          "name"
+         ]
+        ],
+        [
+         "has",
+         "pgf:name"
+        ]
+       ],
+       [
+        "format",
+        [
+         "coalesce",
+         [
+          "get",
+          "name:en"
+         ],
+         [
+          "get",
+          "name:en"
+         ]
+        ],
+        {},
+        "\n",
+        {},
+        [
+         "case",
+         [
+          "all",
+          [
+           "!",
+           [
+            "has",
+            "name:en"
+           ]
+          ],
+          [
+           "has",
+           "name:en"
+          ],
+          [
+           "!",
+           [
+            "has",
+            "script"
+           ]
+          ]
+         ],
+         "",
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name"
+          ],
+          [
+           "get",
+           "name"
+          ]
+         ]
+        ],
+        {
+         "text-font": [
+          "case",
+          [
+           "==",
+           [
+            "get",
+            "script"
+           ],
+           "Devanagari"
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Devanagari Regular v1"
+           ]
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Regular"
+           ]
+          ]
+         ]
+        }
+       ],
+       [
+        "get",
+        "name:en"
+       ]
+      ],
+      [
+       "format",
+       [
+        "coalesce",
+        [
+         "get",
+         "name:en"
+        ],
+        [
+         "get",
+         "pgf:name"
+        ],
+        [
+         "get",
+         "name"
+        ]
+       ],
+       {}
+      ]
+     ],
+     [
+      "all",
+      [
+       "any",
+       [
+        "has",
+        "name"
+       ],
+       [
+        "has",
+        "pgf:name"
+       ]
+      ],
+      [
+       "any",
+       [
+        "has",
+        "name2"
+       ],
+       [
+        "has",
+        "pgf:name2"
+       ]
+      ],
+      [
+       "!",
+       [
+        "any",
+        [
+         "has",
+         "name3"
+        ],
+        [
+         "has",
+         "pgf:name3"
+        ]
+       ]
+      ]
+     ],
+     [
+      "case",
+      [
+       "all",
+       [
+        "has",
+        "script"
+       ],
+       [
+        "has",
+        "script2"
+       ]
+      ],
+      [
+       "format",
+       [
+        "get",
+        "name:en"
+       ],
+       {},
+       "\n",
+       {},
+       [
+        "coalesce",
+        [
+         "get",
+         "pgf:name"
+        ],
+        [
+         "get",
+         "name"
+        ]
+       ],
+       {
+        "text-font": [
+         "case",
+         [
+          "==",
+          [
+           "get",
+           "script"
+          ],
+          "Devanagari"
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Devanagari Regular v1"
+          ]
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Regular"
+          ]
+         ]
+        ]
+       },
+       "\n",
+       {},
+       [
+        "coalesce",
+        [
+         "get",
+         "pgf:name2"
+        ],
+        [
+         "get",
+         "name2"
+        ]
+       ],
+       {
+        "text-font": [
+         "case",
+         [
+          "==",
+          [
+           "get",
+           "script2"
+          ],
+          "Devanagari"
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Devanagari Regular v1"
+          ]
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Regular"
+          ]
+         ]
+        ]
+       }
+      ],
+      [
+       "case",
+       [
+        "has",
+        "script2"
+       ],
+       [
+        "format",
+        [
+         "coalesce",
+         [
+          "get",
+          "name:en"
+         ],
+         [
+          "get",
+          "pgf:name"
+         ],
+         [
+          "get",
+          "name"
+         ]
+        ],
+        {},
+        "\n",
+        {},
+        [
+         "coalesce",
+         [
+          "get",
+          "pgf:name2"
+         ],
+         [
+          "get",
+          "name2"
+         ]
+        ],
+        {
+         "text-font": [
+          "case",
+          [
+           "==",
+           [
+            "get",
+            "script2"
+           ],
+           "Devanagari"
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Devanagari Regular v1"
+           ]
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Regular"
+           ]
+          ]
+         ]
+        }
+       ],
+       [
+        "format",
+        [
+         "coalesce",
+         [
+          "get",
+          "name:en"
+         ],
+         [
+          "get",
+          "pgf:name2"
+         ],
+         [
+          "get",
+          "name2"
+         ]
+        ],
+        {},
+        "\n",
+        {},
+        [
+         "coalesce",
+         [
+          "get",
+          "pgf:name"
+         ],
+         [
+          "get",
+          "name"
+         ]
+        ],
+        {
+         "text-font": [
+          "case",
+          [
+           "==",
+           [
+            "get",
+            "script"
+           ],
+           "Devanagari"
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Devanagari Regular v1"
+           ]
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Regular"
+           ]
+          ]
+         ]
+        }
+       ]
+      ]
+     ],
+     [
+      "case",
+      [
+       "all",
+       [
+        "has",
+        "script"
+       ],
+       [
+        "has",
+        "script2"
+       ],
+       [
+        "has",
+        "script3"
+       ]
+      ],
+      [
+       "format",
+       [
+        "get",
+        "name:en"
+       ],
+       {},
+       "\n",
+       {},
+       [
+        "coalesce",
+        [
+         "get",
+         "pgf:name"
+        ],
+        [
+         "get",
+         "name"
+        ]
+       ],
+       {
+        "text-font": [
+         "case",
+         [
+          "==",
+          [
+           "get",
+           "script"
+          ],
+          "Devanagari"
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Devanagari Regular v1"
+          ]
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Regular"
+          ]
+         ]
+        ]
+       },
+       "\n",
+       {},
+       [
+        "coalesce",
+        [
+         "get",
+         "pgf:name2"
+        ],
+        [
+         "get",
+         "name2"
+        ]
+       ],
+       {
+        "text-font": [
+         "case",
+         [
+          "==",
+          [
+           "get",
+           "script2"
+          ],
+          "Devanagari"
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Devanagari Regular v1"
+          ]
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Regular"
+          ]
+         ]
+        ]
+       },
+       "\n",
+       {},
+       [
+        "coalesce",
+        [
+         "get",
+         "pgf:name3"
+        ],
+        [
+         "get",
+         "name3"
+        ]
+       ],
+       {
+        "text-font": [
+         "case",
+         [
+          "==",
+          [
+           "get",
+           "script3"
+          ],
+          "Devanagari"
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Devanagari Regular v1"
+          ]
+         ],
+         [
+          "literal",
+          [
+           "Noto Sans Regular"
+          ]
+         ]
+        ]
+       }
+      ],
+      [
+       "case",
+       [
+        "!",
+        [
+         "has",
+         "script"
+        ]
+       ],
+       [
+        "format",
+        [
+         "coalesce",
+         [
+          "get",
+          "name:en"
+         ],
+         [
+          "get",
+          "pgf:name"
+         ],
+         [
+          "get",
+          "name"
+         ]
+        ],
+        {},
+        "\n",
+        {},
+        [
+         "coalesce",
+         [
+          "get",
+          "pgf:name2"
+         ],
+         [
+          "get",
+          "name2"
+         ]
+        ],
+        {
+         "text-font": [
+          "case",
+          [
+           "==",
+           [
+            "get",
+            "script2"
+           ],
+           "Devanagari"
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Devanagari Regular v1"
+           ]
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Regular"
+           ]
+          ]
+         ]
+        },
+        "\n",
+        {},
+        [
+         "coalesce",
+         [
+          "get",
+          "pgf:name3"
+         ],
+         [
+          "get",
+          "name3"
+         ]
+        ],
+        {
+         "text-font": [
+          "case",
+          [
+           "==",
+           [
+            "get",
+            "script3"
+           ],
+           "Devanagari"
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Devanagari Regular v1"
+           ]
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Regular"
+           ]
+          ]
+         ]
+        }
+       ],
+       [
+        "!",
+        [
+         "has",
+         "script2"
+        ]
+       ],
+       [
+        "format",
+        [
+         "coalesce",
+         [
+          "get",
+          "name:en"
+         ],
+         [
+          "get",
+          "pgf:name2"
+         ],
+         [
+          "get",
+          "name2"
+         ]
+        ],
+        {},
+        "\n",
+        {},
+        [
+         "coalesce",
+         [
+          "get",
+          "pgf:name"
+         ],
+         [
+          "get",
+          "name"
+         ]
+        ],
+        {
+         "text-font": [
+          "case",
+          [
+           "==",
+           [
+            "get",
+            "script"
+           ],
+           "Devanagari"
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Devanagari Regular v1"
+           ]
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Regular"
+           ]
+          ]
+         ]
+        },
+        "\n",
+        {},
+        [
+         "coalesce",
+         [
+          "get",
+          "pgf:name3"
+         ],
+         [
+          "get",
+          "name3"
+         ]
+        ],
+        {
+         "text-font": [
+          "case",
+          [
+           "==",
+           [
+            "get",
+            "script3"
+           ],
+           "Devanagari"
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Devanagari Regular v1"
+           ]
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Regular"
+           ]
+          ]
+         ]
+        }
+       ],
+       [
+        "format",
+        [
+         "coalesce",
+         [
+          "get",
+          "name:en"
+         ],
+         [
+          "get",
+          "pgf:name3"
+         ],
+         [
+          "get",
+          "name3"
+         ]
+        ],
+        {},
+        "\n",
+        {},
+        [
+         "coalesce",
+         [
+          "get",
+          "pgf:name"
+         ],
+         [
+          "get",
+          "name"
+         ]
+        ],
+        {
+         "text-font": [
+          "case",
+          [
+           "==",
+           [
+            "get",
+            "script"
+           ],
+           "Devanagari"
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Devanagari Regular v1"
+           ]
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Regular"
+           ]
+          ]
+         ]
+        },
+        "\n",
+        {},
+        [
+         "coalesce",
+         [
+          "get",
+          "pgf:name2"
+         ],
+         [
+          "get",
+          "name2"
+         ]
+        ],
+        {
+         "text-font": [
+          "case",
+          [
+           "==",
+           [
+            "get",
+            "script2"
+           ],
+           "Devanagari"
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Devanagari Regular v1"
+           ]
+          ],
+          [
+           "literal",
+           [
+            "Noto Sans Regular"
+           ]
+          ]
+         ]
+        }
+       ]
+      ]
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "symbol-sort-key": [
+     "case",
+     [
+      "has",
+      "population_rank"
+     ],
+     [
+      "-",
+      20,
+      [
+       "number",
+       [
+        "get",
+        "population_rank"
+       ],
+       0
+      ]
+     ],
+     [
+      "has",
+      "sort_key"
+     ],
+     [
+      "number",
+      [
+       "get",
+       "sort_key"
+      ],
+      24
+     ],
+     [
+      "number",
+      [
+       "get",
+       "min_zoom"
+      ],
+      24
+     ]
+    ],
+    "text-padding": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     5,
+     3,
+     8,
+     7,
+     12,
+     11
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     2,
+     [
+      "case",
+      [
+       "<",
+       [
+        "get",
+        "population_rank"
+       ],
+       13
+      ],
+      8,
+      [
+       ">=",
+       [
+        "get",
+        "population_rank"
+       ],
+       13
+      ],
+      13,
+      0
+     ],
+     4,
+     [
+      "case",
+      [
+       "<",
+       [
+        "get",
+        "population_rank"
+       ],
+       13
+      ],
+      10,
+      [
+       ">=",
+       [
+        "get",
+        "population_rank"
+       ],
+       13
+      ],
+      15,
+      0
+     ],
+     6,
+     [
+      "case",
+      [
+       "<",
+       [
+        "get",
+        "population_rank"
+       ],
+       12
+      ],
+      11,
+      [
+       ">=",
+       [
+        "get",
+        "population_rank"
+       ],
+       12
+      ],
+      17,
+      0
+     ],
+     8,
+     [
+      "case",
+      [
+       "<",
+       [
+        "get",
+        "population_rank"
+       ],
+       11
+      ],
+      11,
+      [
+       ">=",
+       [
+        "get",
+        "population_rank"
+       ],
+       11
+      ],
+      18,
+      0
+     ],
+     10,
+     [
+      "case",
+      [
+       "<",
+       [
+        "get",
+        "population_rank"
+       ],
+       9
+      ],
+      12,
+      [
+       ">=",
+       [
+        "get",
+        "population_rank"
+       ],
+       9
+      ],
+      20,
+      0
+     ],
+     15,
+     [
+      "case",
+      [
+       "<",
+       [
+        "get",
+        "population_rank"
+       ],
+       8
+      ],
+      12,
+      [
+       ">=",
+       [
+        "get",
+        "population_rank"
+       ],
+       8
+      ],
+      22,
+      0
+     ]
+    ],
+    "text-justify": "auto",
+    "text-variable-anchor": [
+     "center"
+    ]
+   },
+   "paint": {
+    "text-color": "#e4e6ea",
+    "text-halo-color": "#1d2229",
+    "text-halo-width": 2,
+    "text-halo-blur": 1.5
+   },
+   "maxzoom": 13.5,
+   "minzoom": 3
+  },
+  {
    "id": "places_region",
    "type": "symbol",
    "source": "basemap",
@@ -31895,1088 +34284,16 @@
     ],
     "text-radial-offset": 0.2,
     "text-anchor": "center",
-    "text-transform": "uppercase"
+    "text-transform": "uppercase",
+    "text-padding": 4
    },
    "paint": {
     "text-color": "#9ba2ac",
     "text-halo-color": "#1d2229",
     "text-halo-width": 2,
     "text-halo-blur": 1.5
-   }
-  },
-  {
-   "id": "places_locality",
-   "type": "symbol",
-   "source": "basemap",
-   "source-layer": "places",
-   "filter": [
-    "==",
-    "kind",
-    "locality"
-   ],
-   "layout": {
-    "text-field": [
-     "case",
-     [
-      "all",
-      [
-       "any",
-       [
-        "has",
-        "name"
-       ],
-       [
-        "has",
-        "pgf:name"
-       ]
-      ],
-      [
-       "!",
-       [
-        "any",
-        [
-         "has",
-         "name2"
-        ],
-        [
-         "has",
-         "pgf:name2"
-        ]
-       ]
-      ],
-      [
-       "!",
-       [
-        "any",
-        [
-         "has",
-         "name3"
-        ],
-        [
-         "has",
-         "pgf:name3"
-        ]
-       ]
-      ]
-     ],
-     [
-      "case",
-      [
-       "has",
-       "script"
-      ],
-      [
-       "case",
-       [
-        "any",
-        [
-         "is-supported-script",
-         [
-          "get",
-          "name"
-         ]
-        ],
-        [
-         "has",
-         "pgf:name"
-        ]
-       ],
-       [
-        "format",
-        [
-         "coalesce",
-         [
-          "get",
-          "name:en"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "case",
-         [
-          "all",
-          [
-           "!",
-           [
-            "has",
-            "name:en"
-           ]
-          ],
-          [
-           "has",
-           "name:en"
-          ],
-          [
-           "!",
-           [
-            "has",
-            "script"
-           ]
-          ]
-         ],
-         "",
-         [
-          "coalesce",
-          [
-           "get",
-           "pgf:name"
-          ],
-          [
-           "get",
-           "name"
-          ]
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "get",
-        "name:en"
-       ]
-      ],
-      [
-       "format",
-       [
-        "coalesce",
-        [
-         "get",
-         "name:en"
-        ],
-        [
-         "get",
-         "pgf:name"
-        ],
-        [
-         "get",
-         "name"
-        ]
-       ],
-       {}
-      ]
-     ],
-     [
-      "all",
-      [
-       "any",
-       [
-        "has",
-        "name"
-       ],
-       [
-        "has",
-        "pgf:name"
-       ]
-      ],
-      [
-       "any",
-       [
-        "has",
-        "name2"
-       ],
-       [
-        "has",
-        "pgf:name2"
-       ]
-      ],
-      [
-       "!",
-       [
-        "any",
-        [
-         "has",
-         "name3"
-        ],
-        [
-         "has",
-         "pgf:name3"
-        ]
-       ]
-      ]
-     ],
-     [
-      "case",
-      [
-       "all",
-       [
-        "has",
-        "script"
-       ],
-       [
-        "has",
-        "script2"
-       ]
-      ],
-      [
-       "format",
-       [
-        "get",
-        "name:en"
-       ],
-       {},
-       "\n",
-       {},
-       [
-        "coalesce",
-        [
-         "get",
-         "pgf:name"
-        ],
-        [
-         "get",
-         "name"
-        ]
-       ],
-       {
-        "text-font": [
-         "case",
-         [
-          "==",
-          [
-           "get",
-           "script"
-          ],
-          "Devanagari"
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Devanagari Regular v1"
-          ]
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Regular"
-          ]
-         ]
-        ]
-       },
-       "\n",
-       {},
-       [
-        "coalesce",
-        [
-         "get",
-         "pgf:name2"
-        ],
-        [
-         "get",
-         "name2"
-        ]
-       ],
-       {
-        "text-font": [
-         "case",
-         [
-          "==",
-          [
-           "get",
-           "script2"
-          ],
-          "Devanagari"
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Devanagari Regular v1"
-          ]
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Regular"
-          ]
-         ]
-        ]
-       }
-      ],
-      [
-       "case",
-       [
-        "has",
-        "script2"
-       ],
-       [
-        "format",
-        [
-         "coalesce",
-         [
-          "get",
-          "name:en"
-         ],
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script2"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "format",
-        [
-         "coalesce",
-         [
-          "get",
-          "name:en"
-         ],
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ]
-      ]
-     ],
-     [
-      "case",
-      [
-       "all",
-       [
-        "has",
-        "script"
-       ],
-       [
-        "has",
-        "script2"
-       ],
-       [
-        "has",
-        "script3"
-       ]
-      ],
-      [
-       "format",
-       [
-        "get",
-        "name:en"
-       ],
-       {},
-       "\n",
-       {},
-       [
-        "coalesce",
-        [
-         "get",
-         "pgf:name"
-        ],
-        [
-         "get",
-         "name"
-        ]
-       ],
-       {
-        "text-font": [
-         "case",
-         [
-          "==",
-          [
-           "get",
-           "script"
-          ],
-          "Devanagari"
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Devanagari Regular v1"
-          ]
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Regular"
-          ]
-         ]
-        ]
-       },
-       "\n",
-       {},
-       [
-        "coalesce",
-        [
-         "get",
-         "pgf:name2"
-        ],
-        [
-         "get",
-         "name2"
-        ]
-       ],
-       {
-        "text-font": [
-         "case",
-         [
-          "==",
-          [
-           "get",
-           "script2"
-          ],
-          "Devanagari"
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Devanagari Regular v1"
-          ]
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Regular"
-          ]
-         ]
-        ]
-       },
-       "\n",
-       {},
-       [
-        "coalesce",
-        [
-         "get",
-         "pgf:name3"
-        ],
-        [
-         "get",
-         "name3"
-        ]
-       ],
-       {
-        "text-font": [
-         "case",
-         [
-          "==",
-          [
-           "get",
-           "script3"
-          ],
-          "Devanagari"
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Devanagari Regular v1"
-          ]
-         ],
-         [
-          "literal",
-          [
-           "Noto Sans Regular"
-          ]
-         ]
-        ]
-       }
-      ],
-      [
-       "case",
-       [
-        "!",
-        [
-         "has",
-         "script"
-        ]
-       ],
-       [
-        "format",
-        [
-         "coalesce",
-         [
-          "get",
-          "name:en"
-         ],
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script2"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name3"
-         ],
-         [
-          "get",
-          "name3"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script3"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "!",
-        [
-         "has",
-         "script2"
-        ]
-       ],
-       [
-        "format",
-        [
-         "coalesce",
-         [
-          "get",
-          "name:en"
-         ],
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name3"
-         ],
-         [
-          "get",
-          "name3"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script3"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "format",
-        [
-         "coalesce",
-         [
-          "get",
-          "name:en"
-         ],
-         [
-          "get",
-          "pgf:name3"
-         ],
-         [
-          "get",
-          "name3"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script2"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ]
-      ]
-     ]
-    ],
-    "text-font": [
-     "Noto Sans Regular"
-    ],
-    "symbol-sort-key": [
-     "case",
-     [
-      "has",
-      "sort_key"
-     ],
-     [
-      "get",
-      "sort_key"
-     ],
-     [
-      "get",
-      "min_zoom"
-     ]
-    ],
-    "text-padding": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     5,
-     3,
-     8,
-     7,
-     12,
-     11
-    ],
-    "text-size": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     2,
-     [
-      "case",
-      [
-       "<",
-       [
-        "get",
-        "population_rank"
-       ],
-       13
-      ],
-      8,
-      [
-       ">=",
-       [
-        "get",
-        "population_rank"
-       ],
-       13
-      ],
-      13,
-      0
-     ],
-     4,
-     [
-      "case",
-      [
-       "<",
-       [
-        "get",
-        "population_rank"
-       ],
-       13
-      ],
-      10,
-      [
-       ">=",
-       [
-        "get",
-        "population_rank"
-       ],
-       13
-      ],
-      15,
-      0
-     ],
-     6,
-     [
-      "case",
-      [
-       "<",
-       [
-        "get",
-        "population_rank"
-       ],
-       12
-      ],
-      11,
-      [
-       ">=",
-       [
-        "get",
-        "population_rank"
-       ],
-       12
-      ],
-      17,
-      0
-     ],
-     8,
-     [
-      "case",
-      [
-       "<",
-       [
-        "get",
-        "population_rank"
-       ],
-       11
-      ],
-      11,
-      [
-       ">=",
-       [
-        "get",
-        "population_rank"
-       ],
-       11
-      ],
-      18,
-      0
-     ],
-     10,
-     [
-      "case",
-      [
-       "<",
-       [
-        "get",
-        "population_rank"
-       ],
-       9
-      ],
-      12,
-      [
-       ">=",
-       [
-        "get",
-        "population_rank"
-       ],
-       9
-      ],
-      20,
-      0
-     ],
-     15,
-     [
-      "case",
-      [
-       "<",
-       [
-        "get",
-        "population_rank"
-       ],
-       8
-      ],
-      12,
-      [
-       ">=",
-       [
-        "get",
-        "population_rank"
-       ],
-       8
-      ],
-      22,
-      0
-     ]
-    ],
-    "text-justify": "auto",
-    "text-variable-anchor": [
-     "center"
-    ]
    },
-   "paint": {
-    "text-color": "#e4e6ea",
-    "text-halo-color": "#1d2229",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
-   },
-   "minzoom": 3
+   "maxzoom": 8
   },
   {
    "id": "places_country",

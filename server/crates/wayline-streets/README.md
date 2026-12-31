@@ -7,8 +7,8 @@ Works out what lies on the ground of a street from its centre lines: the roadbed
 ## How it works
 
 1. **The roadbed is one shape.** Every street is drawn at its width and the drawings are joined, so it doesn't matter how the basemap's tiles cut the lines or whether some come twice. Growing the shape by the corner radius and shrinking it back rounds every corner, whatever the junction looks like.
-2. **The curb is that shape's edge, and a sidewalk is something a stretch of curb has.** Mapped sidewalks only say which stretches. A corner has a sidewalk when the curb on both sides of it does. One mapped too far off for the curb is drawn where it is.
-3. **Each bit of ground is one thing.** Sidewalks are cut by the roadbed, lowered kerbs are cut out of sidewalks along the lane's own sides, and crosswalks end at the curb. No two areas overlap, so the order they're drawn in can't change the picture.
+2. **The curb is that shape's edge, and a sidewalk is something a stretch of curb has.** Mapped sidewalks only say which stretches. A corner has a sidewalk when the curb on both sides of it does. One mapped too far off for the curb, or behind a separated bike path, is drawn where it is.
+3. **Each bit of ground is one thing.** Sidewalks are cut by the roadbed and clear of separated bike paths, lowered kerbs are cut out of sidewalks along the lane's own sides, and crosswalks end at the curb. No two areas overlap, so the order they're drawn in can't change the picture.
 4. **Only the ground is joined.** A bridge or a tunnel is no part of the roadbed, but its first metres count as road while the corners and curbs are worked out, so no sidewalk runs across the start of a bridge. A tunnel takes away only what its own start added, so its mouth cuts no square out of the street beside it.
 
 Around those:
