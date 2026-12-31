@@ -617,7 +617,8 @@ function namesOffSquares(layers: LayerSpecification[], closeTiles: boolean) {
 
 /** Beside the streets' own ground, a street below it is only faint: at full strength it looks like a block on an island. */
 function faintBelowGround(layer: LayerSpecification, closeTiles: boolean) {
-  if (!closeTiles || layer.type !== 'line' || !closeTunnels.test(layer.id)) return;
+  if (!closeTiles) return;
+  if (layer.type !== 'line' || !closeTunnels.test(layer.id)) return;
   layer.paint = { ...layer.paint, 'line-opacity': ['step', ['zoom'], 1, streetTilesZoom, faintTunnel] };
 }
 
