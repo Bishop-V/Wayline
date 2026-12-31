@@ -826,7 +826,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
   const surfaceMarkings = [
-    ...(lazyDetails ? [...streetRailBedLayers(palette), ...streetGroundLayers(palette, lotLayers(theme)), ...streetRailLayers(palette)] : []),
+    ...(lazyDetails ? [...streetGroundLayers(palette, lotLayers(theme)), ...streetRailLayers(palette)] : []),
     ...microBumpLayers(theme, lazyDetails),
     ...bikeLaneLayers(palette, lazyDetails),
     ...(lazyDetails ? [] : [surfaceCrossing(crossing)]),
@@ -870,7 +870,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const footpathFills = basemapFootpaths.filter((layer) => !isEdge(layer));
   const sidewalkFills = [...mappedSidewalks, ...taggedSidewalks].filter((layer) => !isEdge(layer));
   styled.splice(styled.findIndex((layer) => layer.id === 'buildings'), 0,
-    ...(lazyDetails ? [...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
+    // Track beds lie under every path on the ground, so none is painted over.
+    ...(lazyDetails ? [...streetRailBedLayers(palette), ...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
     ...pedestrianEdges,
     ...footpathFills,
     ...pathSurfaces(palette, lazyDetails),
