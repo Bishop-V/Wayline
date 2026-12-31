@@ -216,7 +216,9 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
         if !tunnel {
             ways.below.push(line.clone());
         }
-        if !tunnel && feature.text("kind_detail") != "tram" {
+        let detail = feature.text("kind_detail");
+        let under = feature.negative("layer") || (detail == "subway" && !bridge);
+        if !tunnel && !under && detail != "tram" {
             ways.rail_lines.push(line);
         }
         return;

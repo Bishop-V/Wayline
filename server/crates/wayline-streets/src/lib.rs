@@ -952,13 +952,14 @@ pub fn shapes(ways: &Ways) -> Shapes {
         bridge,
         open,
     } = deck::bridges(ways, &road);
-    let mut rails = rail::rails(ways, &road);
+    let mut rails = rail::rails(ways);
     rail::claim(&mut rails, &mut span, &mut walkway, ways);
     let under = under::under(ways, &bridge);
     let decked = span
         .iter()
         .flat_map(|span| span.shape.clone())
-        .chain(bridge.iter().flat_map(|bridge| bridge.shape.clone()));
+        .chain(bridge.iter().flat_map(|bridge| bridge.shape.clone()))
+        .chain(rails.bridge.iter().cloned());
     let decked = union(&decked.collect());
     let garages = garage::entrances(ways, &decked);
     let name_clear = under::hidden(ways, &decked);
@@ -984,6 +985,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
     let lane = lane_ground(ways, &road, &paved);
+    rails.plain = rail::plain(ways, [&road, &lane, &paved]);
     Shapes {
         cycle: middles(&run_on(cycle.flat_map(|path| squared.outside(&path.line)))),
         square_path: squared.inlaid(&ways.surfaced_paths),

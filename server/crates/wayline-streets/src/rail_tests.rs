@@ -89,6 +89,41 @@ fn a_path_under_a_railway_bridge_is_out_of_sight() {
 }
 
 #[test]
+fn no_names_are_written_through_a_railway_bridge() {
+    let outline = vec![vec![[-20.0, -5.0], [20.0, -5.0], [20.0, 5.0], [-20.0, 5.0]]];
+    let drawn = shapes(&Ways {
+        tracks: vec![track("bridge", &[[-30.0, 0.0], [30.0, 0.0]])],
+        areas: vec![Area {
+            shape: outline,
+            tile: [0, 0],
+        }],
+        walkways: vec![Styled {
+            of: vec![[-18.0, -3.0], [18.0, -3.0]],
+            style: Some("cycleway".to_owned()),
+        }],
+        streets: vec![Street {
+            line: vec![[0.0, -30.0], [0.0, 30.0]],
+            width: 8.0,
+        }],
+        ..Ways::default()
+    });
+    assert!(!drawn.name_clear.is_empty());
+}
+
+#[test]
+fn a_track_without_its_tags_is_drawn_over_a_lane() {
+    let drawn = shapes(&Ways {
+        lanes: vec![Street {
+            line: vec![[0.0, -30.0], [0.0, 30.0]],
+            width: 4.0,
+        }],
+        rail_lines: vec![vec![[-30.0, 0.0], [30.0, 0.0]]],
+        ..Ways::default()
+    });
+    assert_eq!(drawn.rails.plain.len(), 1);
+}
+
+#[test]
 fn a_track_in_a_tunnel_has_no_bed() {
     let rails = drawn(vec![track("tunnel", &[[-20.0, 0.0], [20.0, 0.0]])]).rails;
     assert!(rails.bed[0].is_empty() && rails.track[0].is_empty());

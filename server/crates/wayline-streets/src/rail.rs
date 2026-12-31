@@ -128,17 +128,22 @@ pub(crate) fn claim(
         .collect();
 }
 
-/// Works out the tracks.
-pub(crate) fn rails(ways: &Ways, road: &[Shape]) -> Rails {
-    let mut out = Rails::default();
-    if ways.tracks.is_empty() {
-        let road = Cutter::new(road);
-        out.plain = ways
-            .rail_lines
-            .iter()
-            .flat_map(|line| road.clip(line, true))
-            .collect();
+/// Where the tracks' tags aren't prepared, the basemap's own lines over whatever would cover them.
+pub(crate) fn plain(ways: &Ways, covering: [&[Shape]; 3]) -> Vec<Line> {
+    if !ways.tracks.is_empty() || ways.rail_lines.is_empty() {
+        return Vec::new();
     }
+    let covered = covering.iter().flat_map(|shapes| shapes.iter().cloned());
+    let covered = Cutter::new(&union(&covered.collect()));
+    ways.rail_lines
+        .iter()
+        .flat_map(|line| covered.clip(line, true))
+        .collect()
+}
+
+/// Works out the tracks.
+pub(crate) fn rails(ways: &Ways) -> Rails {
+    let mut out = Rails::default();
     let mut beds: [Vec<Shape>; 2] = Default::default();
     // The lines on an embankment and those in a cutting, each with the width of its bed.
     let mut raised: Vec<(&Line, f64)> = Vec::new();
