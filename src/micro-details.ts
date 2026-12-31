@@ -614,20 +614,6 @@ function speedBumpGroundLayers(palette: MicroColors): LayerSpecification[] {
       paint: { 'fill-color': palette.bumpTableFill, 'fill-opacity': fade(microDetailZoom.speedBump) },
     },
     {
-      id: 'micro_speed_bumps_area_edge',
-      type: 'line',
-      source: microDetailsSource,
-      minzoom: microDetailZoom.speedBump,
-      filter: ['all', isMicro('speed_bump'), isArea],
-      layout: { 'line-join': 'round' },
-      paint: {
-        'line-color': palette.bumpTableEdge,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 17.5, 1, 19, 1.8, 20, 2.6],
-        'line-dasharray': [2, 1.2],
-        'line-opacity': fade(microDetailZoom.speedBump),
-      },
-    },
-    {
       id: 'micro_speed_bumps_line',
       type: 'line',
       source: microDetailsSource,
@@ -635,9 +621,9 @@ function speedBumpGroundLayers(palette: MicroColors): LayerSpecification[] {
       filter: ['all', isMicro('speed_bump'), isLine],
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: {
-        'line-color': ['case', ['==', ['get', 'style'], 'rumble_strip'], palette.bumpYellow, palette.bumpTableEdge],
+        'line-color': palette.bumpTableFill,
         'line-width': ['interpolate', ['linear'], ['zoom'], 17.5, 2.2, 19, 3.6, 20, 5.2],
-        'line-dasharray': ['case', ['==', ['get', 'style'], 'rumble_strip'], ['literal', [0.7, 0.9]], ['literal', [1.4, 0.8]]],
+        'line-dasharray': ['case', ['==', ['get', 'style'], 'rumble_strip'], ['literal', [0.3, 0.6]], ['literal', [1, 0]]],
         'line-opacity': fade(microDetailZoom.speedBump),
       },
     },
@@ -791,7 +777,8 @@ function speedBumpSymbolLayer(): LayerSpecification {
     type: 'symbol',
     source: microDetailsSource,
     minzoom: microDetailZoom.speedBump,
-    filter: ['all', isMicro('speed_bump'), isPoint],
+    // The street tiles draw the rest as bands on the road. A dip is no bump, so it keeps its sign.
+    filter: ['all', isMicro('speed_bump'), isPoint, ['==', ['get', 'style'], 'dip']],
     layout: {
       ...commonSymbolLayout,
       'icon-image': bumpIcon,

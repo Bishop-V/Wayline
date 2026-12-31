@@ -209,7 +209,7 @@ test('mapStyle includes micro-details below labels and omits them when lazyDetai
       'micro_bike_parking_area', 'micro_bike_parking_area_edge', 'micro_bike_parking_line',
       'micro_planters_area', 'micro_planters_area_edge', 'micro_planters_line_edge', 'micro_planters_line',
       'micro_fountains_area', 'micro_fountains_area_edge',
-      'micro_speed_bumps_area', 'micro_speed_bumps_area_edge', 'micro_speed_bumps_line',
+      'micro_speed_bumps_area', 'micro_speed_bumps_line',
     ]) {
       assert.ok(index(id) > index('street_sidewalk'), `${id} above street_sidewalk`);
       assert.ok(index(id) < index('buildings'), `${id} below buildings`);
