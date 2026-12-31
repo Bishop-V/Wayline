@@ -14,6 +14,7 @@ export const mapDetailsFile = 'map-details.geojson';
 export const trafficSignalImage = 'wayline-traffic-signal';
 export const parkingHatchImage = 'wayline-parking-hatch';
 export const restroomImage = 'wayline-restroom';
+export const onewayArrowImage = 'wayline-oneway-arrow';
 // Close up, an outdoor restroom wears the same badge as one inside a building.
 const restroomBadge = (badge: 'restroom' | 'men' | 'women') => facilityImage(badge);
 
@@ -46,6 +47,7 @@ const signalLights = ['#ea4335', '#fbbc04', '#34a853'];
 export const trafficSignalSize = { width: 7, height: 15 };
 export const parkingHatchSize = 6;
 export const restroomSize = 15;
+export const onewayArrowSize = 19;
 
 const kind = (value: string): ExpressionSpecification => ['==', ['get', 'detail'], value];
 
@@ -137,6 +139,14 @@ export function restroomLayer(badges = true): LayerSpecification {
   };
 }
 
+const iconBasemapLayers = new Set(['traffic_signals', 'restrooms']);
+
+/** Whether a symbol layer carries a visible basemap label or icon that place pins should not draw over. */
+export function isBasemapLabelLayer(layer: { id: string; layout?: Record<string, unknown> }): boolean {
+  if (layer.id.startsWith('arrows_clear_')) return false;
+  return Boolean(layer.layout?.['text-field'] || iconBasemapLayers.has(layer.id));
+}
+
 type Drawing = Pick<CanvasRenderingContext2D,
   'beginPath' | 'moveTo' | 'lineTo' | 'arc' | 'arcTo' | 'closePath' | 'fill' | 'stroke' | 'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap'>;
 
@@ -169,6 +179,23 @@ export function drawTrafficSignal(context: Drawing, theme: Theme) {
 }
 
 /** Draws one tile of the lot hatching in CSS pixels: a faint diagonal stripe, a fifth of the tile wide, that joins up with its neighbours. */
+/** The arrow on a one-way street or parking aisle: darker than the ground in light, paler in dark. It points up, and
+ * the style turns it along the road. */
+export function drawOnewayArrow(context: Drawing, theme: Theme) {
+  const middle = onewayArrowSize / 2;
+  context.fillStyle = theme === 'dark' ? '#c3cfdf' : '#52627a';
+  context.beginPath();
+  context.moveTo(middle, 2);
+  context.lineTo(middle + 4.5, 8);
+  context.lineTo(middle + 1.25, 8);
+  context.lineTo(middle + 1.25, 17);
+  context.lineTo(middle - 1.25, 17);
+  context.lineTo(middle - 1.25, 8);
+  context.lineTo(middle - 4.5, 8);
+  context.closePath();
+  context.fill();
+}
+
 export function drawParkingHatch(context: Drawing, theme: Theme) {
   const size = parkingHatchSize;
   context.strokeStyle = mapDetailColors(theme).hatch;
@@ -234,6 +261,7 @@ export function mapDetailImages(theme: Theme, pixelRatio = 2) {
       { id: trafficSignalImage, image: image(trafficSignalSize.width, trafficSignalSize.height, (context) => drawTrafficSignal(context, theme)) },
       { id: parkingHatchImage, image: image(parkingHatchSize, parkingHatchSize, (context) => drawParkingHatch(context, theme)) },
       { id: restroomImage, image: image(restroomSize, restroomSize, (context) => drawRestroom(context, theme)) },
+      { id: onewayArrowImage, image: image(onewayArrowSize, onewayArrowSize, (context) => drawOnewayArrow(context, theme)) },
       ...facilityBadges.map((badge) => ({
         id: facilityImage(badge), image: image(facilityBadgeSize, facilityBadgeSize, (context) => drawFacility(context, badge, theme)),
       })),
