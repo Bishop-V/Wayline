@@ -56,7 +56,7 @@ export function setupMapLayers(options: MapLayersOptions) {
   const labels = byId<HTMLInputElement>('map-labels');
   const trainLegend = byId('train-legend');
   const airLegend = byId('air-quality-legend');
-  const coarse = matchMedia('(pointer: coarse)');
+  const compactLayers = matchMedia('(pointer: coarse), (max-width: 600px)');
   let airLegendScale: AqiScale | undefined;
 
   const detailTiles = new Map<MapDetail, HTMLButtonElement[]>();
@@ -107,8 +107,8 @@ export function setupMapLayers(options: MapLayersOptions) {
   labels.addEventListener('change', () => update({ ...state, labels: labels.checked }));
 
   toggle.addEventListener('click', () => {
-    // On a touch screen there is no hover to show the quick row, so the button opens the whole panel.
-    if (coarse.matches) { openPanel(); return; }
+    // On a touch screen or narrow viewport there is no room for the quick row, so the button opens the whole panel.
+    if (compactLayers.matches) { openPanel(); return; }
     if (!layerSources.satellite) { openPanel(); return; }
     update(chooseType(state, state.type === 'satellite' ? 'default' : 'satellite'));
   });
@@ -220,7 +220,7 @@ export function setupMapLayers(options: MapLayersOptions) {
     const next: MapType = state.type === 'satellite' ? 'default' : 'satellite';
     toggle.dataset.shows = next;
     // Starts with the words on the button, so voice control finds it by them.
-    toggle.setAttribute('aria-label', coarse.matches ? 'Layers' : next === 'satellite' ? 'Layers: show satellite map' : 'Map: show default map');
+    toggle.setAttribute('aria-label', compactLayers.matches ? 'Layers' : next === 'satellite' ? 'Layers: show satellite map' : 'Map: show default map');
     toggle.querySelector('.map-layers-name span')!.textContent = state.type === 'satellite' ? 'Map' : 'Layers';
     refreshPreview();
     labels.checked = state.labels;

@@ -180,3 +180,23 @@ fn lanes_side_by_side_under_one_roof_show_as_one() {
     ]);
     assert!(Cutter::new(&two.passage).holds([0.0, 0.0]));
 }
+
+#[test]
+fn no_name_of_a_way_is_written_over_the_bridge_that_hides_it() {
+    let drawn = shapes(&Ways {
+        streets: vec![lane(&[[-60.0, 0.0], [60.0, 0.0]])],
+        decks: vec![Deck {
+            street: lane(&[[0.0, -60.0], [0.0, 60.0]]),
+            rank: 3,
+            layer: None,
+        }],
+        ..Ways::default()
+    });
+    assert!(!drawn.name_clear.is_empty());
+    // Only where the bridge is.
+    assert!(
+        drawn.name_clear.iter().all(|[x, _]| x.abs() < 3.0),
+        "{:?}",
+        drawn.name_clear
+    );
+}

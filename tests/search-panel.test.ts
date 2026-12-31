@@ -222,6 +222,14 @@ test('a phone number in a listed place stays on one line', async () => {
   assert.match(styles, /\.browse-phone \{ display: inline-block; max-width: 100%; \}/);
 });
 
+test('the desktop browse filter bar leaves room for the account button even with a place sheet open', async () => {
+  const styles = await readFile(new URL('../src/styles/search.css', import.meta.url), 'utf8');
+  const rules = [...styles.matchAll(/#browse-filter-bar\s*\{[^}]*max-width:[^;]+;/g)].map((m) => m[0]);
+  const desktop = rules.filter((rule) => rule.includes('--map-content-left'));
+  assert.equal(desktop.length, 2);
+  for (const rule of desktop) assert.match(rule, /--account-button-space/);
+});
+
 test('syncSelection marks the open selected browse card as aria-current', () => {
   const { searchPanel, setSelected } = setup();
   const a = place('1', 'Bean One');
@@ -366,4 +374,22 @@ test('a place called what was typed is searched for, not a kind of place spelled
   // With nothing called that, it was a slip, and a word spelled right needs no asking.
   assert.equal(await search('parkz', [place('1', 'Parkz Cafe')]), 'parks');
   assert.equal(await search('parks', [place('1', 'Parks')]), 'parks');
+});
+
+test('category chip strip clears the full scroll arrow button with a fade mask instead of hard half-clipping', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/styles/search.css', import.meta.url), 'utf8');
+  assert.match(css, /mask-image:\s*linear-gradient\(/);
+  assert.match(css, /--chip-clip-right:\s*calc\(var\(--chip-height\)\s*\+/);
+  assert.match(css, /--chip-fade-right:/);
+});
+
+test('directions placeholder uses compact sizing and browse results footer elevates over scrolling cards', async () => {
+  const { readFileSync } = await import('node:fs');
+  const directionsCss = readFileSync(new URL('../src/directions.css', import.meta.url), 'utf8');
+  assert.match(directionsCss, /\.route-field input::placeholder\s*\{[^}]*font-size:\s*0\.8125rem/);
+  assert.match(directionsCss, /@media\s*\(width > 600px\)\s*\{\s*\.route-endpoints \.route-field input\s*\{\s*font-size:\s*0\.875rem/);
+  const searchCss = readFileSync(new URL('../src/styles/search.css', import.meta.url), 'utf8');
+  assert.match(searchCss, /\.search-results-controls\s*\{[^}]*box-shadow:/);
+  assert.match(searchCss, /& #place-list\s*\{[^}]*scroll-padding-bottom:/);
 });

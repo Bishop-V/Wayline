@@ -1077,12 +1077,13 @@ test('a result found by a courier says so, inside a narrow panel', async ({ page
   await page.locator('#search-input').fill('fedex');
   const suggestion = page.locator('#live-search-matches li', { hasText: shop.name }).locator('.result-note');
   await expect(suggestion).toHaveText('FedEx drop-off and pickup');
-  expect(await suggestion.evaluate(fits)).toBe(true);
+  // Asked again until it holds: the list is drawn afresh as results arrive, and a row just replaced has no size.
+  await expect.poll(() => suggestion.evaluate(fits)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('courier-suggestion.png') });
   await page.locator('#search-input').press('Enter');
   const listed = page.locator('#place-list li', { hasText: shop.name }).getByText('FedEx drop-off and pickup');
   await expect(listed).toBeVisible();
-  expect(await listed.evaluate(fits)).toBe(true);
+  await expect.poll(() => listed.evaluate(fits)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('courier-results.png') });
 });
 

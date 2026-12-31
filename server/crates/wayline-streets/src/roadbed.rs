@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use crate::{
     Street, Ways,
     plane::{
-        Line, Near, Point, Shape, along, area, difference, dot, gaps, grow, length, line_length,
-        ring_area, smooth, start, stroke, sub, union, unit,
+        Line, Near, Point, Shape, along, area, difference, dot, gaps, grow, intersection, length,
+        line_length, ring_area, smooth, start, stroke, sub, union, unit,
     },
 };
 
@@ -59,6 +59,52 @@ fn starts<'a>(ground: &Near, over: impl Iterator<Item = &'a Street>) -> Vec<Stre
                     line: start(line, OPENING),
                     width: street.width,
                 });
+            }
+        }
+    }
+    out
+}
+
+/// Where a street ends and a lane leaves its end sideways, the street reaches to the lane's far
+/// side, so the two turn one square corner and not a step.
+fn elbows(streets: &[Street], lanes: &[Street]) -> Vec<Street> {
+    let mut near = Near::default();
+    for (at, street) in streets.iter().enumerate() {
+        near.add_line(&street.line, at);
+    }
+    let mut out = Vec::new();
+    for lane in lanes.iter().filter(|lane| lane.line.len() >= 2) {
+        let n = lane.line.len();
+        for (end, next) in [
+            (lane.line[0], lane.line[1]),
+            (lane.line[n - 1], lane.line[n - 2]),
+        ] {
+            for (at, street) in streets.iter().enumerate() {
+                let m = street.line.len();
+                if m < 2 {
+                    continue;
+                }
+                for (last, before) in [
+                    (street.line[0], street.line[1]),
+                    (street.line[m - 1], street.line[m - 2]),
+                ] {
+                    let goes_on = near.around(last, MEETS).any(|(a, b, of)| {
+                        *of != at && crate::plane::nearest(last, *a, *b).1 < MEETS
+                    });
+                    if length(sub(last, end)) > MEETS || goes_on {
+                        continue;
+                    }
+                    let (Some(out_of), Some(off)) = (unit(sub(last, before)), unit(sub(next, end)))
+                    else {
+                        continue;
+                    };
+                    if dot(out_of, off).abs() < 0.5 {
+                        out.push(Street {
+                            line: vec![last, along(last, out_of, lane.width / 2.0)],
+                            width: street.width,
+                        });
+                    }
+                }
             }
         }
     }
@@ -188,14 +234,25 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
     let streets = drawn(ways.streets.iter());
     let mut whole = streets.clone();
     whole.extend(drawn(bridges.iter().chain(&tunnels)));
+    whole.extend(drawn(elbows(&ways.streets, &ways.lanes).iter()));
     whole.extend(tapers(ways.streets.iter()));
     let mut whole = union(&whole);
     let islands = islands(&mut whole);
     let solid = rounded(whole);
     // An island loses the slivers and points that the drawn widths leave on it.
     let islands = grow(&grow(&islands, -0.9), 0.9);
-    // A bridge covers its own start, but a tunnel is under the ground that begins there.
-    let under = difference(&union(&drawn(tunnels.iter())), &union(&streets));
+    // A bridge covers its own start, but a tunnel is under the ground that begins there. That
+    // ground is all that would be road without the tunnel, with what rounding fills: so a mouth
+    // beside another street takes nothing out of it, and leaves no thread of road by an island.
+    let under = if tunnels.is_empty() {
+        Vec::new()
+    } else {
+        let mut above = streets;
+        above.extend(drawn(bridges.iter()));
+        above.extend(tapers(ways.streets.iter()));
+        let added = difference(&solid, &rounded(union(&above)));
+        intersection(&added, &grow(&union(&drawn(tunnels.iter())), 1.0))
+    };
     let road = difference(&difference(&solid, &islands), &under);
 
     let openings = bridges
