@@ -12,7 +12,10 @@ use wayline_build::{
         STREET_MARKINGS_FOLDER, StreetMarkings,
         street_markings::{
             Road,
-            crossings::{crossing_style, crosswalk_line, road_width, sidewalk_sides, surface_look},
+            crossings::{
+                bike_lane_sides, crossing_style, crosswalk_line, road_width, sidewalk_sides,
+                surface_look,
+            },
             draws_lane_lines, drives_left, lane_arrow, lane_layout,
             tracks::track,
         },
@@ -577,4 +580,273 @@ fn tracks_say_what_they_stand_on() {
     assert!(read(&[("railway", "tram")]).is_none());
     assert!(read(&[("railway", "rail"), ("embedded", "yes")]).is_none());
     assert!(read(&[("railway", "abandoned")]).is_none());
+}
+
+#[test]
+fn bike_lane_sides_follow_cycleway_tags() {
+    assert_eq!(
+        bike_lane_sides(
+            &tags(&[("highway", "secondary"), ("cycleway", "lane")]),
+            false
+        ),
+        [true, true]
+    );
+    assert_eq!(
+        bike_lane_sides(
+            &tags(&[
+                ("highway", "primary"),
+                ("oneway", "yes"),
+                ("cycleway", "lane"),
+            ]),
+            false
+        ),
+        [false, true]
+    );
+    assert_eq!(
+        bike_lane_sides(
+            &tags(&[
+                ("highway", "primary"),
+                ("oneway", "yes"),
+                ("cycleway", "lane"),
+            ]),
+            true
+        ),
+        [true, false]
+    );
+    assert_eq!(
+        bike_lane_sides(
+            &tags(&[
+                ("highway", "primary"),
+                ("oneway", "-1"),
+                ("cycleway", "lane"),
+            ]),
+            false
+        ),
+        [true, false]
+    );
+    assert_eq!(
+        bike_lane_sides(
+            &tags(&[
+                ("highway", "residential"),
+                ("oneway", "yes"),
+                ("cycleway", "opposite_lane"),
+            ]),
+            false
+        ),
+        [true, false]
+    );
+    assert_eq!(
+        bike_lane_sides(
+            &tags(&[
+                ("highway", "residential"),
+                ("oneway", "yes"),
+                ("cycleway", "opposite_lane"),
+            ]),
+            true
+        ),
+        [false, true]
+    );
+    assert_eq!(
+        bike_lane_sides(
+            &tags(&[
+                ("highway", "secondary"),
+                ("cycleway:left", "lane"),
+                ("cycleway:right", "track"),
+            ]),
+            false
+        ),
+        [true, true]
+    );
+    assert_eq!(
+        bike_lane_sides(
+            &tags(&[
+                ("highway", "secondary"),
+                ("cycleway:both", "lane"),
+                ("cycleway:left", "no"),
+            ]),
+            false
+        ),
+        [false, true]
+    );
+    for ignored in ["separate", "no", "none", "shared_lane", "shoulder"] {
+        assert_eq!(
+            bike_lane_sides(
+                &tags(&[("highway", "secondary"), ("cycleway", ignored)]),
+                false
+            ),
+            [false, false],
+            "{ignored}"
+        );
+    }
+}
+
+#[test]
+fn bike_lanes_are_written_to_street_markings_cells() {
+    let folder = std::env::temp_dir().join(format!("wayline-bike-lanes-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("bike-lanes.osm.pbf");
+    // Vancouver (right-hand driving): a two-way street with cycleway=lane, a one-way street with
+    // cycleway=lane, an explicit side override, plus excluded ways (separate, bridge, roundabout).
+    support::write(
+        &extract,
+        &[
+            node(1, -123.1200, 49.2800, &[]),
+            node(2, -123.1180, 49.2800, &[]),
+            node(3, -123.1200, 49.2810, &[]),
+            node(4, -123.1180, 49.2810, &[]),
+            node(5, -123.1200, 49.2820, &[]),
+            node(6, -123.1180, 49.2820, &[]),
+            node(7, -123.1200, 49.2830, &[]),
+            node(8, -123.1180, 49.2830, &[]),
+            node(9, -123.1200, 49.2840, &[]),
+            node(10, -123.1180, 49.2840, &[]),
+            node(11, -123.1200, 49.2850, &[]),
+            node(12, -123.1180, 49.2850, &[]),
+            way(
+                10,
+                &[1, 2],
+                &[("highway", "secondary"), ("cycleway", "lane")],
+            ),
+            way(
+                11,
+                &[3, 4],
+                &[
+                    ("highway", "primary"),
+                    ("oneway", "yes"),
+                    ("cycleway", "lane"),
+                ],
+            ),
+            way(
+                12,
+                &[5, 6],
+                &[
+                    ("highway", "residential"),
+                    ("cycleway:both", "lane"),
+                    ("cycleway:left", "no"),
+                ],
+            ),
+            // Excluded: separate, bridge, roundabout.
+            way(
+                13,
+                &[7, 8],
+                &[("highway", "secondary"), ("cycleway", "separate")],
+            ),
+            way(
+                14,
+                &[9, 10],
+                &[
+                    ("highway", "secondary"),
+                    ("cycleway", "lane"),
+                    ("bridge", "yes"),
+                ],
+            ),
+            way(
+                15,
+                &[11, 12],
+                &[
+                    ("highway", "secondary"),
+                    ("cycleway", "lane"),
+                    ("junction", "roundabout"),
+                ],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let dir = context.work_file(STREET_MARKINGS_FOLDER);
+    let mut found = Vec::new();
+    for entry in fs::read_dir(&dir).expect("cell dir") {
+        let path = entry.expect("entry").path();
+        if path.file_name().and_then(|n| n.to_str()) == Some("cells.json") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("cell text");
+        let cell: serde_json::Value = serde_json::from_str(&text).expect("GeoJSON");
+        for feature in cell["features"].as_array().expect("features") {
+            if feature["properties"]["marking"] == "bike_lane" {
+                found.push(format!(
+                    "{}:{}",
+                    feature["properties"]["road"].as_str().unwrap_or(""),
+                    feature["properties"]["side"].as_str().unwrap_or("")
+                ));
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(
+        found,
+        ["local:right", "major:left", "major:right", "major:right"]
+    );
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn cycleway_crossings_are_marked_as_cycle() {
+    let folder =
+        std::env::temp_dir().join(format!("wayline-bike-crossings-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("bike-crossings.osm.pbf");
+    support::write(
+        &extract,
+        &[
+            // East-west road across two north-south cycleway crossings.
+            node(1, -123.1200, 49.2800, &[]),
+            node(2, -123.1190, 49.2800, &[]),
+            node(3, -123.1180, 49.2800, &[]),
+            node(4, -123.1170, 49.2800, &[]),
+            // Marked cycleway crossing.
+            node(5, -123.1190, 49.2799, &[]),
+            node(6, -123.1190, 49.2801, &[]),
+            // Unmarked cycleway crossing.
+            node(7, -123.1180, 49.2799, &[]),
+            node(8, -123.1180, 49.2801, &[]),
+            way(10, &[1, 2, 3, 4], &[("highway", "primary")]),
+            way(
+                11,
+                &[5, 2, 6],
+                &[("highway", "cycleway"), ("cycleway", "crossing")],
+            ),
+            way(
+                12,
+                &[7, 3, 8],
+                &[
+                    ("highway", "cycleway"),
+                    ("cycleway", "crossing"),
+                    ("crossing", "unmarked"),
+                ],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let dir = context.work_file(STREET_MARKINGS_FOLDER);
+    let mut found = Vec::new();
+    for entry in fs::read_dir(&dir).expect("cell dir") {
+        let path = entry.expect("entry").path();
+        if path.file_name().and_then(|n| n.to_str()) == Some("cells.json") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("cell text");
+        let cell: serde_json::Value = serde_json::from_str(&text).expect("GeoJSON");
+        for feature in cell["features"].as_array().expect("features") {
+            let marking = feature["properties"]["marking"].as_str().unwrap_or("");
+            if marking.starts_with("crossing") {
+                found.push(format!(
+                    "{marking}:{}",
+                    feature["properties"]["style"].as_str().unwrap_or("")
+                ));
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(found, ["crossing:cycle", "crossing_unmarked:none"]);
+    let _ = fs::remove_dir_all(&folder);
 }

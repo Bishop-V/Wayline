@@ -35,8 +35,8 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
     // Every map label takes part in collisions, so two names never draw on top of each other.
     for (const layer of style.layers) {
-      // The wheelchair sign is painted on its spot, so names go over it. What holds arrows off draws nothing.
-      if (layer.type !== 'symbol' || ['parking_spot_signs', 'arrows_clear_under'].includes(layer.id)) continue;
+      // The wheelchair sign is painted on its spot, so names go over it. What holds names and arrows off draws nothing.
+      if (layer.type !== 'symbol' || ['parking_spot_signs', 'arrows_clear_crossings', 'arrows_clear_under'].includes(layer.id)) continue;
       for (const key of ['text-allow-overlap', 'text-ignore-placement', 'icon-ignore-placement', 'text-overlap'] as const) {
         assert.ok(!layer.layout?.[key], `${layer.id} sets ${key}`);
       }
@@ -503,17 +503,21 @@ test('an underground station or car park mapped as a building does not cover the
   }
 });
 
-test('subway tunnels never draw as track, and a main line runs on through a tunnel until close in, without ticks', () => {
+test('underground rail tunnels and subways never draw on the surface, while elevated and surface lines stay visible', () => {
   const layers = mapStyle('light').layers;
   const draws = (id: string, zoom: number, properties: Record<string, unknown>) =>
     featureFilter((layers.find((layer) => layer.id === id) as { filter: never }).filter, 'filter')
       .filter({ zoom } as never, { type: 2, properties: { kind: 'rail', ...properties } } as never);
   for (const zoom of [12, 14, 18]) {
     assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway', is_tunnel: true }), false);
-    assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway' }), true);
-    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', is_tunnel: true, service: 'yard' }), false);
-    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', is_tunnel: true }), zoom < 16);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway' }), false);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway', is_bridge: true }), true);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'light_rail' }), true);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', is_tunnel: true }), false);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', layer: -1 }), false);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail' }), true);
     assert.equal(draws('roads_rail_ticks', zoom, { kind_detail: 'rail', is_tunnel: true }), false);
+    assert.equal(draws('roads_rail_ticks', zoom, { kind_detail: 'subway' }), false);
   }
 });
 
@@ -533,7 +537,7 @@ test('where main roads cross, a numbered route lies over a pale main street', ()
 test('every kind of path is the same pale band at every zoom, told apart by its width and the mark inside', () => {
   for (const theme of ['light', 'dark'] as const) {
     const { layers } = mapStyle(theme);
-    const { footpathBand, footbridgeRail, sidewalkEdge } = mapPalette(theme);
+    const { footpathBand, footbridgeRail, sidewalkEdge, bikeLaneBand, bikeLaneEdge } = mapPalette(theme);
     const find = (id: string) => layers.find((layer) => layer.id === id)! as { id: string; filter: never; paint: Record<string, unknown> };
     const width = (id: string, zoom: number, properties: Record<string, unknown>) => {
       const parsed = createExpression(find(id).paint['line-width'] as never, { type: 'number',
@@ -544,16 +548,25 @@ test('every kind of path is the same pale band at every zoom, told apart by its 
     const draws = (id: string, zoom: number, properties: Record<string, unknown>) =>
       featureFilter(find(id).filter, 'filter').filter({ zoom } as never, { type: 2, properties } as never);
     for (const id of ['far_paths', 'far_bridge_paths', 'street_paths', 'bridge_paths', 'low_paths']) {
-      assert.equal(find(id).paint['line-color'], footpathBand, id);
-      // A footbridge's edge is its railing; only the streets' tiles say which paths are on one.
       const railed = id === 'bridge_paths' || id === 'low_paths';
-      assert.deepEqual(find(id + '_edge').paint['line-color'], railed ? ['case', ['has', 'rail'], footbridgeRail, sidewalkEdge] : sidewalkEdge, id);
+      const cycle = ['in', ['get', 'style'], ['literal', ['cycleway']]];
+      assert.deepEqual(find(id).paint['line-color'], railed ? ['case', cycle, bikeLaneBand, footpathBand] : id === 'street_paths' ? ['case', ['in', ['get', 'style'], ['literal', ['cycle']]], bikeLaneBand, footpathBand] : footpathBand, id);
+      // A footbridge's edge is its railing; only the streets' tiles say which paths are on one.
+      assert.deepEqual(
+        find(id + '_edge').paint['line-color'],
+        railed ? ['case', ['has', 'rail'], footbridgeRail, cycle, bikeLaneEdge, sidewalkEdge]
+          : id === 'street_paths' ? ['case', ['in', ['get', 'style'], ['literal', ['cycle']]], bikeLaneEdge, sidewalkEdge]
+            : sidewalkEdge,
+        id,
+      );
     }
+    assert.equal(find('street_cycle_paths').paint['line-color'], bikeLaneBand);
+    assert.equal(find('street_cycle_paths_edge').paint['line-color'], bikeLaneEdge);
     // No step where the lines give way to the streets' own tiles.
     for (const [kind_detail, style] of [['footway', 'footway'], ['cycleway', 'cycle'], ['path', 'trail']]) {
-      assert.ok(Math.abs(width('far_paths', 17, { kind_detail }) - width('street_paths', 17, { style })) < 0.01, kind_detail);
+      assert.ok(Math.abs(width('far_paths', 17, { kind_detail }) - width(style === 'cycle' ? 'street_cycle_paths' : 'street_paths', 17, { style })) < 0.01, kind_detail);
     }
-    assert.ok(width('street_paths', 18, { style: 'trail' }) < width('street_paths', 18, { style: 'cycle' }));
+    assert.ok(width('street_paths', 18, { style: 'trail' }) < width('street_cycle_paths', 18, { style: 'cycle' }));
     // Dots are for walking: not on bike paths, nor on steps, which have treads.
     assert.deepEqual(['footway', 'trail', 'cycle', 'steps'].map((style) => draws('street_paths_dots', 18, { style })), [true, true, false, false]);
     assert.equal(draws('street_paths_treads', 18, { style: 'steps' }), true);
@@ -680,6 +693,46 @@ test('close in, buildings are solid, bike paths have a dashed line, and street s
   assert.ok(ids.indexOf('street_cycle_line') < ids.indexOf('street_crossings'));
   assert.ok(ids.indexOf('street_cycle_line') < ids.indexOf('buildings'));
   assert.equal(bikeLayer.minzoom, 17);
+  // Dedicated green-tinted bike lane bands with crisp edges for separated cycleways (z17+) and on-street bike lanes (z17+).
+  const palette = mapPalette('light');
+  for (const [fillId, edgeId] of [['street_cycle_paths', 'street_cycle_paths_edge'], ['bridge_paths', 'bridge_paths_edge']]) {
+    const fill = layers.find((item) => item.id === fillId)!;
+    const edge = layers.find((item) => item.id === edgeId)!;
+    assert.ok(fill.type === 'line' && JSON.stringify(fill.paint?.['line-color']).includes(palette.bikeLaneBand), fillId);
+    assert.ok(edge.type === 'line' && JSON.stringify(edge.paint?.['line-color']).includes(palette.bikeLaneEdge), edgeId);
+  }
+  for (const id of ['street_cycle_paths_edge', 'street_cycle_paths']) {
+    assert.ok(ids.indexOf(id) > ids.indexOf('street_road'), id);
+    assert.ok(ids.indexOf(id) > ids.indexOf('street_sidewalk'), id);
+    assert.ok(ids.indexOf(id) < ids.indexOf('street_cycle_line'), id);
+    assert.ok(ids.indexOf(id) < ids.indexOf('street_crossings'), id);
+    assert.ok(ids.indexOf(id) < ids.indexOf('buildings'), id);
+  }
+  const farPaths = layers.find((item) => item.id === 'far_paths')!;
+  assert.ok(farPaths.type === 'line' && farPaths.paint?.['line-color'] === palette.footpathBand);
+  for (const id of ['street_bike_lanes_edge', 'street_bike_lanes', 'street_bike_lanes_line']) {
+    const lane = layers.find((item) => item.id === id)!;
+    assert.ok(lane && lane.type === 'line', id);
+    assert.equal(lane.minzoom, 17, id);
+    assert.deepEqual(lane.filter, ['==', ['get', 'marking'], 'bike_lane'], id);
+    assert.ok(ids.indexOf(id) > ids.indexOf('street_road'), id);
+    assert.ok(ids.indexOf(id) < ids.indexOf('street_crossings'), id);
+    assert.ok(ids.indexOf(id) < ids.indexOf('buildings'), id);
+  }
+  assert.ok(ids.indexOf('street_bike_lanes_edge') < ids.indexOf('street_bike_lanes'));
+  assert.ok(ids.indexOf('street_bike_lanes') < ids.indexOf('street_bike_lanes_line'));
+  const cycleCross = layers.find((item) => item.id === 'street_crossings_cycle')!;
+  assert.ok(cycleCross && cycleCross.type === 'line');
+  assert.equal(cycleCross.paint?.['line-color'], palette.bikeLaneCrossing);
+  assert.ok(JSON.stringify(cycleCross.filter).includes('"cycle"'));
+  for (const id of ['street_crossings_cycle_edge_1', 'street_crossings_cycle_edge_2']) {
+    const edge = layers.find((item) => item.id === id)!;
+    assert.ok(edge && edge.type === 'line', id);
+    assert.ok(Array.isArray(edge.paint?.['line-dasharray']), id);
+    assert.ok(JSON.stringify(edge.filter).includes('"cycle"'), id);
+  }
+  const plainCross = layers.find((item) => item.id === 'street_crossings_plain')!;
+  assert.ok(JSON.stringify(plainCross.filter).includes('"cycle"'));
   // The shapes wait until zoom 17, when every road (highways too) has finished turning their colour.
   assert.equal(layers.find((item) => item.id === 'street_road')?.minzoom, 17);
   assert.ok(!ids.includes('street_sidewalks_surface'));
@@ -797,4 +850,44 @@ test('a path with a surface is drawn once, on the shape the street tiles give it
   for (const layer of web) {
     assert.ok(layer.type === 'line' && layer.source === 'streets' && layer['source-layer'] === 'path', layer.id);
   }
+});
+
+test('the web map draws its own one-way arrows, and the native apps keep the basemap sprite arrow', () => {
+  const arrows = (webPins: boolean) => mapStyle('light', { webPins }).layers
+    .filter((layer) => layer.type === 'symbol' && layer.id.startsWith('roads_oneway'))
+    .map((layer) => layer.type === 'symbol' ? layer.layout?.['icon-image'] : undefined);
+  assert.deepEqual([...new Set(arrows(true))], ['wayline-oneway-arrow']);
+  assert.deepEqual([...new Set(arrows(false))], ['arrow']);
+});
+
+test('painted crosswalk blockers read street tiles and place ahead of street names', () => {
+  const layers = mapStyle('light').layers;
+  const index = (id: string) => layers.findIndex((layer) => layer.id === id);
+  const blocker = layers[index('arrows_clear_crossings')];
+  assert.ok(blocker?.type === 'symbol');
+  assert.equal(blocker.source, 'streets');
+  assert.equal(blocker['source-layer'], 'crossing');
+  assert.equal(blocker.minzoom, 17);
+  assert.ok(index('arrows_clear_crossings') > index('roads_labels_major'));
+  assert.ok(index('arrows_clear_crossings') > index('roads_labels_minor'));
+  assert.ok(index('arrows_clear_crossings') < index('traffic_signals'));
+});
+
+test('national parks show in green, major parks outrank minor interior POIs, and city labels step aside for downtown streets', () => {
+  const style = mapStyle('light');
+  const pois = style.layers.find((layer) => layer.id === 'pois') as { filter: never; layout: Record<string, unknown> };
+  const { filter } = featureFilter(pois.filter, 'layers.pois.filter');
+  const shows = (zoom: number, properties: Record<string, unknown>) =>
+    filter({ zoom } as never, { type: 1, properties: { min_zoom: 6, ...properties } } as never);
+  assert.equal(shows(6, { kind: 'national_park', name: 'Banff National Park' }), true);
+  assert.equal(shows(12, { kind: 'park', name: 'Central Park', min_zoom: 12 }), true);
+  assert.equal(shows(12, { kind: 'zoo', name: 'Children Zoo', min_zoom: 12 }), false);
+  assert.equal(shows(15, { kind: 'artwork', name: 'Statue', min_zoom: 14 }), false);
+  const sort = createExpression(pois.layout['symbol-sort-key'] as never, { type: 'number' } as never);
+  assert.equal(sort.result, 'success');
+  const rank = (kind: string, min_zoom = 14) =>
+    Number((sort.value as { evaluate(g: unknown, f: unknown): number }).evaluate({ zoom: 15 }, { type: 1, properties: { kind, min_zoom } }));
+  assert.ok(rank('park') < rank('restaurant') && rank('restaurant') < rank('zoo'));
+  assert.ok(rank('station') < rank('artwork'));
+  assert.equal(style.layers.find((layer) => layer.id === 'places_locality')?.maxzoom, 13.5);
 });

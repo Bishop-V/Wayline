@@ -28,8 +28,8 @@ mod read;
 pub mod tracks;
 
 use crossings::{
-    DEFAULT_SIDEWALK, Style, crossing_style, crosswalk_line, offset_line, road_width,
-    sidewalk_sides, sidewalk_surface, surface_look,
+    DEFAULT_SIDEWALK, Style, bike_lane_sides, crossing_style, crosswalk_line, has_bike_lane_tag,
+    offset_line, road_width, sidewalk_sides, sidewalk_surface, surface_look,
 };
 use read::{Roads, read_roads};
 
@@ -425,6 +425,15 @@ pub enum Marking {
         /// The stretch.
         line: Vec<[f64; 2]>,
     },
+    /// An on-street bike lane along one side of a road.
+    BikeLane {
+        /// `left` or `right`, in the way's direction.
+        side: &'static str,
+        /// The kind of road.
+        road: Road,
+        /// The stretch.
+        line: Vec<[f64; 2]>,
+    },
     /// Where three or more road ends meet on a one-way road, so the map keeps its arrows clear.
     Junction {
         /// The junction.
@@ -518,6 +527,7 @@ impl Marking {
             Self::Sidewalk { .. } => "sidewalk",
             Self::Path { .. } => "path",
             Self::Lanes { .. } => "lanes",
+            Self::BikeLane { .. } => "bike_lane",
             Self::Junction { .. } => "junction",
             Self::Kerb { .. } => "kerb",
             Self::Arrow { .. } => "arrow",
@@ -559,6 +569,11 @@ impl Marking {
             ),
             Self::Lanes { lanes, road, line } => format!(
                 r#"{{"type":"Feature","properties":{{"marking":"lanes","lanes":{lanes},"road":"{}"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                road.name(),
+                points_json(line)
+            ),
+            Self::BikeLane { side, road, line } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"bike_lane","side":"{side}","road":"{}"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
                 road.name(),
                 points_json(line)
             ),
@@ -645,7 +660,8 @@ impl Marking {
             | Self::Path { line, .. }
             | Self::Lanes { line, .. }
             | Self::Track { line, .. }
-            | Self::Embankment { line } => Box::new(line.iter()),
+            | Self::Embankment { line }
+            | Self::BikeLane { line, .. } => Box::new(line.iter()),
             Self::Junction { point }
             | Self::Kerb { point, .. }
             | Self::Garage { point, .. }
@@ -809,6 +825,61 @@ pub fn sidewalk_markings(
                         .into_iter()
                         .map(|point| projection.from(point))
                         .collect(),
+                });
+            }
+        }
+    }
+    markings
+}
+
+/// The on-street bike lanes along a road (`cycleway=*` / `cycleway:left=*` / `cycleway:right=*`
+/// / `cycleway:both=*`), stopping short of each junction and crosswalk.
+pub fn bike_lane_markings(
+    coordinates: &[[f64; 2]],
+    nodes: &[i64],
+    tags: &BTreeMap<String, String>,
+    lookups: &mut impl Lookups,
+) -> Vec<Marking> {
+    if coordinates.len() < 2
+        || !on_the_ground(tags)
+        || matches!(
+            tags.get("junction").map(String::as_str),
+            Some("roundabout" | "circular")
+        )
+    {
+        return Vec::new();
+    }
+    let Some(road) = tags.get("highway").and_then(|highway| Road::of(highway)) else {
+        return Vec::new();
+    };
+    let sides = bike_lane_sides(tags, lookups.drives_left(coordinates[0]));
+    if sides == [false, false] {
+        return Vec::new();
+    }
+    let projection = Projection::new(coordinates[0]);
+    let points: Vec<[f64; 2]> = coordinates
+        .iter()
+        .map(|point| projection.to(*point))
+        .collect();
+    let distances = distances_of(&points);
+    if distances.last() == Some(&0.0) {
+        return Vec::new();
+    }
+    let mut markings = Vec::new();
+    for [start, end] in open_stretches(nodes, &distances, coordinates[0][1], lookups) {
+        if end - start < SHORTEST_SIDEWALK {
+            continue;
+        }
+        let line: Vec<[f64; 2]> = slice(&points, &distances, start, end)
+            .into_iter()
+            .map(|point| projection.from(point))
+            .collect();
+        for (shown, side) in [(sides[0], "left"), (sides[1], "right")] {
+            if shown {
+                markings.push(Marking::BikeLane {
+                    side,
+                    road,
+                    line: line.clone(),
                 });
             }
         }
@@ -1008,7 +1079,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        10
+        12
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -1080,7 +1151,8 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
     for road in roads {
         let lanes = way_markings(&road.coordinates, &road.nodes, &road.tags, &mut table);
         let sidewalks = sidewalk_markings(&road.coordinates, &road.nodes, &road.tags, &table);
-        for marking in lanes.into_iter().chain(sidewalks) {
+        let bike_lanes = bike_lane_markings(&road.coordinates, &road.nodes, &road.tags, &mut table);
+        for marking in lanes.into_iter().chain(sidewalks).chain(bike_lanes) {
             add(marking)?;
         }
     }
@@ -1131,6 +1203,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
     })?;
     tracing::info!(
         lanes = totals.get("lanes").copied().unwrap_or(0),
+        bike_lanes = totals.get("bike_lane").copied().unwrap_or(0),
         arrows = totals.get("arrow").copied().unwrap_or(0),
         junctions = totals.get("junction").copied().unwrap_or(0),
         crossings = totals.get("crossing").copied().unwrap_or(0),

@@ -497,7 +497,7 @@ The `micro-details` stage now gathers speed bumps (`traffic_calming=*`) with sty
 
 ## Railway tracks close in
 
-The `street-markings` stage now writes each railway track with a bed of its own (what it stands on, its gauge and whether it is a siding) and the embankments mapped as lines. The stage version bumped from `9` to `10`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the stage reruns automatically. Until then tracks draw as before.
+The `street-markings` stage now writes each railway track with a bed of its own (what it stands on, its gauge and whether it is a siding) and the embankments mapped as lines. The stage version bumped to `12`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the stage reruns automatically. Until then tracks draw as before.
 
 ## Clipped-corner parking spot lines
 
@@ -556,3 +556,11 @@ For a server that plans transit trips and serves the web app. The app used to cr
    ```
 
 2. Restart `wayline`, then check **About** on the site.
+
+## On-street bike lanes in the street markings
+
+The `street-markings` stage now reads on-street bike lane tags (`cycleway=*`, `cycleway:left=*`, `cycleway:right=*`, `cycleway:both=*`) on roads, so the web map draws dedicated green-tinted bike lane bands flush inside the road edge from zoom 17 (and highlights them in the Biking layer). After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `10` and reruns automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ along a street mapped with `cycleway=lane` or `cycleway:right=lane`.
+

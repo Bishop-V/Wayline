@@ -41,6 +41,15 @@
 }
 .account-button .lucide { width: 1.25rem; height: 1.25rem; color: inherit; }
 .account-button:hover { background: color-mix(in srgb, var(--accent) 87%, var(--panel)); }
+@media (min-width: 601px) {
+  /* In dark mode, keep Sign in calm and cohesive with dark controls instead of glaring near-white. */
+  :root[data-theme="dark"] .account-button:not(.signed-in) {
+    border: 1px solid #357c86;
+    background: #205d66;
+    color: #f2f9fa;
+  }
+  :root[data-theme="dark"] .account-button:not(.signed-in):hover { background: #286e78; }
+}
 .account-button.signed-in { width: 2.5rem; padding: 0; background: var(--panel); }
 .account-button.signed-in > .account-picture { width: 2.25rem; height: 2.25rem; font-size: 1rem; }
 .account-button.signed-in:hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 12%, transparent), var(--shadow); }
