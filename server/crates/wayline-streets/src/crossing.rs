@@ -324,16 +324,20 @@ fn rounded_box(kerb: Point, way: Point, long: f64) -> Vec<Shape> {
     grow(&vec![inner], ROUNDED)
 }
 
-/// A traffic island: round-ended along the street, as wide as the footway over it is long.
+/// A traffic island: round-ended and longer along the street than across it, as a refuge is, and
+/// as long across as the footway over it.
 fn island(line: &Line) -> Vec<Shape> {
-    let [a, b] = tips(line);
-    let long = length(sub(b, a));
-    let Some(way) = unit(sub(b, a)) else {
+    let [from, to] = tips(line);
+    let long = length(sub(to, from));
+    let Some(way) = unit(sub(to, from)) else {
         return Vec::new();
     };
+    let street = [-way[1], way[0]];
     let round = (long.min(WIDE) / 2.0 - 0.05).max(0.0);
-    let half = WIDE / 2.0 - round;
-    let inner = boxed(a, way, [round, long - round], [-half, half]);
+    let half = (long * 1.5).max(WIDE) / 2.0 - round;
+    let across = long / 2.0 - round;
+    let middle = along(from, way, long / 2.0);
+    let inner = boxed(middle, street, [-half, half], [-across, across]);
     grow(&vec![inner], round)
 }
 
@@ -507,6 +511,10 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
             .any(|(other, its)| length(sub(*at, *other)) < CORNER && dot(*way, *its).abs() < 0.75)
     };
     out.past.retain(open);
+    // Nor where it would take a bite out of an island.
+    let isles = out.islands.clone();
+    out.past
+        .retain(|(past, ..)| intersection(past, &isles).is_empty());
     let past: Vec<Shape> = out
         .past
         .drain(..)
