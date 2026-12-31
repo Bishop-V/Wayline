@@ -273,5 +273,6 @@ test('basemap label collision checks include traffic lights and restrooms but ig
   assert.equal(isBasemapLabelLayer({ id: 'roads_labels_major', layout: { 'text-field': ['get', 'name'] } }), true);
   assert.equal(isBasemapLabelLayer({ id: 'arrows_clear_crossings', layout: { 'text-field': 'O' } }), false);
   assert.equal(isBasemapLabelLayer({ id: 'arrows_clear_under', layout: { 'text-field': 'O' } }), false);
+  assert.equal(isBasemapLabelLayer({ id: 'names_clear_under', layout: { 'text-field': 'O' } }), false);
   assert.equal(isBasemapLabelLayer({ id: 'roads_oneway', layout: { 'icon-image': 'wayline-oneway-arrow' } }), false);
 });
