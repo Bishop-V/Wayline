@@ -515,6 +515,8 @@ fn explicit_pedestrian_kerbs_are_extracted() {
                 49.2805,
                 &[("barrier", "kerb"), ("kerb", "flush"), ("layer", "-1")],
             ),
+            node(7, -123.1206, 49.2806, &[("traffic_calming", "cushion")]),
+            node(8, -123.1207, 49.2807, &[("traffic_calming", "island")]),
         ],
     );
     let context = Context {
@@ -524,6 +526,7 @@ fn explicit_pedestrian_kerbs_are_extracted() {
     StreetMarkings.run(&context).expect("the stage runs");
     let dir = context.work_file(STREET_MARKINGS_FOLDER);
     let mut kerbs = Vec::new();
+    let mut bumps = Vec::new();
     for entry in fs::read_dir(&dir).expect("cell dir") {
         let path = entry.expect("entry").path();
         if path.file_name().and_then(|n| n.to_str()) == Some("cells.json") {
@@ -532,6 +535,9 @@ fn explicit_pedestrian_kerbs_are_extracted() {
         let text = fs::read_to_string(&path).expect("cell text");
         let cell: serde_json::Value = serde_json::from_str(&text).expect("GeoJSON");
         for feature in cell["features"].as_array().expect("features") {
+            if feature["properties"]["marking"] == "bump" {
+                bumps.push(feature["properties"]["style"].to_string());
+            }
             if feature["properties"]["marking"] == "kerb" {
                 kerbs.push(format!(
                     "{}:{}",
@@ -543,6 +549,8 @@ fn explicit_pedestrian_kerbs_are_extracted() {
     }
     kerbs.sort();
     assert_eq!(kerbs, ["flush:true", "lowered:false"]);
+    // What slows traffic is kept too, where it is something to draw across the road.
+    assert_eq!(bumps, [r#""cushion""#]);
     let _ = fs::remove_dir_all(&folder);
 }
 

@@ -185,3 +185,32 @@ fn concurrent_threads_read_distinct_tiles_without_corrupting_offsets() {
     });
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[test]
+fn a_map_cut_across_the_180th_meridian_says_where_its_tiles_are() {
+    let path = std::env::temp_dir().join(format!(
+        "wayline-basemap-reach-{}.pmtiles",
+        std::process::id()
+    ));
+    // Two columns side by side at the far west, and one at the far east, as an extract that runs
+    // over the meridian has. Its box then goes all the way round.
+    let cells = [(0, 20), (0, 21), (1, 20), (1, 21), (63, 20)];
+    fixture::write_cells(&path, [-180.0, 3.0, 180.0, 85.0], 6, &cells).expect("an archive");
+    let map = Basemap::open(&path).expect("opens");
+    let boxes = map.reach();
+    assert_eq!(boxes.len(), 2, "{boxes:?}");
+    assert_eq!([boxes[0][0], boxes[0][2]], [-180.0, -168.75]);
+    assert_eq!([boxes[1][0], boxes[1][2]], [174.375, 180.0]);
+    assert!(boxes[0][1] > 48.9 && boxes[0][3] < 56.0, "{boxes:?}");
+    // Paris is in neither.
+    let inside = |[west, south, east, north]: &[f64; 4]| {
+        (*west..*east).contains(&2.34) && (*south..*north).contains(&48.86)
+    };
+    assert!(!boxes.iter().any(inside));
+    std::fs::remove_file(path).ok();
+
+    // A map that doesn't run over it keeps the box it states.
+    let folder = release("reach-plain", &[point(1, "Café", 10.0, 50.0)]);
+    let map = Basemap::open(&folder.join("site/maps/basemap/test.pmtiles")).expect("opens");
+    assert_eq!(map.reach(), vec![[-10.0, -40.0, 30.0, 60.0]]);
+}

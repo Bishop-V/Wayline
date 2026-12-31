@@ -775,6 +775,13 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
     };
     rail(&mut walkway, &taken(&decks, &mapped), &below);
     let outlines = union(&mapped);
+    let walls = Cutter::new(&union(
+        &ways
+            .buildings
+            .iter()
+            .map(|ring| vec![ring.clone()])
+            .collect(),
+    ));
     let mut ramps = landings.clone();
     ramps.extend(down.iter().filter_map(|street| foot(&street.line, FOOT)));
     let mut open = ramps.clone();
@@ -808,12 +815,14 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
             let open = open.as_ref();
             let edge = |ring| around(ring, open.unwrap_or(&all_open), &met, most);
             let own = vec![shape.clone()];
+            let inside = Cutter::new(&own);
+            let meeting = |edge| mend::off_walls(edge, &inside, &walls);
             Span {
                 low,
                 narrow,
                 outlined: total(&intersection(&own, &outlines)) > total(&own) / 2.0,
                 over: below.under(&own),
-                edge: shape.iter().flat_map(edge).collect(),
+                edge: shape.iter().flat_map(edge).flat_map(meeting).collect(),
                 shape: vec![shape.clone()],
             }
         };

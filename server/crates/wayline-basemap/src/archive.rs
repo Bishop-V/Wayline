@@ -137,6 +137,21 @@ impl Archive {
         })
     }
 
+    /// Whether there is a tile with this id, without reading it.
+    pub(crate) fn holds(&self, id: u64) -> anyhow::Result<bool> {
+        let mut entry = find(&self.root, id);
+        for _ in 0..3 {
+            let Some(found) = entry else {
+                return Ok(false);
+            };
+            if found.run_length > 0 {
+                return Ok(id - found.tile_id < found.run_length);
+            }
+            entry = find(&self.leaf(found)?, id);
+        }
+        anyhow::bail!("the archive's directories nest too deep")
+    }
+
     /// The tile with this id, decompressed.
     pub(crate) fn tile(&self, id: u64) -> anyhow::Result<Option<Vec<u8>>> {
         let mut entry = find(&self.root, id);
