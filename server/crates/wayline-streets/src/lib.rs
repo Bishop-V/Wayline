@@ -774,6 +774,29 @@ impl Squared {
     }
 }
 
+/// The largest hole in the road that is paved all over when people cross it, in square metres.
+const REFUGE: f64 = 400.0;
+
+/// The traffic islands that two crosswalks or more come to. They are paved all over, as one slab
+/// rather than a piece at each crosswalk.
+fn refuges(road: &[Shape], crosswalks: &[Crossing]) -> Vec<Shape> {
+    let ends: Vec<Point> = crosswalks
+        .iter()
+        .filter(|crosswalk| crosswalk.line.len() >= 2)
+        .flat_map(|crosswalk| [crosswalk.line[0], crosswalk.line[crosswalk.line.len() - 1]])
+        .collect();
+    let at = |ring: &[Point], p: Point| {
+        let mut sides = ring.iter().zip(ring.iter().cycle().skip(1));
+        sides.any(|(a, b)| plane::nearest(p, *a, *b).1 < 1.5)
+    };
+    road.iter()
+        .flat_map(|shape| shape.iter().skip(1))
+        .filter(|ring| plane::ring_area(ring).abs() < REFUGE)
+        .filter(|ring| ends.iter().filter(|end| at(ring, **end)).count() >= 2)
+        .map(|ring| vec![ring.iter().rev().copied().collect()])
+        .collect()
+}
+
 /// A path from a bridge that ends this near to a sidewalk leads on to it.
 const LEADS_ON: f64 = 4.0;
 
@@ -996,6 +1019,8 @@ pub fn shapes(ways: &Ways) -> Shapes {
     // A traffic island is paved like the sidewalks it lies between.
     let mut paved = paving(ways, &curbs, &solid);
     paved.extend(islands);
+    let refuges = refuges(&solid, &crossing);
+    paved.extend(refuges.iter().cloned());
     let paved = union(&paved);
 
     let passages = passage::passages(ways);
@@ -1010,6 +1035,15 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let sidewalk = by_surface(difference(&paved, &lowered.cut), &curbs, &walks);
 
     let mut joint = slab::joints(&curbs, &lowered.sides, &sidewalk, &lowered.kerb);
+    // A refuge is one plain slab: lines from some of its sides would only cross half of it.
+    let plain = Cutter::new(&refuges);
+    joint.retain(|seam| {
+        !plain.holds(plane::along(
+            seam.of[0],
+            plane::sub(seam.of[seam.of.len() - 1], seam.of[0]),
+            0.5,
+        ))
+    });
     joint.extend(lowered.seams.into_iter().map(|of| Styled {
         of,
         style: Some("wing".to_owned()),

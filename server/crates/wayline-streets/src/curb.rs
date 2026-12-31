@@ -224,9 +224,22 @@ impl Curbs {
             ring(landing).is_some_and(|ring| rings[ring].carry_to(landing, &mut marks[ring]))
         });
         let mut carried: Vec<Point> = carried.collect();
-        // Then the corners that a crosswalk still lands on without a sidewalk.
-        let paved = landings.iter().copied().filter(|&landing| {
-            ring(landing).is_some_and(|ring| rings[ring].pave_corner(landing, &mut marks[ring]))
+        // Then the corners that a crosswalk still lands on without a sidewalk. Each crosswalk on
+        // such a corner counts, though the first one has it paved.
+        let bare: Vec<Point> = landings
+            .iter()
+            .copied()
+            .filter(|&landing| {
+                ring(landing).is_some_and(|ring| rings[ring].is_bare(landing, &marks[ring]))
+            })
+            .collect();
+        for &landing in &bare {
+            if let Some(ring) = ring(landing) {
+                rings[ring].pave_corner(landing, &mut marks[ring]);
+            }
+        }
+        let paved = bare.into_iter().filter(|&landing| {
+            ring(landing).is_some_and(|ring| !rings[ring].is_bare(landing, &marks[ring]))
         });
         carried.extend(paved);
         carried
@@ -537,6 +550,11 @@ impl<'a> Ring<'a> {
             road += angle.max(0.0);
         }
         (land, road)
+    }
+
+    /// Whether the curb has no sidewalk where a crosswalk lands.
+    fn is_bare(&self, landing: Point, has: &Marks) -> bool {
+        self.step_at(landing, STEP).is_some_and(|at| !has[at])
     }
 
     /// Where a crosswalk lands on a block's corner and the curb on both sides of it has a
