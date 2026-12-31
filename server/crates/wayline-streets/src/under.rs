@@ -179,6 +179,24 @@ pub(crate) fn under(ways: &Ways, bridges: &[Bridge]) -> Under {
     }
 }
 
+/// Where no name of a way on the ground is written: where a bridge, `over`, hides it. Places a few
+/// metres apart along each, which the map keeps names off as it does one-way arrows.
+pub(crate) fn hidden(ways: &Ways, over: &[Shape]) -> Vec<Point> {
+    let over = Cutter::new(over);
+    let roads = ways
+        .streets
+        .iter()
+        .chain(&ways.lanes)
+        .map(|road| &road.line);
+    let paths = ways.paths.iter().map(|path| &path.line);
+    roads
+        .chain(paths)
+        .filter(|line| line.len() >= 2)
+        .flat_map(|line| over.clip(line, true))
+        .flat_map(|part| places(&part).collect::<Vec<_>>())
+        .collect()
+}
+
 /// Whether another line goes from `end` by a way that is none of `ways`.
 fn leaves(other: &Line, end: Point, ways: &[Point]) -> bool {
     let new = |next: &Point| {

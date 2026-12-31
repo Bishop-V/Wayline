@@ -143,7 +143,7 @@ const iconBasemapLayers = new Set(['traffic_signals', 'restrooms']);
 
 /** Whether a symbol layer carries a visible basemap label or icon that place pins should not draw over. */
 export function isBasemapLabelLayer(layer: { id: string; layout?: Record<string, unknown> }): boolean {
-  if (layer.id.startsWith('arrows_clear_')) return false;
+  if (layer.id.includes('_clear_')) return false;
   return Boolean(layer.layout?.['text-field'] || iconBasemapLayers.has(layer.id));
 }
 

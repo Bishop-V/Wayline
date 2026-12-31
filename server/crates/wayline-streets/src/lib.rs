@@ -20,6 +20,8 @@ mod bumps;
 #[cfg(test)]
 mod corner_tests;
 mod crossing;
+#[cfg(test)]
+mod crossing_tests;
 mod curb;
 mod deck;
 mod garage;
@@ -277,6 +279,8 @@ pub struct Shapes {
     pub garage_sign: Vec<Point>,
     /// Where one-way arrows are held off: over what their road runs under.
     pub arrow_clear: Vec<Point>,
+    /// Where names of ways on the ground are held off: over the bridges that hide them.
+    pub name_clear: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// The stretches of paths across squares that are made of something else than the square.
@@ -906,9 +910,14 @@ pub fn shapes(ways: &Ways) -> Shapes {
         solid,
         openings,
     } = roadbed::roadbed(ways);
+    let mapped = crossing::mapped(ways, &Cutter::new(&road));
+    let solid = mapped.shape(solid);
+    let road = mapped.shape(road);
+    let islands = mapped.in_the_road(&road);
+    let road = difference(&road, &islands);
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
-    let all_crossings = crossing::crossings(ways, &Cutter::new(&road));
+    let all_crossings = crossing::crossings(ways, &mapped, &Cutter::new(&road));
     // Unmarked and bike crossings don't trigger pedestrian sidewalk carrying or kerb ramps.
     let (other_crossings, crossing): (Vec<_>, Vec<_>) = all_crossings
         .into_iter()
@@ -916,7 +925,10 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let ends = crossing::walked_to(ways, &crossing);
     let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
-    let paved = paving(ways, &curbs, &solid);
+    // A traffic island is paved like the sidewalks it lies between.
+    let mut paved = paving(ways, &curbs, &solid);
+    paved.extend(islands);
+    let paved = union(&paved);
 
     let passages = passage::passages(ways);
     // A crosswalk that a sidewalk was carried to has a ramp at both its ends.
@@ -947,7 +959,9 @@ pub fn shapes(ways: &Ways) -> Shapes {
         .iter()
         .flat_map(|span| span.shape.clone())
         .chain(bridge.iter().flat_map(|bridge| bridge.shape.clone()));
-    let garages = garage::entrances(ways, &union(&decked.collect()));
+    let decked = union(&decked.collect());
+    let garages = garage::entrances(ways, &decked);
+    let name_clear = under::hidden(ways, &decked);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);
@@ -997,6 +1011,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         garage_fade: garages.fade,
         garage_sign: garages.signs,
         arrow_clear: under.arrows,
+        name_clear,
         mouth: difference(&passages.spare, &paved),
         sidewalk,
         joint,

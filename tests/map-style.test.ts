@@ -35,8 +35,8 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
     // Every map label takes part in collisions, so two names never draw on top of each other.
     for (const layer of style.layers) {
-      // The wheelchair sign is painted on its spot, so names go over it. What holds names and arrows off draws nothing.
-      if (layer.type !== 'symbol' || ['parking_spot_signs', 'arrows_clear_crossings', 'arrows_clear_under'].includes(layer.id)) continue;
+      // The wheelchair sign is painted on its spot, so names go over it. What holds arrows off draws nothing.
+      if (layer.type !== 'symbol' || ['parking_spot_signs', 'arrows_clear_crossings', 'arrows_clear_under', 'names_clear_under'].includes(layer.id)) continue;
       for (const key of ['text-allow-overlap', 'text-ignore-placement', 'icon-ignore-placement', 'text-overlap'] as const) {
         assert.ok(!layer.layout?.[key], `${layer.id} sets ${key}`);
       }
@@ -848,6 +848,22 @@ test('a path with a surface is drawn once, on the shape the street tiles give it
   for (const layer of web) {
     assert.ok(layer.type === 'line' && layer.source === 'streets' && layer['source-layer'] === 'path', layer.id);
   }
+});
+
+test('close in, a name or arrow on a bridge is placed before the ground that bridges hide is held clear', () => {
+  const { layers } = mapStyle('light');
+  // MapLibre places the layers on top first.
+  const at = (id: string) => layers.findIndex((layer) => layer.id === id);
+  const clear = at('names_clear_under');
+  for (const id of ['roads_labels_major', 'roads_labels_major_highway', 'roads_labels_minor', 'roads_labels_minor_trail_close']) {
+    assert.ok(at(`${id}_bridge`) > clear, `${id}_bridge`);
+  }
+  assert.ok(at('roads_oneway_bridge') > clear);
+  // The ground's names come after it, and places before it, so it never moves one.
+  for (const id of ['roads_labels_major_close', 'roads_labels_major_highway_close', 'roads_labels_minor', 'roads_labels_minor_trail_close']) {
+    assert.ok(at(id) >= 0 && at(id) < clear, id);
+  }
+  assert.ok(at('pois') > clear);
 });
 
 test('the web map draws its own one-way arrows, and the native apps keep the basemap sprite arrow', () => {

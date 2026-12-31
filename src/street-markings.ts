@@ -176,7 +176,9 @@ export function arrowClearLayers(closeTiles = false): LayerSpecification[] {
   const under = layer('arrows_clear_under', 'junction', 'point');
   delete under.filter;
   const tiles = { source: streetTilesSource, 'source-layer': 'arrow_clear', minzoom: streetTilesZoom };
-  return [...marked, { ...under, ...tiles, layout: { ...under.layout, 'text-allow-overlap': true } }];
+  const held = { ...under, ...tiles, layout: { ...under.layout, 'text-allow-overlap': true } };
+  // And where a bridge hides the ground: names of what is under it go elsewhere along their way, or nowhere.
+  return [...marked, held, { ...held, id: 'names_clear_under', 'source-layer': 'name_clear' }];
 }
 
 /** How far a crosswalk reaches along the road, doubling in pixels with each zoom as the ground does. */

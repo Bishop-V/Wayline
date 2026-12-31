@@ -458,6 +458,11 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
         }
     });
+    tile.layer("name_clear", |tile, layer| {
+        for [x, y] in &shapes.name_clear {
+            tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
+        }
+    });
     tile.layer("sidewalk", |tile, layer| {
         for part in &shapes.sidewalk {
             tile.areas(layer, &part.of, &style(part.style.as_deref()));
@@ -476,11 +481,14 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     });
     tile.layer("path_name", |tile, layer| {
         for path in &shapes.path_name {
-            let said: Vec<(&str, &str)> = path
+            let mut said: Vec<(&str, &str)> = path
                 .said
                 .iter()
+                .filter(|(key, _)| key != "is_bridge")
                 .map(|(key, value)| (key.as_str(), value.as_str()))
                 .collect();
+            // The map places these before it holds names off the ground under them.
+            said.extend(path.bridge.then_some(("is_bridge", "1")));
             tile.line(layer, &path.line, &said);
         }
     });
