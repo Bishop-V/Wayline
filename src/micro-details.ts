@@ -496,6 +496,11 @@ function bikeParkingGroundLayers(palette: MicroColors): LayerSpecification[] {
   ];
 }
 
+// A planter mapped as a line is a row of boxes, not one long hedge. Dashes are counted in line
+// widths, so the edge's are shorter by how much wider it is, and both break in the same places.
+const planterDashes = [1.7, 0.7];
+const planterEdgeDashes = [1, 0.41];
+
 function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
   const edgeColor: ExpressionSpecification = ['match', ['get', 'material'],
     'wood', palette.material.wood,
@@ -538,10 +543,11 @@ function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.planter,
       filter: ['all', isMicro('planter'), isLine],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      layout: { 'line-join': 'round' },
       paint: {
         'line-color': edgeColor,
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 4.2, 19, 9.5, 20, 17],
+        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 3.4, 19, 7.5, 20, 13],
+        'line-dasharray': planterEdgeDashes,
         'line-opacity': fade(microDetailZoom.planter),
       },
     },
@@ -551,10 +557,11 @@ function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.planter,
       filter: ['all', isMicro('planter'), isLine],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      layout: { 'line-join': 'round' },
       paint: {
         'line-color': lineFill,
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 2.2, 19, 5.5, 20, 10.5],
+        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 2, 19, 4.4, 20, 8],
+        'line-dasharray': planterDashes,
         'line-opacity': fade(microDetailZoom.planter),
       },
     },
