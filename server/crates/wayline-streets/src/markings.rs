@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::Context as _;
 use serde_json::Value;
 
-use crate::{Crossing, Garage, Kerb, Line, Point, Styled, Walk, Ways, tile::Frame};
+use crate::{Bump, Crossing, Garage, Kerb, Line, Point, Styled, Walk, Ways, tile::Frame};
 
 /// One marking, its places in fractions of the world.
 #[derive(Debug)]
@@ -20,6 +20,7 @@ enum Marking {
     Square(Styled<Line>),
     Path(Styled<Line>),
     Garage(Garage),
+    Bump(Bump),
 }
 
 /// The markings of one place, such as a grid cell.
@@ -64,6 +65,10 @@ fn marking(feature: &Value) -> Option<Marking> {
         "kerb" if matches!(said("kerb"), Some("lowered" | "flush")) => Marking::Kerb(Kerb {
             at: world(coordinates)?,
             tactile: feature["properties"]["tactile"] == true,
+        }),
+        "bump" => Marking::Bump(Bump {
+            at: world(coordinates)?,
+            style: said("style")?.to_owned(),
         }),
         "garage" => Marking::Garage(Garage {
             at: world(coordinates)?,
@@ -140,6 +145,10 @@ impl Markings {
                         towards: garage.towards.iter().map(|p| frame.metres(*p)).collect(),
                     }));
                 }
+                Marking::Bump(bump) => ways.bumps.extend(near(&vec![bump.at]).map(|at| Bump {
+                    at: at[0],
+                    style: bump.style.clone(),
+                })),
                 Marking::Kerb(kerb) => ways.kerbs.extend(near(&vec![kerb.at]).map(|at| Kerb {
                     at: at[0],
                     tactile: kerb.tactile,
