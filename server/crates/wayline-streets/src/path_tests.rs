@@ -487,3 +487,33 @@ fn a_painted_path_says_so_where_it_is_painted() {
             .any(|p| p.footing == Footing::Trail && p.paint.is_none())
     );
 }
+
+#[test]
+fn a_bike_path_that_slants_onto_a_street_stops_at_its_edge() {
+    let (sin, cos) = 40.0_f64.to_radians().sin_cos();
+    let drawn = shapes(&Ways {
+        streets: vec![Street {
+            line: vec![[-60.0, 0.0], [60.0, 0.0]],
+            width: 12.0,
+        }],
+        paths: vec![Path {
+            // Up to the street and on to its middle, where the bikes join the traffic.
+            line: vec![
+                [-40.0 * cos, -40.0 * sin],
+                [-8.0 * cos, -8.0 * sin],
+                [0.0, 0.0],
+            ],
+            footing: Footing::Cycle,
+            surface: None,
+            oneway: true,
+            paint: None,
+        }],
+        ..Ways::default()
+    });
+    let drawn_in_road = drawn
+        .path
+        .iter()
+        .flat_map(|path| path.line.iter())
+        .any(|p| p[1] > -5.0);
+    assert!(!drawn_in_road);
+}
