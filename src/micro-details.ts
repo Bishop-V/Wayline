@@ -268,10 +268,13 @@ export function smoothMicroFeature(feature: Feature<Geometry, MicroDetailProps>)
 export function withoutCalmedStreets(features: Feature<Geometry, MicroDetailProps>[]): Feature<Geometry, MicroDetailProps>[] {
   const lineOf = ({ geometry, properties }: Feature<Geometry, MicroDetailProps>) =>
     properties.micro === 'speed_bump' && geometry.type === 'LineString' ? geometry.coordinates : undefined;
-  const ends = new Map<string, number>();
+  // The one line that ends at each place, or none where two do. A line on a cell's edge comes from both cells.
+  const ends = new Map<string, string>();
   for (const feature of features) {
     const line = lineOf(feature);
-    for (const end of line ? [line[0], line[line.length - 1]] : []) ends.set(String(end), (ends.get(String(end)) ?? 0) + 1);
+    for (const end of line ? [line[0], line[line.length - 1]] : []) {
+      ends.set(String(end), (ends.get(String(end)) ?? String(line)) === String(line) ? String(line) : '');
+    }
   }
   return features.filter((feature) => {
     const line = lineOf(feature);
@@ -279,7 +282,7 @@ export function withoutCalmedStreets(features: Feature<Geometry, MicroDetailProp
     const { local } = projectLocal(line);
     let length = 0;
     for (let i = 1; i < local.length; i++) length += Math.hypot(local[i][0] - local[i - 1][0], local[i][1] - local[i - 1][1]);
-    return length <= 16 && ends.get(String(line[0])) === 1 && ends.get(String(line[line.length - 1])) === 1;
+    return length <= 16 && ends.get(String(line[0])) === String(line) && ends.get(String(line[line.length - 1])) === String(line);
   });
 }
 
