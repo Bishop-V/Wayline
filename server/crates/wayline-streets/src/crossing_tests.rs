@@ -2,6 +2,7 @@
 
 use crate::{
     Crossing, Footing, Line, Path, Point, Street, Walk, Ways,
+    plane::line_length,
     plane::{Cutter, along, nearest, sub, unit},
     shapes,
 };
@@ -65,7 +66,7 @@ fn mapped_under(line: &Line, ways: &Ways) -> Option<usize> {
         let way = unit(sub(b, a)).unwrap_or_default();
         let (from, to) = (along(a, way, -5.0), along(b, way, 5.0));
         let middle = along(line[0], sub(line[line.len() - 1], line[0]), 0.5);
-        line.iter().all(|p| nearest(*p, from, to).1 < 0.05) && nearest(middle, a, b).1 < 0.3
+        line.iter().all(|p| nearest(*p, from, to).1 < 3.0) && nearest(middle, a, b).1 < 3.0
     })
 }
 
@@ -293,4 +294,41 @@ fn a_crosswalk_mapped_with_a_slight_bend_is_painted_straight() {
     let drawn = shapes(&ways).crossing;
     assert_eq!(drawn.len(), 1);
     assert_eq!(drawn[0].line.len(), 2, "{drawn:?}");
+}
+
+#[test]
+fn an_island_that_only_parts_off_a_bike_track_is_crossed_over() {
+    let mut ways = richards_and_smithe();
+    for line in [[[-6.0, -6.0], [1.0, 1.0]], [[-6.0, 8.0], [1.0, 1.0]]] {
+        ways.paths.push(Path {
+            line: line.to_vec(),
+            footing: Footing::Cycle,
+            surface: None,
+        });
+    }
+    let drawn = shapes(&ways);
+    let road = Cutter::new(&drawn.road);
+    assert!(road.holds([-4.85, 6.75]), "no island by Richards");
+    assert!(road.holds([-4.2, -4.25]), "no island by Smithe");
+}
+
+#[test]
+fn a_crossing_cut_in_two_where_tiles_meet_is_one_again() {
+    let mut ways = richards_and_smithe();
+    let whole: Vec<crate::Point> = vec![[-14.8, 9.9], [-19.0, 5.65], [-23.2, 1.4]];
+    let [first, mid, last] = [whole[0], whole[1], whole[2]];
+    ways.crossings.retain(|c| c.line[0] != first);
+    for line in [
+        vec![first, mid, [-20.0, 4.64]],
+        vec![[-17.0, 7.67], mid, last],
+    ] {
+        ways.crossings.push(Crossing { line, style: None });
+    }
+    let painted: Vec<_> = shapes(&ways)
+        .crossing
+        .into_iter()
+        .filter(|c| c.line.iter().all(|p| p[0] < -13.0 && p[1] > -2.0))
+        .collect();
+    assert_eq!(painted.len(), 1, "one crosswalk");
+    assert!(line_length(&painted[0].line) > 7.0, "curb to curb");
 }

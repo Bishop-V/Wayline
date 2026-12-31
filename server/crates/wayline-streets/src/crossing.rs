@@ -4,8 +4,8 @@
 use crate::{
     Crossing, Footing, Line, Point, SIDEWALK, Shape, Street, Ways,
     plane::{
-        Cutter, Near, along, boxed, cross, crossing_at, difference, dot, grow, intersection,
-        length, line_length, nearest, start, stroke, sub, union, unit,
+        Cutter, Measured, Near, along, area, boxed, cross, crossing_at, difference, dot, grow,
+        intersection, length, line_length, nearest, start, stroke, sub, union, unit,
     },
 };
 
@@ -25,6 +25,10 @@ const BETWEEN: f64 = 9.0;
 const ASKEW: f64 = 1.5;
 /// An end goes on to a curb this near.
 const NEAR_CURB: f64 = 5.0;
+/// A crosswalk moves no further than this from its mapped line to clear a street beside it.
+const SHIFTED: f64 = 3.0;
+/// From an end that the map puts on a kerb, the paint goes this far to the curb drawn.
+const KERB_REACH: f64 = 10.0;
 /// A crosswalk's width, with a little to spare, as the curb is shaped to it.
 const WIDE: f64 = 3.6;
 /// How far past a mapped kerb the road is taken back,
@@ -32,13 +36,9 @@ const BACK: f64 = 4.5;
 /// and how round the corners of that are.
 const ROUNDED: f64 = 1.2;
 /// A notch in the curb narrower than twice this is filled.
-const FILL: f64 = 4.5;
+const FILL: f64 = 3.0;
 /// A mapped crosswalk that strays no further than this from a straight line is drawn straight.
 const BEND: f64 = 2.5;
-/// Road reaching into a curb that is narrower than twice this is made curb.
-const BITE: f64 = 1.0;
-/// Curb thinner than twice this, left where two crosswalks meet, is taken off round.
-const SLIVER: f64 = 0.7;
 /// A footway this short between two crossings is a traffic island.
 const ISLAND: f64 = 8.0;
 /// The narrowest that is left around every street's middle. A mapped kerb counts above the
@@ -142,8 +142,6 @@ pub(crate) struct Mapped {
     ends: Vec<(Point, Point)>,
     /// The road past the kerbs that crossings come to.
     pub(crate) cut: Vec<Shape>,
-    /// Where the crosswalks' paint lies.
-    painted: Vec<Shape>,
     /// The islands between the pieces of a crossing.
     pub(crate) islands: Vec<Shape>,
 }
@@ -193,6 +191,85 @@ fn island_ways(ways: &Ways) -> Vec<&Line> {
         .into_iter()
         .filter(|line| tips(line).into_iter().all(crossed) && !joined(line))
         .collect()
+}
+
+/// One crossing cut in two where map tiles meet comes as two that run over each other. Makes
+/// them one again, so it is neither painted twice nor cut short.
+fn stitched(mut all: Vec<Crossing>) -> Vec<Crossing> {
+    let on = |p: Point, line: &Line| nearest_on(line, p) < 0.1;
+    let mut at = 0;
+    while at < all.len() {
+        let found = (0..all.len()).filter(|i| *i != at).find_map(|i| {
+            let (mine, other) = (&all[at].line, &all[i].line);
+            let [start, _] = tips(mine);
+            let end = *other.last()?;
+            // `other` begins before `mine` does and ends part way along it.
+            if !on(start, other) || !on(end, mine) || on(other[0], mine) {
+                return None;
+            }
+            let far = Measured::new(other).place(start)?;
+            let mut line = Measured::new(other).between(0.0, far);
+            line.pop();
+            line.extend(mine.iter().copied());
+            Some((i, line))
+        });
+        let Some((i, line)) = found else {
+            at += 1;
+            continue;
+        };
+        all[at].line = line;
+        all.remove(i);
+        at = 0;
+    }
+    all
+}
+
+/// Whether all there is on one side of this island is a bike track: the mapped island parts the
+/// track from the road. Drawn, it would be a slab at the corner, so the crosswalk runs over it.
+fn parts_off_a_track(ways: &Ways, island: &Line) -> bool {
+    tips(island).iter().any(|end| {
+        ways.crossings.iter().any(|c| {
+            let line = &c.line;
+            let touches = line.len() >= 2 && tips(line).iter().any(|p| meets(*p, *end));
+            let goes_over = |other: &Line| {
+                line.windows(2)
+                    .any(|a| other.windows(2).any(|b| crossing_at(a, b).is_some()))
+            };
+            let mut tracks = ways.paths.iter().filter(|p| p.footing == Footing::Cycle);
+            touches
+                && tracks.any(|track| goes_over(&track.line))
+                && !ways.streets.iter().any(|street| goes_over(&street.line))
+        })
+    })
+}
+
+/// The mapped crossings, with the two on either side of an island in `over` made one.
+fn over_islands(ways: &Ways, over: &[&Line]) -> Vec<Crossing> {
+    let mut all: Vec<Crossing> = ways.crossings.clone();
+    all.retain(|c| c.line.len() >= 2);
+    for island in over {
+        let [from, to] = tips(island);
+        let at = |end: Point, all: &[Crossing]| {
+            all.iter()
+                .position(|c| tips(&c.line).iter().any(|p| meets(*p, end)))
+        };
+        let (Some(one), Some(other)) = (at(from, &all), at(to, &all)) else {
+            continue;
+        };
+        if one == other {
+            continue;
+        }
+        let far = |c: &Crossing, end: Point| {
+            let [a, b] = tips(&c.line);
+            if meets(a, end) { b } else { a }
+        };
+        let line = vec![far(&all[one], from), far(&all[other], to)];
+        let longer = line_length(&all[one].line) > line_length(&all[other].line);
+        let style = all[if longer { one } else { other }].style.clone();
+        all[one] = Crossing { line, style };
+        all.remove(other);
+    }
+    all
 }
 
 /// Whether another crossing carries straight on from the island that this one ends on at `end`,
@@ -280,44 +357,6 @@ fn nearest_on(line: &Line, at: Point) -> f64 {
         .fold(f64::MAX, f64::min)
 }
 
-/// The curbs that come out to crosswalks. Where one comes out near the end of another crosswalk
-/// round the corner, both are one curb, so no notch is left between them.
-fn rounded_corners(past: &[(Vec<Shape>, Point, Point)], ends: &[(Point, Point)]) -> Vec<Shape> {
-    let mut out: Vec<Shape> = past.iter().flat_map(|(shape, ..)| shape.clone()).collect();
-    for (shape, kerb, way) in past {
-        let round_it = ends.iter().filter(|(other, its)| {
-            length(sub(*kerb, *other)) < CORNER && dot(*way, *its).abs() < 0.75
-        });
-        for (other, its) in round_it {
-            let there = rounded_box(*other, *its, BACK);
-            let points = shape.iter().chain(&there).flatten().flatten();
-            out.push(vec![hull(points.copied().collect())]);
-        }
-    }
-    out
-}
-
-/// The smallest ring with no inward corner that holds all the points.
-fn hull(mut points: Vec<Point>) -> Line {
-    points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
-    let half = |points: &mut dyn Iterator<Item = &Point>| {
-        let mut ring: Line = Vec::new();
-        for &p in points {
-            while let [.., a, b] = ring[..]
-                && cross(sub(b, a), sub(p, a)) <= 0.0
-            {
-                ring.pop();
-            }
-            ring.push(p);
-        }
-        ring.pop();
-        ring
-    };
-    let mut ring = half(&mut points.iter());
-    ring.extend(half(&mut points.iter().rev()));
-    ring
-}
-
 /// A crosswalk runs straight from curb to curb: one mapped with a slight bend loses it.
 fn unbent(line: Line) -> Line {
     let [first, last] = tips(&line);
@@ -328,6 +367,32 @@ fn unbent(line: Line) -> Line {
 /// Whether a crossing of this style has paint.
 fn is_painted(style: &Option<String>) -> bool {
     style.as_deref() != Some("none")
+}
+
+/// How far a crosswalk along `line` moves to clear a street that it runs beside, when an end on a
+/// sidewalk lies a little inside that street's width. Without this the curb would have to come out
+/// to it, and a corner would no longer be one curve.
+fn out_of_streets(line: &Line, ends: [End; 2], streets: &Near, all: &[Street]) -> Point {
+    let [first, last] = tips(line);
+    let Some(way) = unit(sub(last, first)) else {
+        return [0.0, 0.0];
+    };
+    let mut step = [0.0, 0.0];
+    for (end, p) in ends.into_iter().zip([first, last]) {
+        if end != End::Sidewalk {
+            continue;
+        }
+        for &(a, b, at) in streets.around(p, 12.0) {
+            let beside = unit(sub(b, a)).is_some_and(|on| dot(on, way).abs() > 0.8);
+            let (on_it, far) = nearest(p, a, b);
+            let need = all[at].width / 2.0 + GUTTER - far;
+            if beside && need > length(step) && need <= SHIFTED {
+                let out = unit(sub(p, on_it)).unwrap_or_default();
+                step = [out[0] * need, out[1] * need];
+            }
+        }
+    }
+    step
 }
 
 /// Steps apart the pieces whose paint would touch at a corner.
@@ -348,7 +413,10 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
     for (at, street) in ways.streets.iter().enumerate() {
         middles.add_line(&street.line, at);
     }
-    let islands = island_ways(ways);
+    let (over, islands): (Vec<&Line>, Vec<&Line>) = island_ways(ways)
+        .into_iter()
+        .partition(|island| parts_off_a_track(ways, island));
+    let crossed = stitched(over_islands(ways, &over));
     let walked = walkways(ways);
     let ends_at = |end: Point| {
         if islands
@@ -368,11 +436,10 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
         past: Vec::new(),
         ends: Vec::new(),
         cut: Vec::new(),
-        painted: Vec::new(),
         islands: islands.iter().flat_map(|i| island(i)).collect(),
     };
     let mut found: Vec<([End; 2], [Point; 2])> = Vec::new();
-    for crossing in ways.crossings.iter().filter(|c| c.line.len() >= 2) {
+    for crossing in &crossed {
         // Only over a street, or beside one as a piece over a bike track is.
         let [first, last] = tips(&crossing.line);
         let middle = along(first, sub(last, first), 0.5);
@@ -400,8 +467,11 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
             style: crossing.style.clone(),
         });
     }
+    for (piece, (ends, _)) in out.pieces.iter_mut().zip(&found) {
+        let step = out_of_streets(&piece.line, *ends, &middles, &ways.streets);
+        step_aside(&mut piece.line, step);
+    }
     part_pieces(&mut out.pieces);
-    // Where the paint lies: a curb never comes onto it, however two crosswalks meet at a corner.
     let pieces = std::mem::take(&mut out.pieces);
     // Nothing is built for a crossing with no paint.
     for (piece, found) in pieces
@@ -409,14 +479,20 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
         .zip(&found)
         .filter(|(p, _)| is_painted(&p.style))
     {
-        out.painted.extend(stroke(&piece.line, WIDE));
         out.reach_curbs(&piece.line, *found, (ways, &islands, road));
     }
     out.pieces = pieces;
-    out.painted = union(&out.painted);
     // All the way in on the street crossed, but never into one that runs alongside.
     let kept = middles_of(ways.streets.iter(), SHIFT);
-    let past: Vec<(Vec<Shape>, Point, Point)> = out
+    // At a corner the curb stays as it is, one smooth curve, and the paint goes on to it.
+    let ends = std::mem::take(&mut out.ends);
+    let open = |(_, way, at): &(Vec<Shape>, Point, Point)| {
+        !ends
+            .iter()
+            .any(|(other, its)| length(sub(*at, *other)) < CORNER && dot(*way, *its).abs() < 0.75)
+    };
+    out.past.retain(open);
+    let past: Vec<Shape> = out
         .past
         .drain(..)
         .flat_map(|(past, way, at)| {
@@ -427,11 +503,10 @@ pub(crate) fn mapped(ways: &Ways, road: &Cutter) -> Mapped {
                 ends.and_then(|[a, b]| unit(sub(b, a)))
                     .is_some_and(|along| dot(along, way).abs() > 0.7)
             });
-            vec![(difference(&past, &middles_of(beside, SHIFT)), at, way)]
+            difference(&past, &middles_of(beside, SHIFT))
         })
         .collect();
-    let past = difference(&union(&rounded_corners(&past, &out.ends)), &kept);
-    out.cut = difference(&past, &out.painted);
+    out.cut = difference(&union(&past), &kept);
     out
 }
 
@@ -450,7 +525,8 @@ impl Mapped {
             let Some(way) = way else {
                 continue;
             };
-            self.ends.push((kerb, way));
+            // Where the map has it: a step aside must not take an end out of its corner.
+            self.ends.push((as_mapped[end], way));
             let far = as_mapped[1 - end];
             // Where an island is mapped, so is the whole road: the curb comes to the kerb. Elsewhere
             // a crosswalk's end says where people step off, not how wide the street is all along,
@@ -458,13 +534,25 @@ impl Mapped {
             if ends[1 - end] == End::Kerb && carries_on(ways, islands, far, [-way[0], -way[1]]) {
                 self.past.push((rounded_box(kerb, way, BACK), way, kerb));
                 let long = line_length(line).max(ROUNDED * 2.0 + 0.5);
-                self.add.extend(rounded_box(kerb, [-way[0], -way[1]], long));
+                // From just inside the kerb, so no road bulges into the curb there.
+                let from = along(kerb, way, -GUTTER);
+                self.add.extend(rounded_box(from, [-way[0], -way[1]], long));
             }
             // An end that its paint could not reach a curb from: the curb comes to it.
             if goes_on_past(road, kerb, way) {
                 self.past.push((rounded_box(kerb, way, BACK), way, kerb));
             }
         }
+    }
+
+    /// The islands to draw: those with road all round. Where there's land already, the island is
+    /// drawn, and a second shape over it would be a loose slab.
+    pub(crate) fn in_the_road(&self, road: &Vec<Shape>) -> Vec<Shape> {
+        let clear = |island: &&Shape| {
+            let over = difference(&vec![(*island).clone()], road);
+            over.iter().map(area).sum::<f64>() < 1.0
+        };
+        self.islands.iter().filter(clear).cloned().collect()
     }
 
     /// Takes the roadbed to the kerbs.
@@ -481,15 +569,7 @@ impl Mapped {
         let mut land = difference(&near, &whole);
         land.extend(self.cut.clone());
         let filled = grow(&grow(&union(&land), FILL), -FILL);
-        // A curb never comes onto a crosswalk, however two of them meet at a corner.
-        let filled = difference(&filled, &self.painted);
-        // Nor does it keep the slivers that leaves.
-        let filled = grow(&grow(&filled, -SLIVER), SLIVER);
-        let road = difference(&whole, &intersection(&filled, &near));
-        // No narrow bite is left in a curb, where two crosswalks meet or a box ends.
-        let smooth = grow(&grow(&road, -BITE), BITE);
-        let bites = intersection(&difference(&road, &smooth), &grow(&self.cut, FILL));
-        difference(&road, &bites)
+        difference(&whole, &intersection(&filled, &near))
     }
 }
 
@@ -534,7 +614,8 @@ impl Goes {
         if self.on {
             return (tip, 0.0);
         }
-        match clear_ahead(road, tip, way) {
+        let reach = if self.kerb { KERB_REACH } else { NEAR_CURB };
+        match clear_ahead(road, tip, way, reach) {
             Some(clear) => (along(tip, way, clear - GUTTER), 0.0),
             None => (tip, if self.kerb { gutter } else { 0.0 }),
         }
@@ -581,8 +662,8 @@ fn painted(line: &Line, kerbs: [bool; 2], goes_on: [bool; 2], road: &Cutter) -> 
 
 /// How far the road goes on from `from`, where a curb is a little past it; not what lies past an
 /// island.
-fn clear_ahead(road: &Cutter, from: Point, way: Point) -> Option<f64> {
-    let reach = NEAR_CURB + GUTTER;
+fn clear_ahead(road: &Cutter, from: Point, way: Point, reach: f64) -> Option<f64> {
+    let reach = reach + GUTTER;
     let clear = road.clip(&[from, along(from, way, reach)], true);
     let part = clear
         .first()
@@ -660,7 +741,7 @@ fn join(mut pieces: Vec<Piece>, road: &Cutter) -> Vec<Piece> {
 }
 
 /// Ends of two crosswalks closer than this make their paint run into each other at a corner.
-const APART: f64 = 3.2;
+const APART: f64 = 3.6;
 
 /// How far a crosswalk steps aside from `other`, whose end comes to one of its own at a corner:
 /// square to itself and away from where the other goes, so it still runs from curb to curb.
@@ -704,19 +785,6 @@ fn step_aside(line: &mut Line, step: Point) {
     for p in line {
         *p = [p[0] + step[0], p[1] + step[1]];
     }
-}
-
-/// The crosswalks with those that would touch at a corner stepped apart.
-fn parted(mut crossings: Vec<Crossing>) -> Vec<Crossing> {
-    let lines: Vec<(&Line, bool)> = crossings
-        .iter()
-        .map(|crossing| (&crossing.line, crossing.style.as_deref() != Some("none")))
-        .collect();
-    let steps = steps(&lines);
-    for (crossing, step) in crossings.iter_mut().zip(steps) {
-        step_aside(&mut crossing.line, step);
-    }
-    crossings
 }
 
 /// The mapped crosswalks, and one wherever a path or sidewalk goes over a street with none mapped
@@ -780,7 +848,7 @@ pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Cros
         line: crossing.ends.to_vec(),
         style: None,
     }));
-    parted(out)
+    out
 }
 
 /// A mapped sidewalk ends at a crossing when its end is this close to the crossing's,

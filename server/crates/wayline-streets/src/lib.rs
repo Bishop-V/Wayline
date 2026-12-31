@@ -786,7 +786,9 @@ pub fn shapes(ways: &Ways) -> Shapes {
     } = roadbed::roadbed(ways);
     let mapped = crossing::mapped(ways, &Cutter::new(&road));
     let solid = mapped.shape(solid);
-    let road = difference(&mapped.shape(road), &mapped.islands);
+    let road = mapped.shape(road);
+    let islands = mapped.in_the_road(&road);
+    let road = difference(&road, &islands);
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
     let crossing = crossing::crossings(ways, &mapped, &Cutter::new(&road));
@@ -799,7 +801,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
     // A traffic island is paved like the sidewalks it lies between.
     let mut paved = paving(&curbs, &solid);
-    paved.extend(mapped.islands.iter().cloned());
+    paved.extend(islands);
     let paved = union(&paved);
 
     let passages = passage::passages(ways);
