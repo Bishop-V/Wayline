@@ -69,7 +69,9 @@ pub(super) fn spot<'a>(nodes: &[i64], tag: impl Fn(&str) -> Option<&'a str>) -> 
 pub(in crate::stages) fn is_bay<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
     let beside =
         tag("amenity") == Some("parking") && matches!(tag("parking"), Some("street_side" | "lane"));
-    beside && !off_the_street(&tag)
+    // Parking on a bridge is not on the ground, and `area=no` says the way is only a line.
+    let elsewhere = tag("area") == Some("no") || tag("bridge").is_some_and(|value| value != "no");
+    beside && !elsewhere && !off_the_street(&tag)
 }
 
 /// The nodes of the parking beside a street that a way outlines.

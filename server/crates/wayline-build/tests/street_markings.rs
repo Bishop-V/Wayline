@@ -962,6 +962,20 @@ fn parking_mapped_beside_a_street_is_a_bay_and_a_lot_is_not() {
                 &[1, 2, 3, 4, 1],
                 &[("amenity", "parking"), ("parking", "surface")],
             ),
+            way(
+                12,
+                &[1, 2, 3, 4, 1],
+                &[
+                    ("amenity", "parking"),
+                    ("parking", "lane"),
+                    ("bridge", "yes"),
+                ],
+            ),
+            way(
+                13,
+                &[1, 2, 3, 4, 1],
+                &[("amenity", "parking"), ("parking", "lane"), ("area", "no")],
+            ),
         ],
     );
     let context = Context {
