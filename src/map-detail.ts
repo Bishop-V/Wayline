@@ -113,13 +113,6 @@ export const labelPriority = {
   arterial: 3,
   water: 4,
   landmark: 5,
-  // Close in: the names and arrows on bridges, then invisible boxes over the ground that bridges hide, then the names
-  // of the ground's roads and paths. Places and pins come before them all, so the boxes never move one.
-  bridgeName: 5.4,
-  bridgeArrow: 5.45,
-  nameClear: 5.5,
-  groundHighway: 5.6,
-  groundArterial: 5.7,
   localStreet: 6,
   trail: 7,
   access: 8,

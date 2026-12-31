@@ -229,21 +229,23 @@ const symbolPriority: Record<string, number> = {
 
 /**
  * What is placed otherwise close in, where the map has the streets' own tiles and holds names off the ground that
- * bridges hide: the bridges' names and arrows, then those boxes, then the names of the ground.
+ * bridges hide: the bridges' names and arrows (5.4, 5.45), then those boxes (5.5), then the names of the ground's main
+ * roads (5.6, 5.7). The numbers fall between `labelPriority.landmark` and `localStreet`, so places and pins come before
+ * them all and the boxes never move one.
  */
 const closePriority: Record<string, number> = {
-  names_clear_under: labelPriority.nameClear,
-  roads_oneway_bridge: labelPriority.bridgeArrow,
-  roads_oneway_local_bridge: labelPriority.bridgeArrow,
-  roads_oneway_access_bridge: labelPriority.bridgeArrow,
+  names_clear_under: 5.5,
+  roads_oneway_bridge: 5.45,
+  roads_oneway_local_bridge: 5.45,
+  roads_oneway_access_bridge: 5.45,
   roads_labels_major_highway_bridge: labelPriority.highway,
   roads_labels_major_bridge: labelPriority.arterial,
-  roads_labels_minor_bridge: labelPriority.bridgeName,
-  roads_labels_minor_access_bridge: labelPriority.bridgeName,
-  roads_labels_minor_trail_bridge: labelPriority.bridgeName,
-  roads_labels_minor_trail_close_bridge: labelPriority.bridgeName,
-  roads_labels_major_highway_close: labelPriority.groundHighway,
-  roads_labels_major_close: labelPriority.groundArterial,
+  roads_labels_minor_bridge: 5.4,
+  roads_labels_minor_access_bridge: 5.4,
+  roads_labels_minor_trail_bridge: 5.4,
+  roads_labels_minor_trail_close_bridge: 5.4,
+  roads_labels_major_highway_close: 5.6,
+  roads_labels_major_close: 5.7,
 };
 
 /** The one-way arrows of the streets on the ground, which keep their place under the bridges. */
