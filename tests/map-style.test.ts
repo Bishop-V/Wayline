@@ -503,17 +503,21 @@ test('an underground station or car park mapped as a building does not cover the
   }
 });
 
-test('subway tunnels never draw as track, and a main line runs on through a tunnel until close in, without ticks', () => {
+test('underground rail tunnels and subways never draw on the surface, while elevated and surface lines stay visible', () => {
   const layers = mapStyle('light').layers;
   const draws = (id: string, zoom: number, properties: Record<string, unknown>) =>
     featureFilter((layers.find((layer) => layer.id === id) as { filter: never }).filter, 'filter')
       .filter({ zoom } as never, { type: 2, properties: { kind: 'rail', ...properties } } as never);
   for (const zoom of [12, 14, 18]) {
     assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway', is_tunnel: true }), false);
-    assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway' }), true);
-    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', is_tunnel: true, service: 'yard' }), false);
-    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', is_tunnel: true }), zoom < 16);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway' }), false);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'subway', is_bridge: true }), true);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'light_rail' }), true);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', is_tunnel: true }), false);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail', layer: -1 }), false);
+    assert.equal(draws('roads_rail', zoom, { kind_detail: 'rail' }), true);
     assert.equal(draws('roads_rail_ticks', zoom, { kind_detail: 'rail', is_tunnel: true }), false);
+    assert.equal(draws('roads_rail_ticks', zoom, { kind_detail: 'subway' }), false);
   }
 });
 
@@ -818,4 +822,23 @@ test('painted crosswalk blockers read street tiles and place ahead of street nam
   assert.ok(index('arrows_clear_crossings') > index('roads_labels_major'));
   assert.ok(index('arrows_clear_crossings') > index('roads_labels_minor'));
   assert.ok(index('arrows_clear_crossings') < index('traffic_signals'));
+});
+
+test('national parks show in green, major parks outrank minor interior POIs, and city labels step aside for downtown streets', () => {
+  const style = mapStyle('light');
+  const pois = style.layers.find((layer) => layer.id === 'pois') as { filter: never; layout: Record<string, unknown> };
+  const { filter } = featureFilter(pois.filter, 'layers.pois.filter');
+  const shows = (zoom: number, properties: Record<string, unknown>) =>
+    filter({ zoom } as never, { type: 1, properties: { min_zoom: 6, ...properties } } as never);
+  assert.equal(shows(6, { kind: 'national_park', name: 'Banff National Park' }), true);
+  assert.equal(shows(12, { kind: 'park', name: 'Central Park', min_zoom: 12 }), true);
+  assert.equal(shows(12, { kind: 'zoo', name: 'Children Zoo', min_zoom: 12 }), false);
+  assert.equal(shows(15, { kind: 'artwork', name: 'Statue', min_zoom: 14 }), false);
+  const sort = createExpression(pois.layout['symbol-sort-key'] as never, { type: 'number' } as never);
+  assert.equal(sort.result, 'success');
+  const rank = (kind: string, min_zoom = 14) =>
+    Number((sort.value as { evaluate(g: unknown, f: unknown): number }).evaluate({ zoom: 15 }, { type: 1, properties: { kind, min_zoom } }));
+  assert.ok(rank('park') < rank('restaurant') && rank('restaurant') < rank('zoo'));
+  assert.ok(rank('station') < rank('artwork'));
+  assert.equal(style.layers.find((layer) => layer.id === 'places_locality')?.maxzoom, 13.5);
 });
