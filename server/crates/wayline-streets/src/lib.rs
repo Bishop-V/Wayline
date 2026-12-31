@@ -20,6 +20,8 @@ mod bumps;
 #[cfg(test)]
 mod corner_tests;
 mod crossing;
+#[cfg(test)]
+mod crossing_tests;
 mod curb;
 mod deck;
 mod garage;
@@ -849,9 +851,14 @@ pub fn shapes(ways: &Ways) -> Shapes {
         solid,
         openings,
     } = roadbed::roadbed(ways);
+    let mapped = crossing::mapped(ways, &Cutter::new(&road));
+    let solid = mapped.shape(solid);
+    let road = mapped.shape(road);
+    let islands = mapped.in_the_road(&road);
+    let road = difference(&road, &islands);
     let bed = Cutter::new(&solid);
     let walks = Walks::new(ways, &bed);
-    let all_crossings = crossing::crossings(ways, &Cutter::new(&road));
+    let all_crossings = crossing::crossings(ways, &mapped, &Cutter::new(&road));
     // Unmarked and bike crossings don't trigger pedestrian sidewalk carrying or kerb ramps.
     let (other_crossings, crossing): (Vec<_>, Vec<_>) = all_crossings
         .into_iter()
@@ -859,7 +866,10 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let ends = crossing::walked_to(ways, &crossing);
     let landings: Vec<Point> = ends.iter().map(|(at, _)| *at).collect();
     let curbs = Curbs::new(ways, &solid, &walks, &openings, &landings);
-    let paved = paving(ways, &curbs, &solid);
+    // A traffic island is paved like the sidewalks it lies between.
+    let mut paved = paving(ways, &curbs, &solid);
+    paved.extend(islands);
+    let paved = union(&paved);
 
     let passages = passage::passages(ways);
     // A crosswalk that a sidewalk was carried to has a ramp at both its ends.
