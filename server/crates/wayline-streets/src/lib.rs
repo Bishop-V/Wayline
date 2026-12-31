@@ -16,6 +16,7 @@
 //!    and are no part of the roadbed, and two bridges that cross without meeting stay two.
 
 mod bends;
+mod bike;
 mod bumps;
 #[cfg(test)]
 mod corner_tests;
@@ -141,6 +142,8 @@ pub struct Path {
     pub footing: Footing,
     /// What it is made of, when the map says.
     pub surface: Option<String>,
+    /// Ridden only the way the line runs.
+    pub oneway: bool,
 }
 /// A mapped crossing.
 #[derive(Debug, Clone)]
@@ -286,6 +289,8 @@ pub struct Shapes {
     /// The line down the middle of the bike paths, on the ground and over streets. Paths side by
     /// side have one.
     pub cycle: Vec<Line>,
+    /// The curbs between bike paths and the streets they run beside.
+    pub cycle_curb: Vec<Line>,
     /// The same on bridges, and under them.
     pub bridge_cycle: [Vec<Line>; 2],
     /// The streets on bridges, the lowest first.
@@ -485,6 +490,7 @@ fn footpaths(
                 line,
                 footing: path.footing,
                 surface: None,
+                oneway: path.oneway,
             })
         })
         .filter(|path| line_length(&path.line) > 0.5)
@@ -574,6 +580,7 @@ fn by_material(path: &Path, near: &Near, mapped: &[Styled<Line>]) -> Vec<Path> {
             line: straightened(&line),
             footing: path.footing,
             surface: surface.map(str::to_owned),
+            oneway: path.oneway,
         })
         .collect()
 }
@@ -903,10 +910,11 @@ pub fn shapes(ways: &Ways) -> Shapes {
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);
     }
+    // A line down the middle only where bikes go both ways.
     let cycle = ways
         .paths
         .iter()
-        .filter(|path| path.footing == Footing::Cycle);
+        .filter(|path| path.footing == Footing::Cycle && !path.oneway);
     // One line all the way where a path goes from one bridge to another, so its dashes run on.
     let on_bridges = [false, true].map(|covered| {
         let paths = walkway
@@ -918,11 +926,26 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let hidden = Cutter::new(&union(&paved.iter().chain(&solid).cloned().collect()));
     let path = footpaths(ways, &curbs, &walks, &bed, &squared, &hidden);
     let path = surfaced(path, &ways.surfaced_paths);
+    let mut street_near = Near::default();
+    for (at, street) in ways.streets.iter().enumerate() {
+        street_near.add_line(&street.line, at);
+    }
+    let lanes: Vec<&Path> = path
+        .iter()
+        .filter(|p| p.footing == Footing::Cycle)
+        .collect();
+    let cycle_curb = bike::curbs(&lanes, ways, &street_near);
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
     let lane = lane_ground(ways, &road, &paved);
     Shapes {
-        cycle: middles(&run_on(cycle.flat_map(|path| squared.outside(&path.line)))),
+        cycle: middles(&run_on(cycle.flat_map(|path| {
+            clip_cycle(&path.line, &ways.streets, &street_near)
+                .into_iter()
+                .flat_map(|line| squared.outside(&line))
+                .collect::<Vec<_>>()
+        }))),
+        cycle_curb,
         square_path: squared.inlaid(&ways.surfaced_paths),
         path_name: squared.names(&ways.named),
         bridge_cycle: on_bridges,

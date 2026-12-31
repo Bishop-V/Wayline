@@ -240,6 +240,15 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
         "sidewalk" => ways.sidewalks.push(Walk { line, surface }),
         "crossing" => ways.crossings.push(Crossing { line, style: None }),
         detail => {
+            let mut line = line;
+            let oneway = match feature.text("oneway") {
+                "yes" => true,
+                "-1" => {
+                    line.reverse();
+                    true
+                }
+                _ => false,
+            };
             let footing = match detail {
                 "footway" | "pedestrian" => Footing::Foot,
                 "steps" => Footing::Steps,
@@ -251,6 +260,7 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
                 line,
                 footing,
                 surface: None,
+                oneway: oneway && footing == Footing::Cycle,
             });
         }
     }
@@ -495,6 +505,9 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             if let Some(surface) = &path.surface {
                 said.push(("surface", surface));
             }
+            if path.oneway {
+                said.push(("oneway", "yes"));
+            }
             tile.line(layer, &path.line, &said);
         }
     });
@@ -516,6 +529,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
         };
         of(&shapes.cycle, None);
+        of(&shapes.cycle_curb, Some("curb"));
         of(bridge, Some("bridge"));
         of(low, Some("low"));
     });

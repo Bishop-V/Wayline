@@ -8,7 +8,7 @@ import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import {
-  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetCyclePathLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetPathSurfaces, streetTilesSource,
+  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetCycleMarkLayer, streetCyclePathLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetPathSurfaces, streetTilesSource,
   streetTilesSpec, streetTilesZoom, trailShare,
 } from './street-tiles';
 import { mapLabelLanguage } from './language';
@@ -214,6 +214,7 @@ const symbolPriority: Record<string, number> = {
   roads_oneway_access_bridge: labelPriority.arrow,
   // The signs painted on parking spots are part of the ground, so everything else goes over them.
   [spotSignLayer]: labelPriority.arrow + 1,
+  street_cycle_marks: labelPriority.arrow + 1,
   // A ferry route's name gives way to every other.
   ferry_labels: labelPriority.access,
   // Traffic lights are placed first, so street names and pins make room for them.
@@ -527,7 +528,7 @@ function farPathLayers(id: string, palette: ReturnType<typeof mapPalette>, place
 
 /** Bike paths over the streets and sidewalks, under crosswalks and lane lines. */
 function bikeLaneLayers(palette: ReturnType<typeof mapPalette>, closeTiles: boolean): LayerSpecification[] {
-  if (closeTiles) return [...streetCyclePathLayers(palette), cycleLineLayer('street_cycle_line', palette, 'ground')];
+  if (closeTiles) return [...streetCyclePathLayers(palette), cycleLineLayer('street_cycle_line', palette, 'ground'), streetCycleMarkLayer()];
   return [{
     id: 'roads_other_cycleway', type: 'line', source: 'basemap', 'source-layer': 'roads',
     minzoom: roadBands.trail.zoom,
