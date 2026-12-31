@@ -8756,6 +8756,149 @@
    }
   },
   {
+   "id": "street_bike_lanes_colour",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "bike_lane"
+    ],
+    [
+     "has",
+     "colour"
+    ]
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": [
+     "match",
+     [
+      "get",
+      "colour"
+     ],
+     "red",
+     "#dba49b",
+     "blue",
+     "#9cb8e2",
+     "#93d5b2"
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     3.5,
+     18,
+     7,
+     20,
+     28
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       13.75,
+       "local",
+       7.25,
+       13.25
+      ]
+     ],
+     18,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       27.5,
+       "local",
+       14.5,
+       26.5
+      ]
+     ],
+     20,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       110,
+       "local",
+       58,
+       106
+      ]
+     ]
+    ]
+   }
+  },
+  {
    "id": "street_bike_lanes",
    "type": "line",
    "source": "street-markings",
@@ -8875,6 +9018,138 @@
        "local",
        44,
        92
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "street_bike_lanes_buffer",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "bike_lane"
+    ],
+    [
+     "has",
+     "buffered"
+    ]
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#eaeff5",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0.9,
+     18,
+     1.5,
+     20,
+     5
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       10.774999999999999,
+       "local",
+       4.2749999999999995,
+       10.274999999999999
+      ]
+     ],
+     18,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       21.549999999999997,
+       "local",
+       8.549999999999999,
+       20.549999999999997
+      ]
+     ],
+     20,
+     [
+      "*",
+      [
+       "match",
+       [
+        "get",
+        "side"
+       ],
+       "left",
+       -1,
+       1
+      ],
+      [
+       "match",
+       [
+        "get",
+        "road"
+       ],
+       "highway",
+       86.19999999999999,
+       "local",
+       34.199999999999996,
+       82.19999999999999
       ]
      ]
     ]

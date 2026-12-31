@@ -156,6 +156,35 @@ pub fn bike_lane_sides(tags: &BTreeMap<String, String>, drives_left: bool) -> [b
     }
 }
 
+/// The colour a lane or path is painted, of those the map draws.
+pub fn paint_colour(value: &str) -> Option<&'static str> {
+    match value {
+        "green" => Some("green"),
+        "red" => Some("red"),
+        "blue" => Some("blue"),
+        _ => None,
+    }
+}
+
+/// What a road's tags say is painted on the bike lane of one side, `left` or `right`: its colour,
+/// and whether a buffer or a barrier keeps it apart from the traffic.
+pub fn lane_paint(tags: &BTreeMap<String, String>, side: &str) -> (Option<&'static str>, bool) {
+    let get = |suffix: &str| {
+        [
+            format!("cycleway:{side}:{suffix}"),
+            format!("cycleway:both:{suffix}"),
+            format!("cycleway:{suffix}"),
+        ]
+        .iter()
+        .find_map(|key| tags.get(key))
+        .map(String::as_str)
+    };
+    let colour = get("surface:colour").and_then(paint_colour);
+    let apart = |value: &str| !matches!(value, "no" | "none" | "0");
+    let buffered = get("buffer").is_some_and(apart) || get("separation").is_some_and(apart);
+    (colour, buffered)
+}
+
 /// Whether the road has any `cycleway` tag that could produce an on-street bike lane on either
 /// side of the road, regardless of driving side.
 pub fn has_bike_lane_tag(tags: &BTreeMap<String, String>) -> bool {

@@ -557,6 +557,13 @@ For a server that plans transit trips and serves the web app. The app used to cr
 
 2. Restart `wayline`, then check **About** on the site.
 
+## Paint on bike lanes and paths
+
+The `street-markings` stage now reads what is painted on bike paths and on-street lanes: the line that splits a path into walking and cycling sides (`segregated=yes`), a lane or path painted green, red or blue (`surface:colour`, `cycleway:right:surface:colour`), and a buffer or barrier beside an on-street lane (`cycleway:right:buffer`, `cycleway:right:separation`). After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `12` and reruns automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ on a path mapped with `segregated=yes`.
+
 ## On-street bike lanes in the street markings
 
 The `street-markings` stage now reads on-street bike lane tags (`cycleway=*`, `cycleway:left=*`, `cycleway:right=*`, `cycleway:both=*`) on roads, so the web map draws dedicated green-tinted bike lane bands flush inside the road edge from zoom 17 (and highlights them in the Biking layer). After upgrading:

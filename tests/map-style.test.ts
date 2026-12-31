@@ -558,7 +558,9 @@ test('every kind of path is the same pale band at every zoom, told apart by its 
         id,
       );
     }
-    assert.equal(find('street_cycle_paths').paint['line-color'], bikeLaneBand);
+    // Asphalt, unless the map says the path is painted a colour.
+    const painted = find('street_cycle_paths').paint['line-color'] as unknown as unknown[];
+    assert.equal(painted.at(-1), bikeLaneBand);
     assert.equal(find('street_cycle_paths_edge').paint['line-color'], bikeLaneEdge);
     // No step where the lines give way to the streets' own tiles.
     for (const [kind_detail, style] of [['footway', 'footway'], ['cycleway', 'cycle'], ['path', 'trail']]) {
@@ -708,7 +710,7 @@ test('close in, buildings are solid, bike paths have a dashed line, and street s
   }
   const farPaths = layers.find((item) => item.id === 'far_paths')!;
   assert.ok(farPaths.type === 'line' && farPaths.paint?.['line-color'] === palette.footpathBand);
-  for (const id of ['street_bike_lanes', 'street_cycle_curbs']) {
+  for (const id of ['street_bike_lanes_colour', 'street_bike_lanes', 'street_bike_lanes_buffer', 'street_cycle_curbs', 'street_cycle_split']) {
     const lane = layers.find((item) => item.id === id)!;
     assert.ok(lane && lane.type === 'line', id);
     assert.equal(lane.minzoom, 17, id);
