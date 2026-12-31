@@ -202,7 +202,7 @@ const symbolPriority: Record<string, number> = {
   roads_labels_minor_access: labelPriority.access,
   address_label: labelPriority.address,
   arrows_clear_junctions: labelPriority.arrowClear,
-  arrows_clear_crossings: labelPriority.arrowClear,
+  arrows_clear_crossings: labelPriority.crosswalkClear,
   arrows_clear_under: labelPriority.arrowClear,
   roads_oneway: labelPriority.arrow,
   roads_oneway_local: labelPriority.arrow,
