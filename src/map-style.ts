@@ -18,7 +18,7 @@ import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMark
 import { farLotLayers, lotLayers, spotSignLayer, squareLayers } from './ground-areas';
 import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
-import { localitySortKey, railFilter, stylePoiLayer, styleShieldLayer } from './map-style-layers';
+import { railFilter, stylePlaceLayer, stylePoiLayer, styleShieldLayer } from './map-style-layers';
 import type { Theme } from './map-palette';
 
 export type { Theme };
@@ -732,37 +732,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     if (layer.id === 'roads_labels_major') layer.layout['symbol-spacing'] = [
       'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.major.overview, 14, roadLabelSpacing.major.detail,
     ];
-    if (layer.id === 'places_region') {
-      layer.maxzoom = 8;
-      layer.layout['text-padding'] = 4;
-    }
-    if (layer.id === 'places_locality' || layer.id === 'places_subplace') {
-      const labelColor = layer.id === 'places_locality' ? palette.city_label : palette.subplace_label;
-      layer.paint = {
-        ...layer.paint,
-        'text-color': ['case', ['boolean', ['feature-state', 'hover'], false], areaLabelHoverColor(theme), labelColor],
-      };
-    }
-    if (layer.id === 'places_locality') {
-      // City and town names stand alone, centred on the place, with no dot under or beside them, as on Google Maps,
-      // and step aside once local street names come in so they don't cover downtown streets.
-      layer.maxzoom = roadBands.local.labelZoom;
-      layer.layout['symbol-sort-key'] = localitySortKey();
-      delete layer.layout['icon-image'];
-      delete layer.layout['icon-size'];
-      delete layer.layout['icon-padding'];
-      delete layer.layout['text-radial-offset'];
-      layer.layout['text-variable-anchor'] = ['center'];
-    }
-    if (layer.id === 'places_subplace') {
-      layer.filter = neighbourhoodFilter;
-      layer.layout['text-field'] = ['get', 'name'];
-      layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 10, 13, 12, 15, 13, 18, 14];
-      layer.layout['text-letter-spacing'] = 0.04;
-      layer.layout['text-max-width'] = 16;
-      // Extra room around district names keeps them sparse, so streets and places stay readable.
-      layer.layout['text-padding'] = 12;
-    }
+    stylePlaceLayer(layer, theme, palette, neighbourhoodFilter);
   }
   basemapLayers.forEach((layer) => closeColor(layer, palette));
   basemapLayers.forEach((layer) => worldLook(layer, palette));
