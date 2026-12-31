@@ -680,7 +680,8 @@ function takeLayer(styled: LayerSpecification[], id: string): LayerSpecification
 }
 
 /** Puts the basemap's lines for tracks under the gravel beds, which hide them where the tracks' tags are prepared.
- *  Trams have no bed, so theirs stay over the streets they run in. */
+ *  Trams have no bed, so theirs stay over the streets they run in. So do all of them further out, where there is no
+ *  bed and the roads would cover them. */
 function bedOverOldTracks(styled: LayerSpecification[]) {
   const tram: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'tram'];
   for (const id of ['roads_rail', 'roads_rail_ticks']) {
@@ -688,7 +689,7 @@ function bedOverOldTracks(styled: LayerSpecification[]) {
     if (at < 0) continue;
     const layer = styled[at] as LineLayerSpecification;
     const only = (which: ExpressionSpecification) => ['all', layer.filter as ExpressionSpecification, which] as ExpressionSpecification;
-    styled.splice(at, 1, { ...layer, id: id + '_tram', filter: only(tram) });
+    styled.splice(at, 1, { ...layer, id: id + '_tram', filter: only(['step', ['zoom'], true, streetTilesZoom, tram]) });
     styled.splice(styled.findIndex((other) => other.id === 'street_rail_bank'), 0, { ...layer, filter: only(['!', tram]) });
   }
 }

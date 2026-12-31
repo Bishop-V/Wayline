@@ -519,6 +519,15 @@ test('underground rail tunnels and subways never draw on the surface, while elev
   }
 });
 
+test('a track shows over the roads it crosses further out, and lies under its bed close in', () => {
+  const layers = mapStyle('light').layers;
+  const at = (id: string) => layers.findIndex((layer) => layer.id === id);
+  assert.ok(at('roads_rail') < at('street_rail_bed') && at('roads_rail_tram') > at('roads_highway'));
+  const { filter } = featureFilter((layers[at('roads_rail_tram')] as { filter: never }).filter, 'filter');
+  const draws = (zoom: number, kind_detail: string) => filter({ zoom } as never, { type: 2, properties: { kind: 'rail', kind_detail } } as never);
+  assert.deepEqual([draws(16, 'rail'), draws(17, 'rail'), draws(16, 'tram'), draws(17, 'tram')], [true, false, true, true]);
+});
+
 test('where main roads cross, a numbered route lies over a pale main street', () => {
   for (const id of ['roads_major', 'roads_bridges_major']) {
     const layer = mapStyle('light').layers.find((candidate) => candidate.id === id)!;
