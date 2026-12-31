@@ -257,6 +257,8 @@ pub struct Shapes {
     pub garage_sign: Vec<Point>,
     /// Where one-way arrows are held off: over what their road runs under.
     pub arrow_clear: Vec<Point>,
+    /// Where names of ways on the ground are held off: over the bridges that hide them.
+    pub name_clear: Vec<Point>,
     /// Sidewalks, less their lowered kerbs, by what they are made of.
     pub sidewalk: Vec<Styled<Vec<Shape>>>,
     /// The stretches of paths across squares that are made of something else than the square.
@@ -898,7 +900,9 @@ pub fn shapes(ways: &Ways) -> Shapes {
         .iter()
         .flat_map(|span| span.shape.clone())
         .chain(bridge.iter().flat_map(|bridge| bridge.shape.clone()));
-    let garages = garage::entrances(ways, &union(&decked.collect()));
+    let decked = union(&decked.collect());
+    let garages = garage::entrances(ways, &decked);
+    let name_clear = under::hidden(ways, &decked);
     let slabs = Cutter::new(&paved);
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);
@@ -947,6 +951,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         garage_fade: garages.fade,
         garage_sign: garages.signs,
         arrow_clear: under.arrows,
+        name_clear,
         mouth: difference(&passages.spare, &paved),
         sidewalk,
         joint,
