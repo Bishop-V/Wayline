@@ -783,8 +783,13 @@ fn ended(ways: &Ways) -> Vec<Street> {
         near.add_line(&street.line, at);
     }
     for (at, lane) in lanes.iter_mut().enumerate() {
-        // A way mapped a little past the one it meets ends there, or it sticks out behind it.
-        for _ in 0..2 {
+        // A way mapped a little past the one it meets ends there, or it sticks out behind it. A loop has no end to cut.
+        let ends = if lane.line.first() == lane.line.last() {
+            0
+        } else {
+            2
+        };
+        for _ in 0..ends {
             lane.line.reverse();
             let meets = |p: Point| {
                 near.around(p, LEADS_INTO)

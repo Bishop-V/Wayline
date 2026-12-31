@@ -310,6 +310,27 @@ fn a_street_without_a_sidewalk_gets_none() {
 }
 
 #[test]
+fn a_lane_in_a_loop_is_not_cut_where_another_meets_it() {
+    let lane = |line: &[Point]| Street {
+        line: line.to_vec(),
+        width: 4.0,
+    };
+    let ring = [
+        [0.0, 0.0],
+        [30.0, 0.0],
+        [30.0, 30.0],
+        [0.0, 30.0],
+        [0.0, 5.0],
+        [0.0, 0.0],
+    ];
+    let lanes = super::ended(&Ways {
+        lanes: vec![lane(&ring), lane(&[[-30.0, 5.0], [0.0, 5.0]])],
+        ..Ways::default()
+    });
+    assert!(lanes.iter().any(|lane| lane.line.len() == ring.len()));
+}
+
+#[test]
 fn a_lane_mapped_a_little_past_the_one_it_meets_ends_there() {
     let lane = |line: &[Point]| Street {
         line: line.to_vec(),
