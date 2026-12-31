@@ -22,6 +22,7 @@ use anyhow::Context as _;
 use osmpbf::{Element, ElementReader};
 
 mod areas;
+pub(super) use areas::is_bay;
 pub mod crossings;
 mod garages;
 mod read;
@@ -489,6 +490,11 @@ pub enum Marking {
         /// Its outline.
         outline: Ring,
     },
+    /// Parking beside a street, mapped as an area of its own: part of the road.
+    Bay {
+        /// Its outline.
+        outline: Ring,
+    },
     /// One parking spot.
     Spot {
         /// Its outline.
@@ -555,6 +561,7 @@ impl Marking {
             Self::Arrow { .. } => "arrow",
             Self::Garage { .. } => "garage",
             Self::Plaza { .. } => "plaza",
+            Self::Bay { .. } => "bay",
             Self::Spot { .. } => "spot",
             Self::SpotLines { .. } => "spot_lines",
             Self::AccessibleSpot { .. } => "spot_accessible",
@@ -668,6 +675,10 @@ impl Marking {
                 r#"{{"type":"Feature","properties":{{"marking":"plaza","surface":"{surface}"}},"geometry":{{"type":"Polygon","coordinates":[{}]}}}}"#,
                 points_json(outline)
             ),
+            Self::Bay { outline } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"bay"}},"geometry":{{"type":"Polygon","coordinates":[{}]}}}}"#,
+                points_json(outline)
+            ),
             Self::Spot { outline } => format!(
                 r#"{{"type":"Feature","properties":{{"marking":"spot"}},"geometry":{{"type":"Polygon","coordinates":[{}]}}}}"#,
                 points_json(outline)
@@ -723,7 +734,9 @@ impl Marking {
             Self::Arrow { rings: lines, .. } | Self::SpotLines { lines } => {
                 Box::new(lines.iter().flatten())
             }
-            Self::Plaza { outline, .. } | Self::Spot { outline } => Box::new(outline.iter()),
+            Self::Plaza { outline, .. } | Self::Spot { outline } | Self::Bay { outline } => {
+                Box::new(outline.iter())
+            }
         }
     }
 
@@ -1141,7 +1154,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        13
+        14
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

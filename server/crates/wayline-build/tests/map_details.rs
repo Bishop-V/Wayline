@@ -121,10 +121,29 @@ fn the_stage_writes_cells_of_details() {
             &[50, 51, 52, 53, 50],
             &[("amenity", "toilets"), ("building", "yes")],
         ),
+        // Parking beside a street is drawn with the street, unless it is on another level.
+        way(
+            77,
+            &[10, 11, 12, 13, 10],
+            &[("amenity", "parking"), ("parking", "lane")],
+        ),
+        way(
+            78,
+            &[10, 11, 12, 13, 10],
+            &[
+                ("amenity", "parking"),
+                ("parking", "street_side"),
+                ("level", "1"),
+            ],
+        ),
         relation(
             80,
             &[(73, "outer"), (74, "outer"), (75, "inner")],
-            &[("type", "multipolygon"), ("amenity", "parking")],
+            &[
+                ("type", "multipolygon"),
+                ("amenity", "parking"),
+                ("parking", "street_side"),
+            ],
         ),
     ]);
     support::write(&extract, &objects);
@@ -164,15 +183,15 @@ fn the_stage_writes_cells_of_details() {
         ]
     );
     let parking = of("parking");
-    assert_eq!(parking.len(), 2, "{parking:?}");
+    assert_eq!(parking.len(), 3, "{parking:?}");
     assert_eq!(parking[0]["type"], "Polygon");
     assert_eq!(
         parking[0]["coordinates"][0][0],
         serde_json::json!([-114.08, 51.04])
     );
-    assert_eq!(parking[1]["type"], "Polygon");
+    assert_eq!(parking[2]["type"], "Polygon");
     assert_eq!(
-        parking[1]["coordinates"].as_array().expect("rings").len(),
+        parking[2]["coordinates"].as_array().expect("rings").len(),
         2,
         "the island is a hole"
     );

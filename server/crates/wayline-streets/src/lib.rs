@@ -222,6 +222,8 @@ pub struct Ways {
     pub below: Vec<Line>,
     /// Entrances to parking garages.
     pub garages: Vec<Garage>,
+    /// Outlines of parking mapped beside a street, which is part of the road.
+    pub bays: Vec<Line>,
     /// Speed bumps and the like.
     pub bumps: Vec<Bump>,
     /// Car parks that have a name, and so a sign of their own on the map.

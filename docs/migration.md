@@ -561,6 +561,13 @@ For a server that plans transit trips and serves the web app. The app used to cr
 
 2. Restart `wayline`, then check **About** on the site.
 
+## Parking bays beside streets
+
+The `street-markings` stage now reads parking beside a street that is mapped as its own area (`amenity=parking` with `parking=street_side` or `lane`), and the street tiles draw it as part of the road. The `map-details` stage no longer draws it as a parking lot. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `14` and `map-details` to `4`, and both rerun automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ on a street with mapped street-side parking.
+
 ## Paint on bike lanes and paths
 
 The `street-markings` stage now reads what is painted on bike paths and on-street lanes: the line that splits a path into walking and cycling sides (`segregated=yes`), a lane or path painted green, red or blue (`surface:colour`, `cycleway:right:surface:colour`), and a buffer or barrier beside an on-street lane (`cycleway:right:buffer`, `cycleway:right:separation`). After upgrading:

@@ -1,6 +1,6 @@
 //! Reads the roads and crossings the markings need out of the extract.
 
-use super::areas::{Plaza, Spot, plaza, plaza_markings, spot, spot_markings};
+use super::areas::{Plaza, Spot, bay, bay_markings, plaza, plaza_markings, spot, spot_markings};
 use super::crossings::paint_colour;
 use super::garages::Garages;
 use super::tracks::{Track, track};
@@ -160,6 +160,8 @@ struct Mapped {
     bumps: Vec<(i64, &'static str)>,
     spots: Vec<Spot>,
     plazas: Vec<Plaza>,
+    /// The nodes of each outline of parking beside a street.
+    bays: Vec<Vec<i64>>,
     garages: Garages,
     /// The nodes of each track, or of an embankment's line where there is no track.
     tracks: Vec<(Vec<i64>, Option<Track>)>,
@@ -175,6 +177,7 @@ impl Mapped {
         let nodes: Vec<i64> = way.refs().collect();
         self.spots.extend(spot(&nodes, tag));
         self.plazas.extend(plaza(&nodes, tag));
+        self.bays.extend(bay(&nodes, tag));
     }
 }
 
@@ -502,6 +505,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
                     .iter()
                     .flat_map(|plaza| plaza.nodes.iter().copied()),
             )
+            .chain(mapped.bays.iter().flatten().copied())
             .chain(garages.wanted())
             .chain(
                 mapped
@@ -580,6 +584,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         .collect();
     let mut areas = plaza_markings(&mapped.plazas, &positions);
     areas.extend(spot_markings(&mapped.spots, &positions));
+    areas.extend(bay_markings(&mapped.bays, &positions));
     let tracks = mapped
         .tracks
         .iter()

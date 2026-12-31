@@ -24,6 +24,7 @@ enum Marking {
     Bump(Bump),
     Track(Track),
     Bank(Line),
+    Bay(Line),
 }
 
 /// The markings of one place, such as a grid cell.
@@ -96,6 +97,13 @@ fn marking(feature: &Value) -> Option<Marking> {
                 .map(world)
                 .collect::<Option<_>>()?,
         }),
+        "bay" => Marking::Bay(
+            coordinates[0]
+                .as_array()?
+                .iter()
+                .map(world)
+                .collect::<Option<_>>()?,
+        ),
         "plaza" => Marking::Square(Styled {
             of: coordinates[0]
                 .as_array()?
@@ -170,6 +178,7 @@ impl Markings {
                     }));
                 }
                 Marking::Bank(bank) => ways.banks.extend(near(bank)),
+                Marking::Bay(bay) => ways.bays.extend(near(bay)),
                 Marking::Garage(garage) => {
                     ways.garages.extend(near(&vec![garage.at]).map(|at| Garage {
                         at: at[0],

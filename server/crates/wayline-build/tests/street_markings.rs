@@ -938,3 +938,47 @@ fn painted_bike_paths_and_lanes_say_what_is_on_them() {
     );
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn parking_mapped_beside_a_street_is_a_bay_and_a_lot_is_not() {
+    let folder = std::env::temp_dir().join(format!("wayline-bays-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("bays.osm.pbf");
+    support::write(
+        &extract,
+        &[
+            node(1, -123.1200, 49.2800, &[]),
+            node(2, -123.1197, 49.2800, &[]),
+            node(3, -123.1197, 49.2801, &[]),
+            node(4, -123.1200, 49.2801, &[]),
+            way(
+                10,
+                &[1, 2, 3, 4, 1],
+                &[("amenity", "parking"), ("parking", "street_side")],
+            ),
+            way(
+                11,
+                &[1, 2, 3, 4, 1],
+                &[("amenity", "parking"), ("parking", "surface")],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let dir = context.work_file(STREET_MARKINGS_FOLDER);
+    let mut bays = 0;
+    for entry in fs::read_dir(&dir).expect("cell dir") {
+        let path = entry.expect("entry").path();
+        if path.file_name().and_then(|n| n.to_str()) == Some("cells.json") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("cell text");
+        bays += text.matches(r#""marking":"bay""#).count();
+    }
+    assert_eq!(bays, 1);
+    let _ = fs::remove_dir_all(&folder);
+}
