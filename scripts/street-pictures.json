@@ -45,6 +45,7 @@
   { "name": "vancouver-union-street-z16", "map": "16/49.27755/-123.09850" },
   { "name": "calgary-3rd-ave-parking", "map": "19.2/51.05582/-114.08525" },
   { "name": "calgary-10th-st-planters", "map": "19.8/51.05451/-114.08572" },
+  { "name": "calgary-red-line-embankment", "map": "17.8/51.05290/-114.08440" },
   {"name":"calgary-princes-island-footbridge","map":"18.6/51.05590/-114.07027"},
   { "name": "vancouver-stanley-park-footbridge", "map": "18.6/49.29695/-123.13535" },
   { "name": "vancouver-stanley-park-footbridge-dark", "map": "18.6/49.29695/-123.13535", "dark": true },

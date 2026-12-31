@@ -79,7 +79,7 @@ test('roads meet as one shape, and parking and traffic lights sit at the right d
   for (const layer of style.layers) {
     if (layer.type !== 'line' || !layer.id.startsWith('roads_') || layer.paint?.['line-dasharray']) continue;
     assert.equal(layer.layout?.['line-join'], 'round', layer.id);
-    if (/^roads_(?:bridges|tunnels)_/.test(layer.id) || layer.id === 'roads_other_sidewalk' || layer.id === 'roads_rail') continue;
+    if (/^roads_(?:bridges|tunnels)_/.test(layer.id) || layer.id === 'roads_other_sidewalk' || layer.id.startsWith('roads_rail')) continue;
     // Lanes and driveways end square close in; other ground-level roads end flush (butt) close in.
     const lane = ['roads_minor_service', 'roads_other'].includes(layer.id);
     assert.deepEqual(layer.layout?.['line-cap'], ['step', ['zoom'], 'round', 16, lane ? 'square' : 'butt'], layer.id);

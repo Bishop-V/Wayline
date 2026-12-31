@@ -17,6 +17,7 @@ use wayline_build::{
                 surface_look,
             },
             draws_lane_lines, drives_left, lane_arrow, lane_layout,
+            tracks::track,
         },
     },
 };
@@ -552,6 +553,41 @@ fn explicit_pedestrian_kerbs_are_extracted() {
     // What slows traffic is kept too, where it is something to draw across the road.
     assert_eq!(bumps, [r#""cushion""#]);
     let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn tracks_say_what_they_stand_on() {
+    let read = |list: &[(&str, &str)]| {
+        let tags = tags(list);
+        track(|key| tags.get(key).map(String::as_str))
+    };
+    let raised = read(&[
+        ("railway", "light_rail"),
+        ("embankment", "yes"),
+        ("gauge", "1435"),
+    ])
+    .expect("a track");
+    assert_eq!(
+        (raised.stands, raised.service, raised.gauge),
+        ("embankment", false, 1435)
+    );
+    let siding = read(&[
+        ("railway", "rail"),
+        ("service", "siding"),
+        ("gauge", "1000;1435"),
+    ])
+    .expect("a track");
+    assert_eq!(
+        (siding.stands, siding.service, siding.gauge),
+        ("ground", true, 1435)
+    );
+    // A tunnel through a hill that is also tagged as a cutting is a tunnel.
+    let under = read(&[("railway", "subway"), ("tunnel", "yes"), ("cutting", "yes")]);
+    assert_eq!(under.map(|track| track.stands), Some("tunnel"));
+    // Nothing for a tram, a track set into the street or a line that is gone.
+    assert!(read(&[("railway", "tram")]).is_none());
+    assert!(read(&[("railway", "rail"), ("embedded", "yes")]).is_none());
+    assert!(read(&[("railway", "abandoned")]).is_none());
 }
 
 #[test]

@@ -499,6 +499,10 @@ The `micro-details` stage now gathers speed bumps (`traffic_calming=*`) with sty
 
 The `street-markings` stage now keeps the nodes that slow traffic (`traffic_calming`), and the street tiles draw each as a band from curb to curb in place of the earlier icon. The stage version bumped from `10` to `11`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the stage reruns automatically. Until then the web map shows no mark for bumps mapped as points.
 
+## Railway tracks close in
+
+The `street-markings` stage now writes each railway track with a bed of its own (what it stands on, its gauge and whether it is a siding) and the embankments mapped as lines. The stage version bumped to `12`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the stage reruns automatically. Until then tracks draw as before.
+
 ## Clipped-corner parking spot lines
 
 The `street-markings` stage now detects the two opposite-facing long sides on parking spots with five or more corners, so spots with a clipped corner stop drawing painted lines across their open ends and clipped edges and orient their wheelchair sign along the stall. The stage version bumped from `8` to `9`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the `street-markings` stage reruns automatically.

@@ -41,6 +41,9 @@ mod passage_tests;
 mod path_tests;
 mod plane;
 mod plaza;
+mod rail;
+#[cfg(test)]
+mod rail_tests;
 mod roadbed;
 mod rooftop;
 #[cfg(test)]
@@ -219,6 +222,25 @@ pub struct Ways {
     pub bumps: Vec<Bump>,
     /// Car parks that have a name, and so a sign of their own on the map.
     pub car_parks: Vec<Point>,
+    /// Railway tracks, from the street markings.
+    pub tracks: Vec<Track>,
+    /// Embankments mapped as lines of their own.
+    pub banks: Vec<Line>,
+    /// The basemap's tracks on the ground, trams aside: what there is where no markings are.
+    pub rail_lines: Vec<Line>,
+}
+
+/// One railway track.
+#[derive(Debug, Clone, Default)]
+pub struct Track {
+    /// Along its middle.
+    pub line: Line,
+    /// `ground`, `embankment`, `cutting`, `bridge` or `tunnel`.
+    pub stands: String,
+    /// A yard or siding.
+    pub service: bool,
+    /// Between the rails, in metres.
+    pub gauge: f64,
 }
 
 /// Something with a look of its own: what it is made of, or nothing for the usual.
@@ -297,6 +319,8 @@ pub struct Shapes {
     pub bridge_cycle: [Vec<Line>; 2],
     /// The streets on bridges, the lowest first.
     pub bridge: Vec<Bridge>,
+    /// Railway tracks and what they stand on.
+    pub rails: rail::Rails,
 }
 
 /// How wide a separated bike path is kept clear of sidewalk paving, in metres.
@@ -766,6 +790,22 @@ fn ended(ways: &Ways) -> Vec<Street> {
         near.add_line(&street.line, at);
     }
     for (at, lane) in lanes.iter_mut().enumerate() {
+        // A way mapped a little past the one it meets ends there, or it sticks out behind it. A loop has no end to cut.
+        let ends = if lane.line.first() == lane.line.last() {
+            0
+        } else {
+            2
+        };
+        for _ in 0..ends {
+            lane.line.reverse();
+            let meets = |p: Point| {
+                near.around(p, LEADS_INTO)
+                    .any(|(a, b, of)| *of != at && plane::nearest(p, *a, *b).1 < LEADS_INTO)
+            };
+            if let Some(keep) = overshot(&lane.line, meets) {
+                lane.line.truncate(keep);
+            }
+        }
         let n = lane.line.len();
         for (end, before) in [(0, 1), (n - 1, n - 2)] {
             let p = lane.line[end];
@@ -778,6 +818,28 @@ fn ended(ways: &Ways) -> Vec<Street> {
         }
     }
     lanes
+}
+
+/// The longest end past a junction that is taken for a slip of the map, in metres.
+const TAIL: f64 = 6.0;
+
+/// How many of a line's points to keep when its end runs a little past a junction partway along
+/// it: the first ones, up to that junction.
+fn overshot(line: &[Point], meets: impl Fn(Point) -> bool) -> Option<usize> {
+    if meets(*line.last()?) {
+        return None;
+    }
+    let mut past = 0.0;
+    for at in (1..line.len() - 1).rev() {
+        past += length(sub(line[at + 1], line[at]));
+        if past > TAIL {
+            break;
+        }
+        if meets(line[at]) {
+            return Some(at + 1);
+        }
+    }
+    None
 }
 
 /// The ground about the points where lanes branch or turn sharply, which is where their inner
@@ -897,16 +959,19 @@ pub fn shapes(ways: &Ways) -> Shapes {
         style: Some("wing".to_owned()),
     }));
     let deck::Bridges {
-        span,
+        mut span,
         mut walkway,
         bridge,
         open,
     } = deck::bridges(ways, &road);
+    let mut rails = rail::rails(ways);
+    rail::claim(&mut rails, &mut span, &mut walkway, ways);
     let under = under::under(ways, &bridge);
     let decked = span
         .iter()
         .flat_map(|span| span.shape.clone())
-        .chain(bridge.iter().flat_map(|bridge| bridge.shape.clone()));
+        .chain(bridge.iter().flat_map(|bridge| bridge.shape.clone()))
+        .chain(rails.bridge.iter().cloned());
     let decked = union(&decked.collect());
     let garages = garage::entrances(ways, &decked);
     let name_clear = under::hidden(ways, &decked);
@@ -942,6 +1007,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
     let lane = lane_ground(ways, &road, &paved);
+    rails.plain = rail::plain(ways, [&road, &lane, &paved]);
     Shapes {
         cycle: middles(&run_on(cycle.flat_map(|path| {
             clip_cycle(&path.line, &ways.streets, &street_near)
@@ -954,6 +1020,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         path_name: squared.names(&ways.named),
         bridge_cycle: on_bridges,
         span,
+        rails,
         walkway,
         bridge,
         square: plaza::squares(&ways.squares, &solid, &paved, &path),

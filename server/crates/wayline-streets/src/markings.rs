@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::Context as _;
 use serde_json::Value;
 
-use crate::{Bump, Crossing, Garage, Kerb, Line, Point, Styled, Walk, Ways, tile::Frame};
+use crate::{Bump, Crossing, Garage, Kerb, Line, Point, Styled, Track, Walk, Ways, tile::Frame};
 
 /// One marking, its places in fractions of the world.
 #[derive(Debug)]
@@ -21,6 +21,8 @@ enum Marking {
     Path(Styled<Line>),
     Garage(Garage),
     Bump(Bump),
+    Track(Track),
+    Bank(Line),
 }
 
 /// The markings of one place, such as a grid cell.
@@ -70,6 +72,13 @@ fn marking(feature: &Value) -> Option<Marking> {
             at: world(coordinates)?,
             style: said("style")?.to_owned(),
         }),
+        "track" => Marking::Track(Track {
+            line: line()?,
+            stands: said("stands")?.to_owned(),
+            service: feature["properties"]["service"] == true,
+            gauge: feature["properties"]["gauge"].as_f64()? / 1000.0,
+        }),
+        "embankment" => Marking::Bank(line()?),
         "garage" => Marking::Garage(Garage {
             at: world(coordinates)?,
             towards: feature["properties"]["lane"]
@@ -139,6 +148,13 @@ impl Markings {
                         style: path.style.clone(),
                     }));
                 }
+                Marking::Track(track) => {
+                    ways.tracks.extend(near(&track.line).map(|line| Track {
+                        line,
+                        ..track.clone()
+                    }));
+                }
+                Marking::Bank(bank) => ways.banks.extend(near(bank)),
                 Marking::Garage(garage) => {
                     ways.garages.extend(near(&vec![garage.at]).map(|at| Garage {
                         at: at[0],

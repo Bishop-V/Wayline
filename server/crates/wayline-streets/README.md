@@ -45,6 +45,10 @@ A street or lane on the ground that runs into a building is in the `passage` lay
 
 The street markings give each entrance to an underground or multi-storey car park (`amenity=parking_entrance`) and the nodes next to it on the lane through it. The lane is followed from the wall for 4.5 m, or straight in where there is none, in the `garage_fade` layer: nine slices, each with its `step`, which the map draws from the road's colour to almost nothing. The `garage` layer has a short line at each entrance, and the map puts its sign at the line's start. A car park with a name within 40 m has a sign of its own on the map, so no second one is drawn.
 
+### Railway tracks
+
+Where the street markings give the tracks' tags, a tile has a gravel bed under them (`rail_bed`, one for tracks side by side, `rail_yard` for sidings), two rails a track at their gauge (`rail_line`, `rail_bridge_line`), the slopes of embankments and cuttings (`rail_bank`, their shaded sides in `rail_shade`; a cutting's reach further, tracks in one of them share its gravel, and a slope ends square where its track does), and dashes for tunnels (`rail_tunnel`). A railway bridge (`rail_bridge`) takes the outline mapped for it (`rail_bridge_side`) unless a street is on it too, and paths under it are not drawn. A footbridge that goes over a railway bridge is cut there as well, as nothing says which is on top. Trams and other tracks set into a street have no bed. Without the tags, `rail_plain` is the basemap's line over the roads it crosses.
+
 ### Passages
 
 The map marks a way through a building as a tunnel. A tunnel of at most 60 metres that is mostly inside a building, with a way on the ground at both mouths, is drawn on the ground up to the walls and faintly over the building, bending into the way at each mouth, with the square ends of the map's own lines painted over. Other tunnels are left as they are.
