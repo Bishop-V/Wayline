@@ -64,6 +64,8 @@
   { "name": "vancouver-richards-777", "map": "19.2/49.28045/-123.11735" },
   { "name": "vancouver-richards-georgia", "map": "19.2/49.28145/-123.11605" },
   { "name": "vancouver-beatty-nelson", "map": "18.8/49.27725/-123.11440" },
+  { "name": "vancouver-stanley-park-causeway", "map": "18.4/49.31102/-123.14262" },
+  { "name": "vancouver-stanley-park-causeway-night", "map": "18.4/49.31102/-123.14262", "dark": true },
   { "name": "vancouver-cambie-bridge-opening", "map": "19.6/49.27389/-123.11455" },
   { "name": "vancouver-cambie-bridge-wedge", "map": "19.6/49.27352/-123.11480" },
   { "name": "vancouver-cambie-bridge-wedge-night", "map": "19.6/49.27352/-123.11480", "dark": true },
