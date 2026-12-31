@@ -301,6 +301,25 @@ fn an_unmarked_crossing_is_shown_and_nothing_is_built_for_it() {
 }
 
 #[test]
+fn a_corner_that_a_crosswalk_lands_on_is_paved_all_round() {
+    let mut ways = crossroads(2.0);
+    // One block's sidewalks stop well short of its corner, too far for either to be carried on.
+    ways.sidewalks[0] = walk(&[[60.0, 6.0], [20.0, 6.0]]);
+    ways.sidewalks.push(walk(&[[6.0, 60.0], [6.0, 28.0]]));
+    let corner = |ways: &Ways| {
+        let drawn = shapes(ways);
+        [(4.5, 20.0), (15.0, 4.5)].map(|(x, y)| paved(&drawn, x, y))
+    };
+    assert_eq!(corner(&ways), [false, false]);
+    ways.sidewalks.push(walk(&[[9.0, 12.0], [10.0, 13.0]]));
+    ways.crossings.push(Crossing {
+        line: vec![[-9.0, 12.0], [9.0, 12.0]],
+        style: None,
+    });
+    assert_eq!(corner(&ways), [true, true]);
+}
+
+#[test]
 fn a_street_without_a_sidewalk_gets_none() {
     let mut ways = crossroads(2.0);
     ways.sidewalks.clear();
