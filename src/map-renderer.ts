@@ -49,7 +49,7 @@ export interface MapView {
   zoomBounds?(): { min: number; max: number };
   reset(): void;
   showTrains(visible: boolean): void;
-  /** Bus stop names are off unless the person turns them on in the Layers menu. */
+  /** Bus stops are named in the transit view, unless the person turns that off in the Layers menu. */
   showStopNames(visible: boolean): void;
   setVehicles(data: Vehicles): void;
   /** Hovering and clicking live vehicles. `click` answers false to leave the click to the map. */

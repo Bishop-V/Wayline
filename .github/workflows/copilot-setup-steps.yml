@@ -1,0 +1,35 @@
+name: Copilot setup steps
+
+# What Copilot's coding agent runs before it starts work: the web app's and the server's tools, ready to
+# use. Also runs when this file changes, to show it still works. The job's name is the one Copilot looks for.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/copilot-setup-steps.yml]
+  pull_request:
+    paths: [.github/workflows/copilot-setup-steps.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install the pinned Rust toolchain
+        working-directory: server
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - name: Fetch the server's dependencies
+        working-directory: server
+        run: cargo fetch --locked

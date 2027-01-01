@@ -297,3 +297,14 @@ test('pins and names keep off the parked car’s pin, apart from the selected pl
   await next(() => placement.select(cafe));
   assert.ok(selected, 'the selected place still shows');
 });
+
+test('basemap label collision checks include traffic lights and restrooms but ignore invisible blockers', async () => {
+  const { isBasemapLabelLayer } = await server.ssrLoadModule('/src/map-details.ts') as typeof import('../src/map-details.ts');
+  assert.equal(isBasemapLabelLayer({ id: 'traffic_signals', layout: { 'icon-image': 'wayline-traffic-signal' } }), true);
+  assert.equal(isBasemapLabelLayer({ id: 'restrooms', layout: { 'icon-image': 'wayline-restroom' } }), true);
+  assert.equal(isBasemapLabelLayer({ id: 'roads_labels_major', layout: { 'text-field': ['get', 'name'] } }), true);
+  assert.equal(isBasemapLabelLayer({ id: 'arrows_clear_crossings', layout: { 'text-field': 'O' } }), false);
+  assert.equal(isBasemapLabelLayer({ id: 'arrows_clear_under', layout: { 'text-field': 'O' } }), false);
+  assert.equal(isBasemapLabelLayer({ id: 'names_clear_under', layout: { 'text-field': 'O' } }), false);
+  assert.equal(isBasemapLabelLayer({ id: 'roads_oneway', layout: { 'icon-image': 'wayline-oneway-arrow' } }), false);
+});

@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use crate::{
     Street, Ways,
     plane::{
-        Line, Near, Point, Shape, along, area, difference, dot, gaps, grow, length, line_length,
-        ring_area, smooth, start, stroke, sub, union, unit,
+        Line, Near, Point, Shape, along, area, difference, dot, gaps, grow, intersection, length,
+        line_length, ring_area, smooth, start, stroke, sub, union, unit,
     },
 };
 
@@ -60,6 +60,125 @@ fn starts<'a>(ground: &Near, over: impl Iterator<Item = &'a Street>) -> Vec<Stre
                     width: street.width,
                 });
             }
+        }
+    }
+    out
+}
+
+/// The ends of streets that no other line goes on from: where, which way out, and how wide.
+fn dead_ends(streets: &[Street]) -> Vec<(Point, Point, f64)> {
+    let mut near = Near::default();
+    for (at, street) in streets.iter().enumerate() {
+        near.add_line(&street.line, at);
+    }
+    let mut out = Vec::new();
+    for (at, street) in streets.iter().enumerate() {
+        let [first, second, ..] = street.line[..] else {
+            continue;
+        };
+        let n = street.line.len();
+        for (last, before) in [(first, second), (street.line[n - 1], street.line[n - 2])] {
+            let Some(back) = unit(sub(before, last)) else {
+                continue;
+            };
+            // A copy of the street from a neighbouring tile heads the same way back.
+            let goes_on = near.around(last, MEETS).any(|(a, b, of)| {
+                let far = if length(sub(*a, last)) > length(sub(*b, last)) {
+                    a
+                } else {
+                    b
+                };
+                *of != at
+                    && crate::plane::nearest(last, *a, *b).1 < MEETS
+                    && unit(sub(*far, last)).is_some_and(|way| dot(way, back) < 0.99)
+            });
+            if !goes_on {
+                out.push((last, [-back[0], -back[1]], street.width));
+            }
+        }
+    }
+    out
+}
+
+/// Where a street ends and a lane leaves its end sideways, the street reaches to the lane's far
+/// side, so the two turn one square corner and not a step.
+fn elbows(streets: &[Street], lanes: &[Street]) -> Vec<Street> {
+    let ends = dead_ends(streets);
+    let mut out = Vec::new();
+    for lane in crate::joined_lanes(lanes) {
+        let [first, second, ..] = lane.line[..] else {
+            continue;
+        };
+        let n = lane.line.len();
+        for (end, next) in [(first, second), (lane.line[n - 1], lane.line[n - 2])] {
+            let Some(off) = unit(sub(next, end)) else {
+                continue;
+            };
+            let meets = ends.iter().filter(|(last, out_of, _)| {
+                length(sub(*last, end)) <= MEETS && dot(*out_of, off).abs() < 0.5
+            });
+            out.extend(meets.map(|&(last, out_of, width)| Street {
+                line: vec![last, along(last, out_of, lane.width / 2.0)],
+                width,
+            }));
+        }
+    }
+    out
+}
+
+/// How far past a street's drawn edge parking mapped beside it may start and still join it.
+const BESIDE: f64 = 4.0;
+
+/// The parking mapped beside a street, each bay filled to the street's middle, so that no strip of
+/// ground is left between them and the sidewalk goes round the outside.
+fn bays(streets: &[Street], outlines: &[Line]) -> Vec<Shape> {
+    let mut near = Near::default();
+    for (at, street) in streets.iter().enumerate() {
+        near.add_line(&street.line, at);
+    }
+    let widest = streets
+        .iter()
+        .map(|street| street.width)
+        .fold(0.0, f64::max);
+    let ring = |mut ring: Line| {
+        if ring_area(&ring) < 0.0 {
+            ring.reverse();
+        }
+        vec![ring]
+    };
+    let mut out = Vec::new();
+    for outline in outlines {
+        // A long edge is joined piece by piece, as a street may be cut into several along it.
+        let pieces = outline.windows(2).flat_map(|edge| {
+            let along_it = sub(edge[1], edge[0]);
+            let count = (crate::plane::length(along_it) / 2.0).ceil().max(1.0);
+            (0..count as usize).map(move |k| {
+                let at = |k: usize| along(edge[0], along_it, k as f64 / count);
+                [at(k), at(k + 1)]
+            })
+        });
+        let joins: Vec<Shape> = pieces
+            .filter_map(|edge| {
+                let mid = along(edge[0], sub(edge[1], edge[0]), 0.5);
+                let (p, q) = near
+                    .around(mid, widest / 2.0 + BESIDE)
+                    .filter(|(a, b, at)| {
+                        crate::plane::nearest(mid, *a, *b).1 < streets[*at].width / 2.0 + BESIDE
+                    })
+                    .map(|(a, b, _)| (*a, *b))
+                    .min_by(|x, y| {
+                        let far = |s: &(Point, Point)| crate::plane::nearest(mid, s.0, s.1).1;
+                        far(x).total_cmp(&far(y))
+                    })?;
+                let onto = |point: Point| crate::plane::nearest(point, p, q).0;
+                Some(ring(vec![edge[0], edge[1], onto(edge[1]), onto(edge[0])]))
+            })
+            .filter(|join| area(join) > 0.1)
+            .collect();
+        // Parking away from any street is a lot of its own.
+        if !joins.is_empty() {
+            out.push(ring(outline[..outline.len().saturating_sub(1)].to_vec()));
+            out.extend(joins);
         }
     }
     out
@@ -188,14 +307,31 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
     let streets = drawn(ways.streets.iter());
     let mut whole = streets.clone();
     whole.extend(drawn(bridges.iter().chain(&tunnels)));
+    let elbows = elbows(&ways.streets, &ways.lanes);
+    whole.extend(drawn(elbows.iter()));
+    // A service road has parking beside it too.
+    let beside: Vec<Street> = ways.streets.iter().chain(&ways.lanes).cloned().collect();
+    let bays = bays(&beside, &ways.bays);
+    whole.extend(bays.iter().cloned());
     whole.extend(tapers(ways.streets.iter()));
     let mut whole = union(&whole);
     let islands = islands(&mut whole);
     let solid = rounded(whole);
     // An island loses the slivers and points that the drawn widths leave on it.
     let islands = grow(&grow(&islands, -0.9), 0.9);
-    // A bridge covers its own start, but a tunnel is under the ground that begins there.
-    let under = difference(&union(&drawn(tunnels.iter())), &union(&streets));
+    // A bridge covers its own start, but a tunnel is under the ground that begins there. That
+    // ground is all that would be road without the tunnel, with what rounding fills: so a mouth
+    // beside another street takes nothing out of it, and leaves no thread of road by an island.
+    let under = if tunnels.is_empty() {
+        Vec::new()
+    } else {
+        let mut above = streets;
+        above.extend(drawn(bridges.iter().chain(&elbows)));
+        above.extend(bays.iter().cloned());
+        above.extend(tapers(ways.streets.iter()));
+        let added = difference(&solid, &rounded(union(&above)));
+        intersection(&added, &grow(&union(&drawn(tunnels.iter())), 1.0))
+    };
     let road = difference(&difference(&solid, &islands), &under);
 
     let openings = bridges

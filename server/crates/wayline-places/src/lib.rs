@@ -95,8 +95,11 @@ impl Module for Places {
         }
     }
 
-    fn reach(&self) -> Option<[f64; 4]> {
-        self.basemaps.get().map(|basemap| basemap.bounds())
+    fn reach(&self) -> Vec<[f64; 4]> {
+        self.basemaps
+            .get()
+            .map(|basemap| basemap.reach())
+            .unwrap_or_default()
     }
 
     async fn on_release(&self, release: &Release) -> anyhow::Result<()> {

@@ -14,6 +14,7 @@ pub mod house_numbers;
 pub mod lookup;
 pub mod osm;
 pub mod place;
+pub mod progress;
 pub mod stage;
 pub mod stages;
 pub mod sync;

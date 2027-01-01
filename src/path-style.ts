@@ -146,9 +146,9 @@ export function footpathLayers(
 export function surfaceLayers(
   line: LineLayerSpecification,
   palette: Palette,
-  scaleKind: 'sidewalk' | 'footpath' = 'sidewalk',
+  scaleKind: 'sidewalk' | 'footpath' | ((size: (width: number) => number) => ExpressionSpecification) = 'sidewalk',
 ): LayerSpecification[] {
-  const scale = scaleKind === 'footpath' ? scaledFootpath : scaled;
+  const scale = typeof scaleKind === 'function' ? scaleKind : scaleKind === 'footpath' ? scaledFootpath : scaled;
   const name = line.id;
   const surfaces = Object.keys(palette.surfaces) as Surface[];
   const color = (shade: 0 | 1) => ['match', ['get', 'surface'],

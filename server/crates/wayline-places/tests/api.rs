@@ -951,7 +951,7 @@ async fn places_the_store_lacks_come_from_the_map_and_open() {
     let module = Places::build(config, &Shared::new())
         .await
         .expect("the module builds");
-    assert_eq!(module.reach(), Some([-20.0, 30.0, 0.0, 45.0]));
+    assert_eq!(module.reach(), vec![[-20.0, 30.0, 0.0, 45.0]]);
     let app = std::sync::Arc::new(module).routes();
 
     // Not listed yet, so there is nothing to open.

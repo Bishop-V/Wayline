@@ -78,6 +78,9 @@ const settings = join(folder, 'wayline.toml');
 writeFileSync(settings, `[server]
 listen = "127.0.0.1:${port}"
 
+[server.rate_limit]
+requests_per_minute = ${Number(process.env.WAYLINE_DEMO_RATE ?? 600)}
+
 [server.identity]
 id = "demo.wayline.test"
 name = "Wayline demo"

@@ -199,6 +199,15 @@ impl<'a> FeatureIn<'a> {
     fn field(&self, key: &str) -> Option<(u64, Value<'a>)> {
         Reader::new(self.said.get(key)?).field().ok()?
     }
+    /// Whether a property is a number under zero, as `layer` is for what runs below the ground.
+    pub(crate) fn negative(&self, key: &str) -> bool {
+        match self.field(key) {
+            Some((1, Value::Bytes(text))) => text.starts_with(b"-"),
+            Some((4, Value::Number(value))) => value >> 63 == 1,
+            Some((6, Value::Number(value))) => value & 1 == 1,
+            _ => false,
+        }
+    }
     /// Every property that is text.
     pub(crate) fn texts(&self) -> impl Iterator<Item = (&'a str, &'a str)> + '_ {
         let keys = self.said.keys().map(|key| (*key, self.text(key)));
