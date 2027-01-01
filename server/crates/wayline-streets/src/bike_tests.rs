@@ -154,4 +154,32 @@ fn a_path_with_a_name_of_its_own_is_no_lane() {
     // A lane called after its street is still that street's lane.
     let after = drawn("Memorial Drive cycle track");
     assert_eq!(after.path[0].paint.as_deref(), Some("lane"));
+    // A walkway's name up on a bridge is not the name of the path below it.
+    let below = shapes(&Ways {
+        paths: vec![bike(&[[0.0, 8.0], [100.0, 8.0]], None)],
+        streets: street(),
+        named: vec![crate::Named {
+            bridge: true,
+            ..named("Sky Walk")
+        }],
+        ..Ways::default()
+    });
+    assert_eq!(below.path[0].paint.as_deref(), Some("lane"));
+}
+
+#[test]
+fn a_split_footbridge_open_to_bikes_has_its_line() {
+    let drawn = shapes(&Ways {
+        walkways: vec![crate::Styled {
+            of: vec![[0.0, 60.0], [100.0, 60.0]],
+            style: Some("footway".to_owned()),
+        }],
+        painted_paths: vec![crate::Styled {
+            of: vec![[0.0, 60.5], [100.0, 60.5]],
+            style: Some("split".to_owned()),
+        }],
+        ..Ways::default()
+    });
+    assert_eq!(drawn.walkway[0].paint.as_deref(), Some("split"));
+    assert!(!drawn.splits[1].is_empty());
 }

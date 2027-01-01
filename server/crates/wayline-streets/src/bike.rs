@@ -75,6 +75,7 @@ impl OwnNames {
         let lines: Vec<Styled<Line>> = ways
             .named
             .iter()
+            .filter(|named| !named.bridge)
             .filter(own)
             .map(|named| Styled {
                 of: named.line.clone(),
@@ -165,10 +166,18 @@ pub(crate) fn dressed(walkway: &mut [Walkway], ways: &Ways) {
     let decks: Vec<Street> = ways.decks.iter().map(|deck| deck.street.clone()).collect();
     let decks = Alongside::new(&decks);
     let own = OwnNames::default();
-    for path in walkway.iter_mut().filter(|path| path.is_cycleway()) {
+    let steps = |path: &Walkway| path.kind.as_deref() == Some("steps");
+    for path in walkway.iter_mut().filter(|path| !steps(path)) {
         let words = mostly(cut_by(&path.line, PATCH, |at, way| {
             running_along(at, way, &near, &ways.painted_paths)
         }));
+        // As on the ground, only a split or a colour makes a bike path of another path.
+        if !path.is_cycleway() {
+            if !words.as_deref().is_some_and(painted) {
+                continue;
+            }
+            path.kind = Some("cycleway".to_owned());
+        }
         let lane = may_be_lane(words.as_deref()) && mostly(decks.cut(&path.line, &own)).is_some();
         path.paint = if lane {
             Some(as_lane(words.as_deref()))
