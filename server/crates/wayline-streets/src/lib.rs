@@ -204,6 +204,8 @@ pub struct Ways {
     pub squares: Vec<Styled<Shape>>,
     /// Paths with a name, tunnels aside.
     pub named: Vec<Named>,
+    /// What the streets are called.
+    pub street_names: Vec<String>,
     /// Footpaths that say what they are made of.
     pub surfaced_paths: Vec<Styled<Line>>,
     /// Bike paths with something painted on them.
@@ -1094,7 +1096,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     let path = footpaths(ways, &curbs, &walks, &bed, &squared, &hidden);
     let path = surfaced(path, &ways.surfaced_paths);
     let path = painted(path, &ways.painted_paths);
-    let path = bike::laned(path, &ways.streets);
+    let path = bike::laned(path, ways);
     bike::dressed(&mut walkway, ways);
     let mut street_near = Near::default();
     for (at, street) in ways.streets.iter().enumerate() {

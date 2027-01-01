@@ -196,6 +196,9 @@ fn class(feature: &FeatureIn<'_>) -> Option<(&'static str, u8)> {
 fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
     let (bridge, tunnel) = (feature.has("is_bridge"), feature.has("is_tunnel"));
     if let Some((class, rank)) = class(feature) {
+        if feature.has("name") {
+            ways.street_names.push(feature.text("name").to_owned());
+        }
         let width = frame.pixels(class);
         let street = Street { line, width };
         let lane = class == "service";

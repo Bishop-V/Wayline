@@ -4,8 +4,8 @@
 use crate::plane::{Cutter, Near, along, dot, length, line_length, stroke, sub, union, unit};
 use crate::walkway::Walkway;
 use crate::{
-    Footing, Line, PATCH, Path, Point, SURFACE, Shape, Street, Ways, cut_by, middles, run_on,
-    running_along,
+    Footing, Line, Named, PATCH, Path, Point, SURFACE, Shape, Street, Styled, Ways, cut_by,
+    middles, run_on, running_along,
 };
 
 /// Half of the width a bike path is drawn at, and the curb beside it, in metres.
@@ -52,6 +52,47 @@ fn as_lane(words: Option<&str>) -> String {
     words.map_or_else(|| "lane".to_owned(), |words| format!("{words} lane"))
 }
 
+/// Bike paths with a name that isn't a street's, such as a greenway's: each is a path of its own,
+/// however close a street comes. Only on the ground: a lane on a bridge often goes by the bridge's
+/// name, which is not always the road's.
+#[derive(Default)]
+struct OwnNames {
+    lines: Vec<Styled<Line>>,
+    near: Near,
+}
+
+impl OwnNames {
+    fn new(ways: &Ways) -> Self {
+        let streets: Vec<String> = ways.street_names.iter().map(|n| n.to_lowercase()).collect();
+        let own = |named: &&Named| {
+            named
+                .said
+                .iter()
+                .find(|(key, _)| key == "name")
+                .map(|(_, name)| name.to_lowercase())
+                .is_some_and(|name| !streets.iter().any(|street| name.contains(street.as_str())))
+        };
+        let lines: Vec<Styled<Line>> = ways
+            .named
+            .iter()
+            .filter(own)
+            .map(|named| Styled {
+                of: named.line.clone(),
+                style: Some("own".to_owned()),
+            })
+            .collect();
+        let mut near = Near::default();
+        for (at, path) in lines.iter().enumerate() {
+            near.add_line(&path.of, at);
+        }
+        Self { lines, near }
+    }
+
+    fn along(&self, at: Point, way: Point) -> bool {
+        running_along(at, way, &self.near, &self.lines).is_some()
+    }
+}
+
 /// Streets, found by where they run.
 struct Alongside<'a> {
     streets: &'a [Street],
@@ -67,23 +108,25 @@ impl<'a> Alongside<'a> {
         Self { streets, near }
     }
 
-    /// The parts of a line, each with whether a street runs beside it.
-    fn cut(&self, line: &[Point]) -> Vec<(Line, Option<String>)> {
+    /// The parts of a line, each with whether it is a lane there: a street runs beside it, and it
+    /// has no name of its own.
+    fn cut(&self, line: &[Point], own: &OwnNames) -> Vec<(Line, Option<String>)> {
         cut_by(line, STRETCH, |at, way| {
             let beside = self.near.around(at, 20.0).any(|(a, b, street)| {
                 let level = unit(sub(*b, *a)).is_some_and(|dir| dot(dir, way).abs() > 0.9);
                 let reach = self.streets[*street].width / 2.0 + BESIDE;
                 level && crate::plane::nearest(at, *a, *b).1 <= reach
             });
-            beside.then_some("lane")
+            (beside && !own.along(at, way)).then_some("lane")
         })
     }
 }
 
 /// The paths, with each bike path cut where it leaves the side of a street: only beside one is it a
 /// lane.
-pub(crate) fn laned(paths: Vec<Path>, streets: &[Street]) -> Vec<Path> {
-    let streets = Alongside::new(streets);
+pub(crate) fn laned(paths: Vec<Path>, ways: &Ways) -> Vec<Path> {
+    let streets = Alongside::new(&ways.streets);
+    let own = OwnNames::new(ways);
     let lanes = |path: Path| {
         if path.footing != Footing::Cycle || !may_be_lane(path.paint.as_deref()) {
             return vec![path];
@@ -96,7 +139,11 @@ pub(crate) fn laned(paths: Vec<Path>, streets: &[Street]) -> Vec<Path> {
             },
             ..path.clone()
         };
-        streets.cut(&path.line).into_iter().map(part).collect()
+        streets
+            .cut(&path.line, &own)
+            .into_iter()
+            .map(part)
+            .collect()
     };
     paths.into_iter().flat_map(lanes).collect()
 }
@@ -117,11 +164,12 @@ pub(crate) fn dressed(walkway: &mut [Walkway], ways: &Ways) {
     }
     let decks: Vec<Street> = ways.decks.iter().map(|deck| deck.street.clone()).collect();
     let decks = Alongside::new(&decks);
+    let own = OwnNames::default();
     for path in walkway.iter_mut().filter(|path| path.is_cycleway()) {
         let words = mostly(cut_by(&path.line, PATCH, |at, way| {
             running_along(at, way, &near, &ways.painted_paths)
         }));
-        let lane = may_be_lane(words.as_deref()) && mostly(decks.cut(&path.line)).is_some();
+        let lane = may_be_lane(words.as_deref()) && mostly(decks.cut(&path.line, &own)).is_some();
         path.paint = if lane {
             Some(as_lane(words.as_deref()))
         } else {

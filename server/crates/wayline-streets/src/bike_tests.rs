@@ -128,3 +128,30 @@ fn a_split_path_mapped_twice_has_one_line_down_it() {
     let along: f64 = drawn.splits[0].iter().map(|line| line_length(line)).sum();
     assert!((along - 60.0).abs() < 1.0, "{:?}", drawn.splits[0]);
 }
+
+#[test]
+fn a_path_with_a_name_of_its_own_is_no_lane() {
+    let named = |name: &str| crate::Named {
+        line: vec![[0.0, 8.0], [100.0, 8.0]],
+        bridge: false,
+        said: vec![("name".to_owned(), name.to_owned())],
+    };
+    let drawn = |name: &str| {
+        shapes(&Ways {
+            paths: vec![bike(&[[0.0, 8.0], [100.0, 8.0]], None)],
+            streets: street(),
+            street_names: vec!["Memorial Drive".to_owned()],
+            named: vec![named(name)],
+            ..Ways::default()
+        })
+    };
+    assert!(
+        drawn("River Pathway")
+            .path
+            .iter()
+            .all(|path| path.paint.is_none())
+    );
+    // A lane called after its street is still that street's lane.
+    let after = drawn("Memorial Drive cycle track");
+    assert_eq!(after.path[0].paint.as_deref(), Some("lane"));
+}
