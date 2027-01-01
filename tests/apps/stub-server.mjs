@@ -5,11 +5,15 @@
 //
 //   node tests/apps/stub-server.mjs            # listens on 0.0.0.0:8787
 //   PORT=9000 node tests/apps/stub-server.mjs
+//   STUB_CHECKS=1 node tests/apps/stub-server.mjs   # what the Android app checks expect (stub-checks.mjs)
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { checksAnswer, patternArchive } from './stub-checks.mjs';
 
 const port = Number(process.env.PORT ?? 8787);
-const blankArchive = readFileSync(new URL('../visual/fixtures/blank.pmtiles', import.meta.url));
+const checks = process.env.STUB_CHECKS === '1';
+const mapArchive = checks ? patternArchive() : readFileSync(new URL('../visual/fixtures/blank.pmtiles', import.meta.url));
+let down = false;
 
 /** Google's encoded polyline format at six digits, as MOTIS returns it. */
 export function encodePolyline(points, precision = 6) {
@@ -174,28 +178,38 @@ const answers = {
   '/api/v6/stoptimes': stopTimes,
 };
 
-/** The blank map archive, answering range requests as a map client makes them. */
+/** The map archive, answering range requests as a map client makes them. */
 function archive(request, response) {
   const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
   if (!range) {
     response.writeHead(200, { 'content-type': 'application/octet-stream', 'accept-ranges': 'bytes' });
-    response.end(blankArchive);
+    response.end(mapArchive);
     return;
   }
   const first = Number(range[1]);
-  const last = Math.min(range[2] ? Number(range[2]) : blankArchive.length - 1, blankArchive.length - 1);
+  const last = Math.min(range[2] ? Number(range[2]) : mapArchive.length - 1, mapArchive.length - 1);
   response.writeHead(206, {
     'content-type': 'application/octet-stream',
     'accept-ranges': 'bytes',
-    'content-range': `bytes ${first}-${last}/${blankArchive.length}`,
+    'content-range': `bytes ${first}-${last}/${mapArchive.length}`,
   });
-  response.end(blankArchive.subarray(first, last + 1));
+  response.end(mapArchive.subarray(first, last + 1));
 }
 
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://stub');
-  const answer = answers[url.pathname];
   console.log(`${request.method} ${url.pathname}${url.search}`);
+  if (checks && url.pathname === '/stub/faults') {
+    down = url.searchParams.get('down') === 'true';
+    response.writeHead(200, { 'content-length': 0, connection: 'close' }).end();
+    return;
+  }
+  if (down) {
+    request.socket.destroy();
+    return;
+  }
+  const found = checks ? checksAnswer(url, geocode) : null;
+  const answer = found ? () => found : answers[url.pathname];
   if (request.method === 'POST' && url.pathname === '/api/wayline/v1/trips') {
     let text = '';
     request.on('data', (chunk) => (text += chunk));
