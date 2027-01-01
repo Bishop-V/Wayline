@@ -30,7 +30,7 @@ pub mod tracks;
 
 use crossings::{
     DEFAULT_SIDEWALK, Style, bike_lane_sides, crossing_style, crosswalk_line, has_bike_lane_tag,
-    lane_paint, offset_line, road_width, sidewalk_sides, sidewalk_surface, surface_look, unit,
+    lane_paint, offset_line, road_width, sidewalk_sides, sidewalk_surface, surface_look,
 };
 use read::{Roads, read_roads};
 
@@ -793,49 +793,47 @@ pub trait Lookups {
 
 /// Half of what a bike path takes of a road, in metres,
 const BIKE_HALF: f64 = 1.2;
-/// and the narrowest the lanes beside it are taken to be: a narrower road keeps its width.
+/// and the narrowest part of a lane an arrow is still painted in.
 const NARROWEST: f64 = 2.0;
 
-/// The part of a road `width` wide that its lanes have, from its middle at `point` towards
-/// `right`, when bike paths of their own run inside it along `travel`. In metres.
-fn traffic_ground(
-    point: [f64; 2],
+/// What is left of a lane, `from` to `to` towards `right`, beside the bike paths mapped in it
+/// along the `length` metres from `base` towards `travel`. `None` when too little is left. In metres.
+fn clear_of_paths(
+    base: [f64; 2],
     [travel, right]: [[f64; 2]; 2],
-    width: f64,
-    lanes: i64,
-    paths: impl Iterator<Item = [[f64; 2]; 2]>,
-) -> [f64; 2] {
+    length: f64,
+    [mut from, mut to]: [f64; 2],
+    paths: &[[[f64; 2]; 2]],
+) -> Option<[f64; 2]> {
     let dot = |a: [f64; 2], b: [f64; 2]| a[0] * b[0] + a[1] * b[1];
-    let [mut from, mut to] = [-width / 2.0, width / 2.0];
-    for [a, b] in paths {
-        let way = unit([b[0] - a[0], b[1] - a[1]]);
-        if dot(way, travel).abs() < 0.9 {
+    for &[a, b] in paths {
+        let local = |p: [f64; 2]| {
+            let off = [p[0] - base[0], p[1] - base[1]];
+            [dot(off, travel), dot(off, right)]
+        };
+        let ([u0, v0], [u1, v1]) = (local(a), local(b));
+        // A path across the road is a crossing, not a lane along it.
+        if (u1 - u0).abs() <= (v1 - v0).abs() {
             continue;
         }
-        let off = [point[0] - a[0], point[1] - a[1]];
-        let far = dot(off, way).clamp(0.0, (b[0] - a[0]).hypot(b[1] - a[1]));
-        let near = [
-            a[0] + way[0] * far - point[0],
-            a[1] + way[1] * far - point[1],
-        ];
-        let aside = dot(near, right);
-        // Only what runs past here, and inside the road.
-        if dot(near, travel).abs() > 3.0 || aside.abs() >= width / 2.0 {
+        // How far across the road the part of the step beside the arrow reaches.
+        let [s, t] = [0.0, length].map(|u| ((u - u0) / (u1 - u0)).clamp(0.0, 1.0));
+        #[allow(clippy::float_cmp, reason = "both held to one end of the step")]
+        if s == t {
             continue;
         }
-        if aside > 0.0 {
-            to = to.min(aside - BIKE_HALF);
+        let [p, q] = [s, t].map(|share| v0 + (v1 - v0) * share);
+        let (low, high) = (p.min(q) - BIKE_HALF, p.max(q) + BIKE_HALF);
+        if low >= to || high <= from {
+            continue;
+        }
+        if low - from > to - high {
+            to = low;
         } else {
-            from = from.max(aside + BIKE_HALF);
+            from = high;
         }
     }
-    #[allow(clippy::cast_precision_loss, reason = "a few lanes")]
-    let narrow = (to - from) / (lanes as f64) < NARROWEST;
-    if narrow {
-        [-width / 2.0, width / 2.0]
-    } else {
-        [from, to]
-    }
+    (to - from >= NARROWEST).then_some([from, to])
 }
 
 /// The stretches of a road between its junctions, as distances along it. A stretch ends at the
@@ -1122,25 +1120,26 @@ pub fn way_markings(
             point[0] + travel[0] * arrow_length / 2.0,
             point[1] + travel[1] * arrow_length / 2.0,
         ];
-        let [from, to] = traffic_ground(
-            middle,
-            [travel, right],
-            width,
-            layout.lanes,
-            lookups
-                .bike_paths(projection.from(middle))
-                .iter()
-                .map(|step| step.map(|at| projection.to(at))),
-        );
-        #[allow(clippy::cast_precision_loss, reason = "a few lanes")]
-        let lane_width = (to - from) / layout.lanes as f64;
+        let paths: Vec<[[f64; 2]; 2]> = lookups
+            .bike_paths(projection.from(middle))
+            .iter()
+            .map(|step| step.map(|at| projection.to(at)))
+            .collect();
         for (index, value) in turns.iter().enumerate() {
             let parts = lane_arrow(value);
             if parts.is_empty() {
                 continue;
             }
-            let offset =
-                (from + to) / 2.0 + lane_centre(&layout, others, index, left) * (to - from) / 2.0;
+            let centre = lane_centre(&layout, others, index, left) * width / 2.0;
+            let lane = [centre - lane_width / 2.0, centre + lane_width / 2.0];
+            // The arrow keeps to its own lane, in what a bike path there leaves of it.
+            let Some([from, to]) =
+                clear_of_paths(point, [travel, right], arrow_length, lane, &paths)
+            else {
+                continue;
+            };
+            let offset = (from + to) / 2.0;
+            let lane_width = to - from;
             let place = |[x, y]: [f64; 2]| {
                 projection.from([
                     point[0]

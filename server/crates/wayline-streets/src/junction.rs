@@ -42,6 +42,16 @@ pub(crate) fn same_course(a: &Line, b: &Line, near: f64) -> bool {
     })
 }
 
+/// Whether crossing `a` is part of the step `b`: it heads its way and its middle lies on it, not
+/// only near one of its ends.
+fn part_of(a: &Line, b: &Line) -> bool {
+    let [from, to] = [b[0], b[b.len() - 1]];
+    let way = sub(to, from);
+    let middle = along(a[0], sub(a[a.len() - 1], a[0]), 0.5);
+    let share = dot(sub(middle, from), way) / dot(way, way);
+    (0.0..=1.0).contains(&share) && same_course(a, b, SAME)
+}
+
 /// Drops what the basemap draws of a crossing where the markings already have it, with what is
 /// painted there. A basemap crossing can turn a corner that the markings have as two, and reach
 /// further than what they have of it: then it is drawn whole, in their paint.
@@ -77,7 +87,7 @@ pub(crate) fn once(all: Vec<Crossing>) -> Vec<Crossing> {
             let part = said
                 .iter()
                 .filter(walked)
-                .find(|c| same_course(&c.line, &step, SAME))
+                .find(|c| part_of(&c.line, &step))
                 .map(|c| c.style.clone());
             if hits < 3 && part.is_none() {
                 match runs.last_mut() {
@@ -99,7 +109,7 @@ pub(crate) fn once(all: Vec<Crossing>) -> Vec<Crossing> {
                 .map(|line| Crossing { line, style: None }),
         );
     }
-    said.retain(|c| !walked(&c) || !whole.iter().any(|w| same_course(&c.line, &w.line, SAME)));
+    said.retain(|c| !walked(&c) || !whole.iter().any(|w| part_of(&c.line, &w.line)));
     said.append(&mut whole);
     said.append(&mut left);
     said
@@ -147,7 +157,8 @@ fn turned(a: &Line, b: &Line, half: f64) -> Option<(Line, Vec<Past>)> {
                 return Some(cornered(a, b, corner, [out, on], half));
             }
         } else if dot(out, on) >= 0.9 && cross(out, sub(start, end)).abs() <= 1.0 {
-            a.extend(b);
+            // Only what goes on past `a`: a point again, or behind, would double back.
+            a.extend(b.into_iter().filter(|p| dot(sub(*p, end), out) > 0.01));
             return Some((a, Vec::new()));
         }
     }
@@ -443,6 +454,31 @@ mod tests {
                 "{latitude}: {drawn:?}"
             );
         }
+    }
+
+    #[test]
+    fn bike_crossings_mapped_end_to_end_or_overlapping_are_one_straight_band() {
+        for start in [10.0, 8.0] {
+            let drawn = painted(
+                vec![
+                    crossing(&[[0.0, 8.0], [10.0, 8.0]], Some("cycle")),
+                    crossing(&[[start, 8.0], [20.0, 8.0]], Some("cycle")),
+                ],
+                NORTH,
+            );
+            assert_eq!(drawn.len(), 1, "{drawn:?}");
+            assert_eq!(drawn[0].line, vec![[0.0, 8.0], [10.0, 8.0], [20.0, 8.0]]);
+        }
+    }
+
+    #[test]
+    fn a_mapped_crossing_further_on_says_nothing_of_a_step_it_only_reaches() {
+        let drawn = once(vec![
+            crossing(&[[0.0, 0.0], [0.0, 2.0]], Some("none")),
+            crossing(&[[0.0, -4.0], [0.0, -1.0]], None),
+        ]);
+        assert_eq!(drawn.len(), 2, "{drawn:?}");
+        assert!(drawn.iter().any(|c| c.style.is_none()));
     }
 
     #[test]

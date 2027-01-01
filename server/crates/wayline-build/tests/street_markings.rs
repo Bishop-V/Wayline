@@ -168,12 +168,24 @@ fn the_stage_writes_cells_of_markings() {
 
 #[test]
 fn turn_arrows_keep_out_of_a_bike_path_mapped_inside_the_road() {
-    let folder = std::env::temp_dir().join(format!("wayline-arrows-{}", std::process::id()));
+    // Beside the road, and coming in on it at a slant, each about 4.4 m south of the middle at
+    // the arrows.
+    for (name, path) in [
+        ("beside", [51.049_960_4, 51.049_960_4]),
+        ("slanting", [51.049_704, 51.049_972]),
+    ] {
+        check_arrows_keep_out(name, path);
+    }
+}
+
+/// `path` is the latitude of a bike path's west and east ends.
+fn check_arrows_keep_out(name: &str, [west, east]: [f64; 2]) {
+    let folder = std::env::temp_dir().join(format!("wayline-arrows-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).expect("a folder");
     let extract = folder.join("streets.osm.pbf");
-    // A one-way street east into a cross street, with a bike path of its own 4.4 m south of its
-    // middle, which is inside the road as the map draws it.
+    // A one-way street east into a cross street, with a bike path of its own, which is inside the
+    // road as the map draws it.
     support::write(
         &extract,
         &[
@@ -181,8 +193,8 @@ fn turn_arrows_keep_out_of_a_bike_path_mapped_inside_the_road() {
             node(2, -114.0680, 51.0500, &[]),
             node(3, -114.0680, 51.0490, &[]),
             node(4, -114.0680, 51.0510, &[]),
-            node(5, -114.0700, 51.049_960_4, &[]),
-            node(6, -114.0680, 51.049_960_4, &[]),
+            node(5, -114.0700, west, &[]),
+            node(6, -114.0680, east, &[]),
             way(
                 10,
                 &[1, 2],
@@ -202,7 +214,7 @@ fn turn_arrows_keep_out_of_a_bike_path_mapped_inside_the_road() {
     };
     StreetMarkings.run(&context).expect("the stage runs");
     let cells_folder = context.work_file(STREET_MARKINGS_FOLDER);
-    let mut south = f64::MAX;
+    let mut nearest = f64::MAX;
     let mut arrows = 0;
     for entry in fs::read_dir(&cells_folder).expect("the cells") {
         let text = fs::read_to_string(entry.expect("a cell").path()).expect("a cell");
@@ -220,14 +232,17 @@ fn turn_arrows_keep_out_of_a_bike_path_mapped_inside_the_road() {
                 .flat_map(|polygon| polygon.as_array().expect("rings"))
                 .flat_map(|ring| ring.as_array().expect("points"));
             for point in points {
-                south = south.min(point[1].as_f64().expect("a latitude"));
+                // How far north of the path's middle, at this point along it.
+                let east_of = (point[0].as_f64().expect("a longitude") + 114.0700) / 0.002;
+                let path = west + (east - west) * east_of;
+                let above = point[1].as_f64().expect("a latitude") - path;
+                nearest = nearest.min(above * 111_200.0);
             }
         }
     }
     assert!(arrows > 0);
     // Nothing of either arrow is nearer the path's middle than a metre.
-    let above = (south - 51.049_960_4) * 111_200.0;
-    assert!(above > 1.0, "{above}");
+    assert!(nearest > 1.0, "{name}: {nearest}");
     let _ = fs::remove_dir_all(&folder);
 }
 

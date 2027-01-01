@@ -205,7 +205,7 @@ pub fn road_width(highway: &str, lat: f64) -> Option<f64> {
     Some(pixels * EARTH_CIRCUMFERENCE * lat.to_radians().cos() / (512.0 * f64::from(1_u32 << 18)))
 }
 
-pub(super) fn unit([x, y]: [f64; 2]) -> [f64; 2] {
+fn unit([x, y]: [f64; 2]) -> [f64; 2] {
     let length = x.hypot(y);
     if length == 0.0 {
         [0.0, 0.0]
