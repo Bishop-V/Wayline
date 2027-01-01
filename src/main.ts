@@ -1,4 +1,6 @@
 import './style.css';
+// Watches for parts of the app that don't arrive.
+import './load-failures';
 import { setupScrollArrows } from './scroll-arrows';
 
 import region from '../config/region.json';
