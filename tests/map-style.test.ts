@@ -544,7 +544,7 @@ test('where main roads cross, a numbered route lies over a pale main street', ()
 test('every kind of path is the same pale band at every zoom, told apart by its width and the mark inside', () => {
   for (const theme of ['light', 'dark'] as const) {
     const { layers } = mapStyle(theme);
-    const { footpathBand, footbridgeRail, sidewalkEdge, bikeLaneBand, bikeLaneEdge } = mapPalette(theme);
+    const { footpathBand, footbridgeRail, sidewalkEdge, bikeLaneBand, bikeLaneEdge, bikePath, bikePaint, surfaces } = mapPalette(theme);
     const find = (id: string) => layers.find((layer) => layer.id === id)! as { id: string; filter: never; paint: Record<string, unknown> };
     const width = (id: string, zoom: number, properties: Record<string, unknown>) => {
       const parsed = createExpression(find(id).paint['line-width'] as never, { type: 'number',
@@ -554,23 +554,40 @@ test('every kind of path is the same pale band at every zoom, told apart by its 
     };
     const draws = (id: string, zoom: number, properties: Record<string, unknown>) =>
       featureFilter(find(id).filter, 'filter').filter({ zoom } as never, { type: 2, properties } as never);
-    for (const id of ['far_paths', 'far_bridge_paths', 'street_paths', 'bridge_paths', 'low_paths']) {
-      const railed = id === 'bridge_paths' || id === 'low_paths';
-      const cycle = ['in', ['get', 'style'], ['literal', ['cycleway']]];
-      assert.deepEqual(find(id).paint['line-color'], railed ? ['case', cycle, bikeLaneBand, footpathBand] : id === 'street_paths' ? ['case', ['in', ['get', 'style'], ['literal', ['cycle']]], bikeLaneBand, footpathBand] : footpathBand, id);
-      // A footbridge's edge is its railing; only the streets' tiles say which paths are on one.
-      assert.deepEqual(
-        find(id + '_edge').paint['line-color'],
-        railed ? ['case', ['has', 'rail'], footbridgeRail, cycle, bikeLaneEdge, sidewalkEdge]
-          : id === 'street_paths' ? ['case', ['in', ['get', 'style'], ['literal', ['cycle']]], bikeLaneEdge, sidewalkEdge]
-            : sidewalkEdge,
-        id,
-      );
+    const evaluate = (value: unknown, properties: Record<string, unknown>) => {
+      const parsed = createExpression(value as never, { type: 'color',
+        expression: { interpolated: true, parameters: ['zoom', 'feature'] } } as never);
+      assert.equal(parsed.result, 'success');
+      return String((parsed.value as { evaluate: (...args: unknown[]) => unknown }).evaluate({ zoom: 18 }, { type: 2, properties }));
+    };
+    const colour = (id: string, properties: Record<string, unknown>) => evaluate(find(id).paint['line-color'], properties);
+    const as = (value: string) => evaluate(value, {});
+    for (const id of ['far_paths', 'far_bridge_paths']) {
+      assert.deepEqual(find(id).paint['line-color'], footpathBand, id);
+      assert.deepEqual(find(id + '_edge').paint['line-color'], sidewalkEdge, id);
     }
-    // Asphalt, unless the map says the path is painted a colour.
-    const painted = find('street_cycle_paths').paint['line-color'] as unknown as unknown[];
-    assert.equal(painted.at(-1), bikeLaneBand);
-    assert.equal(find('street_cycle_paths_edge').paint['line-color'], bikeLaneEdge);
+    // A bike path is road asphalt only where the streets' tiles say it is a lane of a street. Away from one it is a
+    // paler path, by what it is made of, and paint that the map says it has shows either way.
+    for (const [id, style] of [['street_cycle_paths', 'cycle'], ['bridge_paths', 'cycleway'], ['low_paths', 'cycleway']]) {
+      const of = (more: Record<string, unknown>) => colour(id, { style, ...more });
+      assert.equal(of({ lane: 'yes' }), as(bikeLaneBand), id);
+      assert.equal(of({}), as(bikePath.concrete), id);
+      assert.equal(of({ split: 'yes', surface: 'concrete' }), as(bikePath.concrete), id);
+      assert.equal(of({ surface: 'asphalt' }), as(bikePath.asphalt), id);
+      assert.equal(of({ surface: 'gravel' }), as(surfaces.gravel[0]), id);
+      assert.equal(of({ surface: 'gravel', colour: 'red' }), as(bikePaint.red), id);
+      assert.equal(colour(id + '_edge', { style, lane: 'yes' }), as(bikeLaneEdge), id);
+      assert.equal(colour(id + '_edge', { style }), as(sidewalkEdge), id);
+    }
+    for (const id of ['bridge_paths', 'low_paths']) {
+      assert.equal(colour(id, { style: 'footway' }), as(footpathBand), id);
+      assert.equal(colour(id + '_edge', { style: 'footway', rail: '1' }), as(footbridgeRail), id);
+    }
+    assert.equal(colour('street_paths', { style: 'footway' }), as(footpathBand));
+    // The split shows on bridges too.
+    assert.equal(draws('bridge_cycle_split', 18, { style: 'split_bridge' }), true);
+    assert.equal(draws('low_cycle_split', 18, { style: 'split_low' }), true);
+    assert.equal(draws('street_cycle_split', 18, { style: 'split' }), true);
     // No step where the lines give way to the streets' own tiles.
     for (const [kind_detail, style] of [['footway', 'footway'], ['cycleway', 'cycle'], ['path', 'trail']]) {
       assert.ok(Math.abs(width('far_paths', 17, { kind_detail }) - width(style === 'cycle' ? 'street_cycle_paths' : 'street_paths', 17, { style })) < 0.01, kind_detail);

@@ -876,6 +876,10 @@ fn painted_bike_paths_and_lanes_say_what_is_on_them() {
             node(6, -123.1180, 49.2820, &[]),
             node(7, -123.1200, 49.2830, &[]),
             node(8, -123.1180, 49.2830, &[]),
+            node(9, -123.1200, 49.2840, &[]),
+            node(10, -123.1180, 49.2840, &[]),
+            node(11, -123.1200, 49.2850, &[]),
+            node(12, -123.1180, 49.2850, &[]),
             way(
                 10,
                 &[1, 2],
@@ -890,8 +894,30 @@ fn painted_bike_paths_and_lanes_say_what_is_on_them() {
                     ("surface:colour", "red"),
                 ],
             ),
-            // Nothing painted, so nothing to say.
+            // Nothing said about how it looks, so nothing to keep.
             way(12, &[5, 6], &[("highway", "cycleway")]),
+            // What a cycleway is made of, who it is shared with and its lane lines.
+            way(
+                14,
+                &[9, 10],
+                &[
+                    ("highway", "cycleway"),
+                    ("surface", "concrete"),
+                    ("foot", "designated"),
+                    ("lane_markings", "yes"),
+                ],
+            ),
+            // Another path says only its paint: this would make a bike path of it.
+            way(
+                15,
+                &[11, 12],
+                &[
+                    ("highway", "path"),
+                    ("bicycle", "designated"),
+                    ("surface", "concrete"),
+                    ("foot", "designated"),
+                ],
+            ),
             way(
                 13,
                 &[7, 8],
@@ -933,6 +959,7 @@ fn painted_bike_paths_and_lanes_say_what_is_on_them() {
         [
             r#"{"buffered":true,"colour":"green","marking":"bike_lane","side":"right"}"#,
             r#"{"colour":"red","marking":"bike_path"}"#,
+            r#"{"lines":true,"marking":"bike_path","shared":true,"surface":"concrete"}"#,
             r#"{"marking":"bike_path","segregated":true}"#,
         ]
     );

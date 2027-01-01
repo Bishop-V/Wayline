@@ -582,3 +582,10 @@ The `street-markings` stage now reads on-street bike lane tags (`cycleway=*`, `c
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `10` and reruns automatically.
 2. **Check:** reload the site and zoom in to zoom 17+ along a street mapped with `cycleway=lane` or `cycleway:right=lane`.
 
+## Bike paths drawn by their tags
+
+The `street-markings` stage now also reads what a `highway=cycleway` is made of, whether people on foot share it and whether lane lines are painted on it (`surface`, `foot`, `lane_markings`), so that a path that is no lane of a street is drawn as its tags say. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `15` and reruns automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ on a cycleway tagged with a surface such as `surface=gravel`.
+

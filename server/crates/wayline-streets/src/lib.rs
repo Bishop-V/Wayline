@@ -17,6 +17,8 @@
 
 mod bends;
 mod bike;
+#[cfg(test)]
+mod bike_tests;
 mod bumps;
 #[cfg(test)]
 mod corner_tests;
@@ -147,9 +149,12 @@ pub struct Path {
     pub surface: Option<String>,
     /// Ridden only the way the line runs.
     pub oneway: bool,
-    /// What is painted on a bike path: `split`, a colour, or both with a space between.
+    /// How a bike path looks, as words with a space between: `split`, `shared`, `lines`, a painted
+    /// colour, its `surface=`, and `lane` where it is a lane of the street it runs beside.
     pub paint: Option<String>,
 }
+/// How the word for a bike path's surface starts.
+pub(crate) const SURFACE: &str = "surface=";
 /// A mapped crossing.
 #[derive(Debug, Clone)]
 pub struct Crossing {
@@ -199,6 +204,8 @@ pub struct Ways {
     pub squares: Vec<Styled<Shape>>,
     /// Paths with a name, tunnels aside.
     pub named: Vec<Named>,
+    /// What the streets are called.
+    pub street_names: Vec<String>,
     /// Footpaths that say what they are made of.
     pub surfaced_paths: Vec<Styled<Line>>,
     /// Bike paths with something painted on them.
@@ -316,13 +323,16 @@ pub struct Shapes {
     pub span: Vec<Span>,
     /// Paths on bridges.
     pub walkway: Vec<Walkway>,
-    /// The line down the middle of the bike paths, on the ground and over streets. Paths side by
-    /// side have one.
+    /// The line down the middle of the bike paths that have one, on the ground and over streets.
+    /// Paths side by side have one.
     pub cycle: Vec<Line>,
     /// The curbs between bike paths and the streets they run beside.
     pub cycle_curb: Vec<Line>,
     /// The same on bridges, and under them.
     pub bridge_cycle: [Vec<Line>; 2],
+    /// The lines that split paths into a side for walking and one for bikes: on the ground, on
+    /// bridges and under them.
+    pub splits: [Vec<Line>; 3],
     /// The streets on bridges, the lowest first.
     pub bridge: Vec<Bridge>,
     /// Railway tracks and what they stand on.
@@ -532,7 +542,7 @@ fn footpaths(
                 footing: path.footing,
                 surface: None,
                 oneway: path.oneway,
-                paint: None,
+                paint: path.paint.clone(),
             })
         })
         .filter(|path| line_length(&path.line) > 0.5)
@@ -578,14 +588,16 @@ fn running_along<'a>(
 
 /// A path in the parts that are each of one surface.
 fn by_material(path: &Path, near: &Near, mapped: &[Styled<Line>]) -> Vec<Path> {
-    cut_by(path, near, mapped)
-        .into_iter()
-        .map(|(line, surface)| Path {
-            line,
-            surface,
-            ..path.clone()
-        })
-        .collect()
+    cut_by(&path.line, PATCH, |p, way| {
+        running_along(p, way, near, mapped)
+    })
+    .into_iter()
+    .map(|(line, surface)| Path {
+        line,
+        surface,
+        ..path.clone()
+    })
+    .collect()
 }
 
 /// The paths with what is painted on them, cut where that changes. A path painted for bikes is a
@@ -604,7 +616,13 @@ fn painted(paths: Vec<Path>, mapped: &[Styled<Line>]) -> Vec<Path> {
             if path.footing == Footing::Steps {
                 return vec![path];
             }
-            cut_by(&path, &near, mapped)
+            // Only a split or a colour makes a bike path of another path: what else is said of a
+            // cycleway is its own, not the footway's beside it.
+            let cycle = path.footing == Footing::Cycle;
+            let of = |p, way| {
+                running_along(p, way, &near, mapped).filter(|paint| cycle || bike::painted(paint))
+            };
+            cut_by(&path.line, PATCH, of)
                 .into_iter()
                 .map(|(line, paint)| Path {
                     line,
@@ -621,11 +639,15 @@ fn painted(paths: Vec<Path>, mapped: &[Styled<Line>]) -> Vec<Path> {
         .collect()
 }
 
-/// A path's line in the parts that run along mapped lines of one style each.
-fn cut_by(path: &Path, near: &Near, mapped: &[Styled<Line>]) -> Vec<(Line, Option<String>)> {
+/// A path's line in the parts that `of` says one thing of each, none shorter than `patch`.
+fn cut_by<'a>(
+    line: &[Point],
+    patch: f64,
+    of: impl Fn(Point, Point) -> Option<&'a str>,
+) -> Vec<(Line, Option<String>)> {
     // The path in pieces of a metre or less, with what each is made of.
     let mut pieces: Vec<(Point, Point, Option<&str>)> = Vec::new();
-    for ends in path.line.windows(2) {
+    for ends in line.windows(2) {
         let (a, b) = (ends[0], ends[1]);
         let (step, length) = (sub(b, a), line_length(ends));
         let Some(way) = unit(step) else {
@@ -639,14 +661,14 @@ fn cut_by(path: &Path, near: &Near, mapped: &[Styled<Line>]) -> Vec<(Line, Optio
         };
         for i in 0..count {
             let middle = along(at(i), way, length / f64::from(count) / 2.0);
-            let surface = running_along(middle, way, near, mapped);
+            let surface = of(middle, way);
             pieces.push((at(i), at(i + 1), surface));
         }
     }
     let mut runs: Vec<(Line, Option<&str>)> = Vec::new();
     for part in pieces.chunk_by(|a, b| a.2 == b.2) {
         let points: Line = part.iter().map(|piece| piece.1).collect();
-        let long = part.iter().map(|p| line_length(&[p.0, p.1])).sum::<f64>() >= PATCH;
+        let long = part.iter().map(|p| line_length(&[p.0, p.1])).sum::<f64>() >= patch;
         match runs.last_mut() {
             Some((line, surface)) if !long || *surface == part[0].2 => line.extend(points),
             _ => {
@@ -657,7 +679,7 @@ fn cut_by(path: &Path, near: &Near, mapped: &[Styled<Line>]) -> Vec<(Line, Optio
         }
     }
     // A short piece at the start takes what follows it.
-    if runs.len() > 1 && line_length(&runs[0].0) < PATCH {
+    if runs.len() > 1 && line_length(&runs[0].0) < patch {
         let (first, _) = runs.remove(0);
         let rest = std::mem::replace(&mut runs[0].0, first);
         runs[0].0.extend(rest.into_iter().skip(1));
@@ -1098,23 +1120,13 @@ pub fn shapes(ways: &Ways) -> Shapes {
     for path in &mut walkway {
         path.line = led_on(&path.line, &slabs);
     }
-    // A line down the middle only where bikes go both ways.
-    let cycle = ways
-        .paths
-        .iter()
-        .filter(|path| path.footing == Footing::Cycle && !path.oneway);
-    // One line all the way where a path goes from one bridge to another, so its dashes run on.
-    let on_bridges = [false, true].map(|covered| {
-        let paths = walkway
-            .iter()
-            .filter(|path| path.covered == covered && path.is_cycleway());
-        middles(&run_on(paths.map(|path| path.line.clone())))
-    });
     let squared = Squared::new(ways, &open);
     let hidden = Cutter::new(&union(&paved.iter().chain(&solid).cloned().collect()));
     let path = footpaths(ways, &curbs, &walks, &bed, &squared, &hidden);
     let path = surfaced(path, &ways.surfaced_paths);
     let path = painted(path, &ways.painted_paths);
+    let path = bike::laned(path, ways);
+    bike::dressed(&mut walkway, ways);
     let mut street_near = Near::default();
     for (at, street) in ways.streets.iter().enumerate() {
         street_near.add_line(&street.line, at);
@@ -1124,21 +1136,20 @@ pub fn shapes(ways: &Ways) -> Shapes {
         .filter(|p| p.footing == Footing::Cycle)
         .collect();
     let cycle_curb = bike::curbs(&lanes, ways, &street_near);
+    let dashed = bike::dashes(&path, &walkway);
+    let split = bike::splits(&path, &walkway);
+    let [split_bridge, split_low] = split.bridge;
     // With the ground of the passages, so no lane is drawn where the road already is.
     let road = with_passages(road, &passages.ground, &paved);
     let lane = lane_ground(ways, &road, &paved);
     rails.plain = rail::plain(ways, [&road, &lane, &paved]);
     Shapes {
-        cycle: middles(&run_on(cycle.flat_map(|path| {
-            clip_cycle(&path.line, &ways.streets, &street_near)
-                .into_iter()
-                .flat_map(|line| squared.outside(&line))
-                .collect::<Vec<_>>()
-        }))),
+        cycle: dashed.ground,
         cycle_curb,
         square_path: squared.inlaid(&ways.surfaced_paths),
         path_name: squared.names(&ways.named),
-        bridge_cycle: on_bridges,
+        bridge_cycle: dashed.bridge,
+        splits: [split.ground, split_bridge, split_low],
         span,
         rails,
         walkway,
