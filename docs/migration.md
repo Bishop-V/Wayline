@@ -589,3 +589,9 @@ The `street-markings` stage now also reads what a `highway=cycleway` is made of,
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `15` and reruns automatically.
 2. **Check:** reload the site and zoom in to zoom 17+ on a cycleway tagged with a surface such as `surface=gravel`.
 
+## Lane arrows out of bike paths
+
+The `street-markings` stage spreads a road's lane arrows over the ground its traffic has, so that an arrow no longer lands in a `highway=cycleway` that runs inside the road. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `16` and reruns automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ on a street with `turn:lanes` and a protected bike lane beside them.

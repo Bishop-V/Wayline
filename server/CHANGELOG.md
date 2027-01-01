@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2027-01-01:** Run `wayline data sync` once after upgrading, so that lane arrows keep out of a bike path mapped inside the road; the `street-markings` stage version bumped to `16` and reruns automatically ([Moving a server](../docs/migration.md#lane-arrows-out-of-bike-paths)).
 - **2027-01-01:** Run `wayline data sync` once after upgrading, so that bike paths show the surface, sharing and lane lines that their tags give them; the `street-markings` stage version bumped to `15` and reruns automatically ([Moving a server](../docs/migration.md#bike-paths-drawn-by-their-tags)).
 - **2026-12-31:** Run `wayline data sync` once after upgrading, so that parking mapped beside a street shows as part of the road close in; the `street-markings` stage version bumped to `14` and `map-details` to `4`, and both rerun automatically ([Moving a server](../docs/migration.md#parking-bays-beside-streets)).
 - **2026-12-31:** Run `wayline data sync` once after upgrading, so that split walking and cycling paths, painted lanes and lane buffers show close in; the `street-markings` stage version bumped to `13` and reruns automatically ([Moving a server](../docs/migration.md#paint-on-bike-lanes-and-paths)).
