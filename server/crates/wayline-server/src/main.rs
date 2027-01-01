@@ -57,7 +57,7 @@ enum Command {
     Data(DataCommand),
     /// Checks the settings and the running server, and says what to fix before going public.
     #[command(
-        after_help = "Exit codes: 0 no problems (warnings too, unless --strict), 1 a problem, or a warning with --strict.\n\nExamples:\n  wayline doctor\n  wayline doctor --json | jq '.findings[] | select(.level != \"ok\")'"
+        after_help = "Exit codes: 0 no problems (warnings too, unless --strict), 1 a problem, or a warning with --strict, 2 the settings file does not load.\n\nExamples:\n  wayline doctor\n  wayline doctor --json | jq '.findings[] | select(.level != \"ok\")'"
     )]
     Doctor(doctor::DoctorArgs),
     /// Prints a completion script for a shell, such as `wayline completions bash`.
@@ -222,10 +222,7 @@ async fn main() -> ExitCode {
     }
     let mut settings = match load_settings(path.as_ref()) {
         Ok(settings) => settings,
-        Err(message) => {
-            say(&message);
-            return ExitCode::from(2);
-        }
+        Err(message) => return not_loaded(&command, path.as_deref(), &message),
     };
 
     data::coverage_from_areas(&mut settings);
@@ -236,14 +233,8 @@ async fn main() -> ExitCode {
             let spinner = (!quiet).then(|| cli::ui::Spinner::start("Checking settings"));
             let result = build_modules(&mut settings, &Shared::new(), true).await;
             if check.json {
-                let file = path.as_ref().map(|path| path.display().to_string());
-                let out = match &result {
-                    Ok(_) => serde_json::json!({"valid": true, "file": file}),
-                    Err(error) => serde_json::json!({
-                        "valid": false, "file": file, "error": error.to_string(),
-                    }),
-                };
-                show(&format!("{out}\n"));
+                let error = result.as_ref().err().map(ToString::to_string);
+                show_check(path.as_deref(), error.as_deref());
             }
             match result {
                 Ok(_) => {
@@ -274,6 +265,27 @@ async fn main() -> ExitCode {
         }
         _ => serve(settings, path).await,
     }
+}
+
+/// `check --json`'s answer.
+fn show_check(file: Option<&Path>, error: Option<&str>) {
+    let file = file.map(|path| path.display().to_string());
+    let out = match error {
+        None => serde_json::json!({"valid": true, "file": file}),
+        Some(error) => serde_json::json!({"valid": false, "file": file, "error": error}),
+    };
+    show(&format!("{out}\n"));
+}
+
+/// Says that the settings didn't load, in the form the command was asked for.
+fn not_loaded(command: &Command, path: Option<&Path>, message: &str) -> ExitCode {
+    match command {
+        Command::Check(check) if check.json => show_check(path, Some(message)),
+        Command::Check(check) if check.quiet => {}
+        Command::Doctor(args) if args.json() => doctor::show_not_loaded(message),
+        _ => say(message),
+    }
+    ExitCode::from(2)
 }
 
 async fn serve(mut settings: Settings, path: Option<PathBuf>) -> ExitCode {
@@ -582,7 +594,6 @@ mod tests {
         assert!(Args::try_parse_from(["wayline", "launch"]).is_err());
     }
 
-    #[cfg(unix)]
     #[test]
     fn scripting_options_parse() {
         for words in [
@@ -599,6 +610,7 @@ mod tests {
         assert!(Args::try_parse_from(["wayline", "completions", "nope"]).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn finds_only_a_valid_current_release() {
         let folder = std::env::temp_dir().join(format!(

@@ -98,6 +98,27 @@ impl Level {
     }
 }
 
+impl DoctorArgs {
+    /// Whether the findings are wanted as JSON.
+    pub(crate) fn json(&self) -> bool {
+        self.json
+    }
+}
+
+fn show_json(ok: bool, findings: &[Finding]) {
+    let items: Vec<_> = findings
+        .iter()
+        .map(|finding| serde_json::json!({"level": finding.level.name(), "message": finding.message}))
+        .collect();
+    let out = serde_json::json!({"ok": ok, "findings": items});
+    show(&format!("{out}\n"));
+}
+
+/// `doctor --json`'s answer when the settings don't load, with nothing else to look at.
+pub(crate) fn show_not_loaded(message: &str) {
+    show_json(false, &[Finding::new(Level::Problem, message)]);
+}
+
 pub(crate) async fn run(
     mut settings: Settings,
     path: Option<&Path>,
@@ -145,12 +166,7 @@ pub(crate) async fn run(
         })
     };
     if args.json {
-        let items: Vec<_> = findings
-            .iter()
-            .map(|finding| serde_json::json!({"level": finding.level.name(), "message": finding.message}))
-            .collect();
-        let out = serde_json::json!({"ok": !failed(&findings), "findings": items});
-        show(&format!("{out}\n"));
+        show_json(!failed(&findings), &findings);
         return if failed(&findings) {
             ExitCode::FAILURE
         } else {
