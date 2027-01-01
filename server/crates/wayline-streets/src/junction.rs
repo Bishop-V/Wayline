@@ -274,10 +274,9 @@ fn bike_corners(all: &mut Vec<Crossing>) {
 /// Where two long crosswalks cross each other near their middles, and that point.
 fn diagonals(a: &Crossing, b: &Crossing) -> Option<Point> {
     let plain = |c: &Crossing| {
-        matches!(
-            c.style.as_deref(),
-            None | Some("unknown" | "marked" | "lines")
-        ) && c.line.len() >= 2
+        // Only where no pattern is said: a diagonal said to be lines is two lines.
+        matches!(c.style.as_deref(), None | Some("unknown" | "marked"))
+            && c.line.len() >= 2
             && line_length(&c.line) > DIAGONAL
     };
     if !plain(a) || !plain(b) {
@@ -344,7 +343,8 @@ pub(crate) fn painted(mut all: Vec<Crossing>) -> Vec<Crossing> {
     let (b, a) = (all.remove(other), all.remove(one));
     let boxes = triangles(centre, &a.line, &b.line, &all);
     let mut out = painted(all);
-    if boxes.is_empty() {
+    // Fewer than four would read as a mistake, so the diagonals stay.
+    if boxes.len() < 4 {
         out.extend([a, b]);
     } else {
         out.extend(boxes);
@@ -415,6 +415,15 @@ mod tests {
                 .flat_map(|c| &c.line)
                 .all(|p| length(*p) > HALF)
         );
+    }
+
+    #[test]
+    fn diagonals_said_to_be_lines_stay_lines() {
+        let drawn = painted(vec![
+            crossing(&[[-9.0, -9.0], [9.0, 9.0]], Some("lines")),
+            crossing(&[[-9.0, 9.0], [9.0, -9.0]], None),
+        ]);
+        assert_eq!(drawn.len(), 2);
     }
 
     #[test]
