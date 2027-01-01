@@ -14,7 +14,7 @@ Two stages run only when their settings ask for them: `basemap` when they name a
 | `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
 | `main-roads` | The extract | `site/maps/main-roads.pmtiles`: motorways, trunk and primary roads for the zoomed-out map |
 | `side-streets` | The basemap this sync cut | `site/maps/side-streets.pmtiles`: the basemap's side streets at zoom 11, one before it has them. Only with `[data.basemap]`; `data.side_streets = false` leaves it out |
-| `street-markings` | The extract | `site/maps/street-markings/`: lane lines, lane arrows, crosswalks, road-only sidewalks, path surfaces, explicit lowered/flush kerbs, one-way junctions and the entrances to parking garages in 0.05° grid cells, with `cells.json` |
+| `street-markings` | The extract | `site/maps/street-markings/`: lane lines, lane arrows, crosswalks, road-only sidewalks, path surfaces, explicit lowered/flush kerbs, one-way junctions, railway tracks and embankments and the entrances to parking garages in 0.05° grid cells, with `cells.json` |
 | `map-details` | The extract | `site/maps/map-details/`: traffic lights, parking lots and aisles, public restrooms and numbered or named station entrances in 0.25° grid cells, with `cells.json` |
 | `micro-details` | The extract | `site/maps/micro-details/`: manhole covers, planters, fountains, public bike parking and speed bumps in 0.05° grid cells, with `cells.json` |
 | `road-alerts` | The extract | `site/maps/road-alerts/`: railway crossings, speed bumps and school zones on roads, for alerts while driving, in 0.25° grid cells, with `cells.json` |

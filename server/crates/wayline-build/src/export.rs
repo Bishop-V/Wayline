@@ -153,7 +153,14 @@ pub fn export_release(options: &ExportOptions) -> anyhow::Result<ExportReport> {
     let mut verified: Vec<(PathBuf, PathBuf, u64)> = Vec::with_capacity(manifest.files.len());
     let mut total_bytes = 0_u64;
 
-    for entry in &mut manifest.files {
+    let file_count = manifest.files.len();
+    crate::progress::emit(crate::progress::Event::StepStart {
+        label: "Validating release files",
+        detail: None,
+    });
+    for (idx, entry) in manifest.files.iter_mut().enumerate() {
+        let status = format!("{}/{file_count} {}", idx + 1, entry.path);
+        crate::progress::emit(crate::progress::Event::StepUpdate { detail: &status });
         let rel = validate_relative_path(&entry.path)?;
         anyhow::ensure!(
             seen_paths.insert(entry.path.clone()),
@@ -201,12 +208,23 @@ pub fn export_release(options: &ExportOptions) -> anyhow::Result<ExportReport> {
         total_bytes = total_bytes.saturating_add(entry.size);
         verified.push((source, target_rel, entry.size));
     }
+    let validated_detail = format!("{file_count} files");
+    crate::progress::emit(crate::progress::Event::StepDone {
+        label: "Validated release files",
+        detail: Some(&validated_detail),
+    });
 
     fs::create_dir_all(&options.output)
         .with_context(|| format!("creating {}", options.output.display()))?;
 
     // Copy or hard-link every data file first.
-    for (source, target_rel, _) in &verified {
+    crate::progress::emit(crate::progress::Event::StepStart {
+        label: "Exporting release files",
+        detail: None,
+    });
+    for (idx, (source, target_rel, _)) in verified.iter().enumerate() {
+        let status = format!("{}/{}", idx + 1, verified.len());
+        crate::progress::emit(crate::progress::Event::StepUpdate { detail: &status });
         let target = options.output.join(target_rel);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
@@ -223,6 +241,11 @@ pub fn export_release(options: &ExportOptions) -> anyhow::Result<ExportReport> {
         Ok(())
     })?;
     ensure_readable(&options.output)?;
+    let exported_detail = format!("{} files", verified.len());
+    crate::progress::emit(crate::progress::Event::StepDone {
+        label: "Exported release files",
+        detail: Some(&exported_detail),
+    });
 
     Ok(ExportReport {
         release_id: manifest.id.clone(),

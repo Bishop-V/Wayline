@@ -46,7 +46,7 @@ import { parseAvoid, readAvoid, saveAvoid } from './route-avoid';
 import type { AvoidOption } from './route-avoid';
 import { panelKey, parseAddress, readLinkedStop, writeLinkedStop } from './address';
 import type { AddressPanel } from './address';
-import { accountInAddress, createAddressBar, editorInAddress } from './address-bar';
+import { accountInAddress, cameraDiffers, createAddressBar, editorInAddress } from './address-bar';
 import { parseRouteLink, routeLinkHash } from './route-link';
 import type { LinkStop, RouteLink } from './route-link';
 import { createRouteSearchPanel, journeyRouteLine } from './route-search';
@@ -1484,6 +1484,7 @@ const searchPanel = createSearchPanel(byId('view-explore'), {
   liveSearchMatches,
   liveSearchCredit,
   browsePrice,
+  browseRating,
   browseCuisine,
   browseType,
   wideBrowsePane: () => wideBrowsePane.matches,
@@ -2198,8 +2199,8 @@ byId('reset-map').addEventListener('click', () => {
   droppedPin.dismiss();
   mapView?.reset();
 });
-// Bus stops show as pins alone unless the person turns their names on; the choice is remembered.
-let stopNames = readLocal<boolean>('stop-names', false) === true;
+// The transit view names its bus stops unless the person turns that off; the choice is remembered.
+let stopNames = readLocal<boolean>('stop-names', true) !== false;
 function applyStopNames() {
   byId('toggle-stop-names').setAttribute('aria-pressed', String(stopNames));
   mapView?.showStopNames(stopNames);
@@ -2552,7 +2553,11 @@ function openOnServerArea() {
 function openFromAddress() {
   window.addEventListener('popstate', () => { void addressBar.restore(); });
   const opened = parseAddress(location.hash);
-  if (opened.camera && onMap(opened.camera.center)) whereabouts.cancelCentering();
+  if (opened.camera && onMap(opened.camera.center)) {
+    whereabouts.cancelCentering();
+    const current = mapView?.browseViewport();
+    if (current && cameraDiffers(current, opened.camera)) mapView?.jumpTo?.(opened.camera.center, opened.camera.zoom);
+  }
   if (parseRouteLink(location.hash)) void openSharedRoute();
   else if (opened.panel.kind !== 'none' && !selected && !finishPlaceLoading && view === 'explore') {
     void showAddressPanel(opened.panel, !opened.camera);

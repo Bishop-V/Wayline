@@ -5,12 +5,15 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::Arc,
+    time::Instant,
 };
 
 use wayline_build::{
     areas::{AREAS_FOLDER, OUTLINE_FILE, Wanted, outline_rings},
     download::{DownloadPlan, DownloadReport, LastSync, download_release, write_last_sync},
     export::{ExportOptions, export_release},
+    progress::{Reporter, with_reporter},
     stage::{Outcome, Stage},
     stages::{
         self, Basemap, BasemapPlan, COVERAGE_FILE, Coverage, MainRoads, MapAssets, PackPlan, Packs,
@@ -21,7 +24,7 @@ use wayline_build::{
 };
 use wayline_kit::{DataSettings, Settings, find_area};
 
-use crate::cli::say;
+use crate::cli::{say, ui};
 
 /// Options for `wayline data sync`.
 #[derive(Debug, clap::Args)]
@@ -59,24 +62,29 @@ pub(crate) fn run_export(data: &DataSettings, args: &ExportArgs) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    ui::header("data export", Some(&args.output.display().to_string()));
     let options = ExportOptions {
         release,
         output: args.output.clone(),
         flat: args.flat,
     };
-    match export_release(&options) {
+    let reporter: Arc<dyn Reporter> = Arc::new(ui::BuildReporter::new());
+    let started = Instant::now();
+    let result = with_reporter(reporter, || export_release(&options));
+    match result {
         Ok(report) => {
-            say(&format!(
-                "exported release {} ({} files, {} bytes) to {}",
+            ui::ok(&format!(
+                "Exported release {} ({} files, {}) to {} in {}",
                 report.release_id,
                 report.files,
-                report.bytes,
-                options.output.display()
+                ui::format_bytes(report.bytes),
+                options.output.display(),
+                ui::format_duration(started.elapsed()),
             ));
             ExitCode::SUCCESS
         }
         Err(error) => {
-            say(&format!("data export failed: {error:#}"));
+            ui::err(&format!("data export failed: {error:#}"));
             ExitCode::FAILURE
         }
     }
@@ -290,10 +298,12 @@ pub(crate) fn runnable_stages(data: &DataSettings) -> Result<Vec<&'static dyn St
 /// it asks the server to load it (`systemctl reload`, which sends SIGHUP), so the new data is live
 /// without a restart.
 pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
+    let style = ui::Style::stderr();
+    let default_filter = if style.interactive { "warn" } else { "info" };
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default_filter)),
         )
         .with_writer(std::io::stderr)
         .try_init();
@@ -313,13 +323,18 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
         }
     };
 
+    ui::header("data sync", Some(&data.folder));
     let coverage = |folder: &Path| fs::read(folder.join(CURRENT_LINK).join(COVERAGE_FILE)).ok();
     let folder = PathBuf::from(&data.folder);
     let covered = coverage(&folder);
+    let started = Instant::now();
     // The stages start async runtimes of their own, so the sync runs on a plain thread.
-    let result = std::thread::spawn(move || sync(&plan, &chosen))
-        .join()
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("the sync stopped unexpectedly")));
+    let result = std::thread::spawn(move || {
+        let reporter: Arc<dyn Reporter> = Arc::new(ui::BuildReporter::new());
+        with_reporter(reporter, || sync(&plan, &chosen))
+    })
+    .join()
+    .unwrap_or_else(|_| Err(anyhow::anyhow!("the sync stopped unexpectedly")));
     let finished_at = wayline_build::download::now_rfc3339();
     match result {
         Ok(report) => {
@@ -333,18 +348,34 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
                     error: None,
                 },
             );
-            say(&summary(&report));
+            ui::ok(&format!(
+                "{} ({})",
+                summary(&report),
+                ui::format_duration(started.elapsed()),
+            ));
             if report.published && !args.no_reload {
                 if !service.is_empty() {
+                    let spinner = ui::Spinner::start(format!("Reloading {service}"));
                     // The server reads its coverage when it starts, so a new one needs that.
-                    say(&if coverage(&folder) == covered {
+                    let (ok, msg) = if coverage(&folder) == covered {
                         reload("systemctl", service)
                     } else {
                         restart_for_coverage("systemctl", service)
-                    });
+                    };
+                    if ok {
+                        spinner.finish_ok(msg, None);
+                    } else {
+                        spinner.finish_warn(msg, None);
+                    }
                 }
                 for unit in &data.restart {
-                    say(&restart(unit));
+                    let spinner = ui::Spinner::start(format!("Restarting {unit}"));
+                    let (ok, msg) = restart(unit);
+                    if ok {
+                        spinner.finish_ok(msg, None);
+                    } else {
+                        spinner.finish_warn(msg, None);
+                    }
                 }
             }
             ExitCode::SUCCESS
@@ -360,10 +391,17 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
                     error: Some(format!("{error:#}")),
                 },
             );
-            say(&format!("data sync failed: {error:#}"));
+            ui::err(&format!("data sync failed: {error:#}"));
             ExitCode::FAILURE
         }
     }
+}
+
+fn redact_url_for_display(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?;
+    (!scheme.is_empty() && !host.is_empty()).then(|| format!("{scheme}://{host}"))
 }
 
 fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
@@ -373,30 +411,52 @@ fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
         );
         return ExitCode::from(2);
     }
+    let subtitle = redact_url_for_display(&data.release_url);
+    ui::header("data sync", subtitle.as_deref());
     let download_plan = DownloadPlan {
         folder: PathBuf::from(&data.folder),
         url: data.release_url.clone(),
         keep_releases: usize::try_from(data.keep_releases).unwrap_or(usize::MAX),
         force: args.force,
     };
-    let result = std::thread::spawn(move || download_release(&download_plan))
-        .join()
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("the download stopped unexpectedly")));
+    let started = Instant::now();
+    let result = std::thread::spawn(move || {
+        let reporter: Arc<dyn Reporter> = Arc::new(ui::BuildReporter::new());
+        with_reporter(reporter, || download_release(&download_plan))
+    })
+    .join()
+    .unwrap_or_else(|_| Err(anyhow::anyhow!("the download stopped unexpectedly")));
     match result {
         Ok(report) => {
-            say(&remote_summary(&report));
+            ui::ok(&format!(
+                "{} ({})",
+                remote_summary(&report),
+                ui::format_duration(started.elapsed()),
+            ));
             if report.published && !args.no_reload {
                 if !service.is_empty() {
-                    say(&reload("systemctl", service));
+                    let spinner = ui::Spinner::start(format!("Reloading {service}"));
+                    let (ok, msg) = reload("systemctl", service);
+                    if ok {
+                        spinner.finish_ok(msg, None);
+                    } else {
+                        spinner.finish_warn(msg, None);
+                    }
                 }
                 for unit in &data.restart {
-                    say(&restart(unit));
+                    let spinner = ui::Spinner::start(format!("Restarting {unit}"));
+                    let (ok, msg) = restart(unit);
+                    if ok {
+                        spinner.finish_ok(msg, None);
+                    } else {
+                        spinner.finish_warn(msg, None);
+                    }
                 }
             }
             ExitCode::SUCCESS
         }
         Err(error) => {
-            say(&format!("data sync failed: {error:#}"));
+            ui::err(&format!("data sync failed: {error:#}"));
             ExitCode::FAILURE
         }
     }
@@ -405,8 +465,11 @@ fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
 fn remote_summary(report: &DownloadReport) -> String {
     if report.published {
         format!(
-            "downloaded {} files ({} bytes, reused {}); current now points at releases/{}",
-            report.downloaded_files, report.downloaded_bytes, report.reused_files, report.release
+            "downloaded {} files ({}, reused {}); current now points at releases/{}",
+            report.downloaded_files,
+            ui::format_bytes(report.downloaded_bytes),
+            report.reused_files,
+            report.release
         )
     } else {
         format!(
@@ -424,55 +487,72 @@ fn no_systemd(to: &str) -> String {
 }
 
 /// Asks systemd to reload `service` when it is running, and says what happened.
-fn reload(systemctl: &str, service: &str) -> String {
+fn reload(systemctl: &str, service: &str) -> (bool, String) {
     let running = std::process::Command::new(systemctl)
         .args(["is-active", "--quiet", service])
         .status();
     if matches!(&running, Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
-        return no_systemd("to load the new release");
+        return (false, no_systemd("to load the new release"));
     }
     if !running.is_ok_and(|status| status.success()) {
-        return format!(
-            "{service} isn't running under systemd, so it will load the new release when it starts"
+        return (
+            false,
+            format!(
+                "{service} isn't running under systemd, so it will load the new release when it starts"
+            ),
         );
     }
     match std::process::Command::new(systemctl)
         .args(["reload", service])
         .status()
     {
-        Ok(status) if status.success() => format!("asked {service} to load the new release"),
-        _ => format!(
-            "couldn't reload {service}; run `systemctl reload {service}` to load the new release"
+        Ok(status) if status.success() => {
+            (true, format!("asked {service} to load the new release"))
+        }
+        _ => (
+            false,
+            format!(
+                "couldn't reload {service}; run `systemctl reload {service}` to load the new release"
+            ),
         ),
     }
 }
 
 /// Asks systemd to restart `service` when it is running, so it states the new coverage.
-fn restart_for_coverage(systemctl: &str, service: &str) -> String {
+fn restart_for_coverage(systemctl: &str, service: &str) -> (bool, String) {
     let done = std::process::Command::new(systemctl)
         .args(["try-restart", service])
         .status();
     if matches!(&done, Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
-        return no_systemd("so it states the new coverage");
+        return (false, no_systemd("so it states the new coverage"));
     }
     if done.is_ok_and(|status| status.success()) {
-        format!("restarted {service}, if it was running, so it states the new coverage")
+        (
+            true,
+            format!("restarted {service}, if it was running, so it states the new coverage"),
+        )
     } else {
-        format!(
-            "couldn't restart {service}; run `systemctl restart {service}` to state the new coverage"
+        (
+            false,
+            format!(
+                "couldn't restart {service}; run `systemctl restart {service}` to state the new coverage"
+            ),
         )
     }
 }
 
 /// Restarts a unit that serves data from `current`, and says what happened.
-fn restart(unit: &str) -> String {
+fn restart(unit: &str) -> (bool, String) {
     match std::process::Command::new("systemctl")
         .args(["restart", unit])
         .status()
     {
-        Ok(status) if status.success() => format!("restarted {unit} on the new release"),
-        _ => format!(
-            "couldn't restart {unit}; run `systemctl restart {unit}` to serve the new release"
+        Ok(status) if status.success() => (true, format!("restarted {unit} on the new release")),
+        _ => (
+            false,
+            format!(
+                "couldn't restart {unit}; run `systemctl restart {unit}` to serve the new release"
+            ),
         ),
     }
 }
@@ -507,10 +587,11 @@ mod tests {
 
     #[test]
     fn without_systemd_it_says_to_restart_the_server() {
-        for said in [
+        for (ok, said) in [
             super::reload("wayline-no-such-program", "wayline"),
             super::restart_for_coverage("wayline-no-such-program", "wayline"),
         ] {
+            assert!(!ok);
             assert!(said.starts_with("restart the server"), "{said}");
             assert!(!said.contains("systemctl"), "{said}");
         }

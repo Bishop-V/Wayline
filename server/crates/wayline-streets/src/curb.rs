@@ -2,10 +2,10 @@
 //! a stretch has a sidewalk is decided along it, one step after another.
 
 use crate::{
-    SIDEWALK, Ways,
+    Footing, SIDEWALK, Ways,
     plane::{
-        Cutter, Line, Near, Point, Shape, along, dot, length, line_length, nearest, sub, thinned,
-        unit,
+        Cutter, Line, Near, Point, Shape, along, cross, crossing_at, dot, length, line_length,
+        nearest, sub, thinned, unit,
     },
 };
 
@@ -19,10 +19,14 @@ const USUAL: f64 = 6.5;
 const WIDEST: f64 = 12.5;
 /// The drawn road may cover a mapped sidewalk by this much.
 const COVERED: f64 = 3.0;
+/// A bike path this far inside the roadbed edge still reaches onto the land side of the curb.
+const CYCLE_INSIDE: f64 = 0.35;
 /// A gap this short in a sidewalk is a gap in the map.
 const SHORT_GAP: f64 = 9.0;
 /// A block's corner has a sidewalk when the curb on both sides does and this little is between.
 const CORNER_GAP: f64 = 26.0;
+/// And when this little is between and a crosswalk lands on it.
+const CROSSED_CORNER: f64 = 40.0;
 /// The longest step aside in a curb.
 const JOG: f64 = 12.0;
 /// Two lines this close are one sidewalk.
@@ -33,6 +37,37 @@ const TO_CROSSWALK: f64 = 14.0;
 const PAST: usize = 2;
 /// A change of surface shorter than this is a slip of the map's lines.
 const SHORT_SURFACE: usize = 5;
+
+/// Whether a stretch of curb that turns this much is a block's corner.
+fn is_corner(land: f64, road: f64) -> bool {
+    land - road > 0.6 && road < 1.2
+}
+
+/// Whether a bike path runs between `from` and `to`.
+fn cycle_between(from: Point, to: Point, cycles: &Near) -> bool {
+    let step = sub(to, from);
+    let dist = length(step);
+    let Some(dir) = unit(step) else {
+        return false;
+    };
+    let mid = along(from, step, 0.5);
+    cycles.around(mid, dist / 2.0 + 1.0).any(|(a, b, _)| {
+        unit(sub(*b, *a)).is_some_and(|way| cross(dir, way).abs() >= 0.4)
+            && crossing_at(&[from, to], &[*a, *b]).is_some()
+    })
+}
+
+/// Whether a bike path separates point `p` from a curb segment `[c0, c1]` at `curb`.
+fn separated_by_cycle(curb: Point, c0: Point, c1: Point, p: Point, cycles: &Near) -> bool {
+    let Some(heading) = unit(sub(c1, c0)) else {
+        return false;
+    };
+    let land = [heading[1], -heading[0]];
+    if dot(sub(p, curb), land) <= -CYCLE_INSIDE {
+        return false;
+    }
+    cycle_between(along(curb, land, -CYCLE_INSIDE), p, cycles)
+}
 
 /// The mapped sidewalks, filed by place.
 pub(crate) struct Walks {
@@ -143,17 +178,28 @@ impl Curbs {
             near.add_line(ring, at);
             near.add(ring[ring.len() - 1], ring[0], at);
         }
+        let mut cycles = Near::default();
+        for path in ways
+            .paths
+            .iter()
+            .filter(|path| path.footing == Footing::Cycle)
+        {
+            cycles.add_line(&path.line, 0);
+        }
         let rings: Vec<Line> = road.iter().flatten().map(|ring| steps(ring)).collect();
-        let rings: Vec<Ring<'_>> = rings.iter().map(|ring| Ring::new(ring, openings)).collect();
+        let rings: Vec<Ring<'_>> = rings
+            .iter()
+            .map(|ring| Ring::new(ring, openings, &walks.near, &near, &cycles))
+            .collect();
         let mut marks: Vec<Marks> = rings
             .iter()
-            .map(|ring| ring.walk(&walks.near, &near))
+            .map(|ring| ring.walk(&walks.near, &near, &cycles))
             .collect();
-        let mut curbs = Self::of(ways, &rings, &marks, near);
+        let mut curbs = Self::of(ways, &rings, &marks, near, &cycles);
         let cut = curbs.cut_corners(&rings, &mut marks);
         let carried = curbs.carry(&rings, &mut marks, landings);
         if cut || !carried.is_empty() {
-            curbs = Self::of(ways, &rings, &marks, curbs.near);
+            curbs = Self::of(ways, &rings, &marks, curbs.near, &cycles);
         }
         curbs.carried = carried;
         curbs
@@ -173,13 +219,32 @@ impl Curbs {
     }
     /// Carries sidewalks on to the landings. Those that got one.
     fn carry(&self, rings: &[Ring<'_>], marks: &mut [Marks], landings: &[Point]) -> Vec<Point> {
+        let ring = |landing| near_at(&self.near, landing, STEP);
         let carried = landings.iter().copied().filter(|&landing| {
-            near_at(&self.near, landing, STEP)
-                .is_some_and(|ring| rings[ring].carry_to(landing, &mut marks[ring]))
+            ring(landing).is_some_and(|ring| rings[ring].carry_to(landing, &mut marks[ring]))
         });
-        carried.collect()
+        let mut carried: Vec<Point> = carried.collect();
+        // Then the corners that a crosswalk still lands on without a sidewalk. Each crosswalk on
+        // such a corner counts, though the first one has it paved.
+        let bare: Vec<Point> = landings
+            .iter()
+            .copied()
+            .filter(|&landing| {
+                ring(landing).is_some_and(|ring| rings[ring].is_bare(landing, &marks[ring]))
+            })
+            .collect();
+        for &landing in &bare {
+            if let Some(ring) = ring(landing) {
+                rings[ring].pave_corner(landing, &mut marks[ring]);
+            }
+        }
+        let paved = bare.into_iter().filter(|&landing| {
+            ring(landing).is_some_and(|ring| !rings[ring].is_bare(landing, &marks[ring]))
+        });
+        carried.extend(paved);
+        carried
     }
-    fn of(ways: &Ways, rings: &[Ring<'_>], marks: &[Marks], near: Near) -> Self {
+    fn of(ways: &Ways, rings: &[Ring<'_>], marks: &[Marks], near: Near, cycles: &Near) -> Self {
         let each = rings.iter().zip(marks);
         let runs: Vec<Run> = each.flat_map(|(ring, has)| ring.runs(has)).collect();
         let mut walked = Near::default();
@@ -194,7 +259,7 @@ impl Curbs {
             carried: Vec::new(),
         };
         let lines = ways.sidewalks.iter().map(|walk| &walk.line);
-        curbs.elsewhere = lines.flat_map(|line| curbs.away(line)).collect();
+        curbs.elsewhere = lines.flat_map(|line| curbs.away(line, cycles)).collect();
         curbs
     }
 
@@ -219,12 +284,13 @@ impl Curbs {
     }
 
     /// The parts of a mapped sidewalk that no curb has taken, each led to the curb it leaves.
-    fn away(&self, line: &Line) -> Vec<Line> {
+    fn away(&self, line: &Line, cycles: &Near) -> Vec<Line> {
         let mut parts: Vec<Line> = Vec::new();
         let mut part: Line = Vec::new();
         let mut last: Option<Point> = None;
-        let mut close = |part: &mut Line, end: Option<Point>| {
-            if line_length(part) > 3.0 {
+        let mut any_taken = false;
+        let close = |parts: &mut Vec<Line>, part: &mut Line, end: Option<Point>, least: f64| {
+            if line_length(part) > least {
                 part.extend(end);
                 parts.push(std::mem::take(part));
             } else {
@@ -237,25 +303,42 @@ impl Curbs {
             let mut k = if i == 0 { 0.0 } else { 1.0 };
             while k <= count {
                 let p = along(s[0], span, k / count);
-                let taken = self.near.nearest(p, WIDEST).is_some_and(|(_, d, _)| {
-                    self.walked
-                        .nearest(p, WIDEST)
-                        .is_some_and(|(_, w, _)| w < d + 1.0)
+                let nearest_curb = self.near.nearest(p, WIDEST);
+                let nearest_walked = self.walked.nearest(p, WIDEST);
+                let taken = nearest_curb.is_some_and(|(curb, d, (c0, c1, _))| {
+                    nearest_walked.is_some_and(|(at, w, (w0, w1, _))| {
+                        w < d + 1.0
+                            && !separated_by_cycle(curb, *c0, *c1, p, cycles)
+                            && !separated_by_cycle(at, *w0, *w1, p, cycles)
+                    })
                 });
                 if taken {
-                    let at = self.walked.nearest(p, WIDEST).map(|(at, _, _)| at);
-                    close(&mut part, at);
+                    any_taken = true;
+                    let at = nearest_walked.map(|(at, _, _)| at);
+                    let end = at.filter(|&at| {
+                        part.last()
+                            .is_none_or(|&prev| !cycle_between(at, prev, cycles))
+                    });
+                    close(&mut parts, &mut part, end, 3.0);
                     last = at;
                 } else {
-                    if part.is_empty() {
-                        part.extend(last.take());
+                    if part.is_empty()
+                        && let Some(at) = last.take()
+                        && !cycle_between(at, p, cycles)
+                    {
+                        part.push(at);
                     }
                     part.push(p);
                 }
                 k += 1.0;
             }
         }
-        close(&mut part, None);
+        close(
+            &mut parts,
+            &mut part,
+            None,
+            if any_taken { 3.0 } else { 0.5 },
+        );
         parts
     }
 
@@ -331,7 +414,13 @@ fn blocks(marks: &[bool]) -> Vec<(usize, usize)> {
 }
 
 impl<'a> Ring<'a> {
-    fn new(points: &'a Line, openings: &[(Line, f64)]) -> Self {
+    fn new(
+        points: &'a Line,
+        openings: &[(Line, f64)],
+        walks: &Near,
+        curbs: &Near,
+        cycles: &Near,
+    ) -> Self {
         let n = points.len();
         let heading = (0..n)
             .map(|i| unit(sub(points[(i + 1) % n], points[i])).unwrap_or([1.0, 0.0]))
@@ -344,10 +433,51 @@ impl<'a> Ring<'a> {
         ring.shut = (0..n)
             .map(|i| {
                 let p = ring.middle(i);
-                openings.iter().any(|(line, half)| {
+                let at_opening = openings.iter().any(|(line, half)| {
                     line.windows(2)
                         .any(|s| nearest(p, s[0], s[1]).1 < half + 0.6)
-                })
+                });
+                if at_opening {
+                    return true;
+                }
+                let heading = ring.heading[i];
+                let land = [heading[1], -heading[0]];
+                let cycle_out = cycles
+                    .around(p, USUAL)
+                    .filter_map(|(a, b, _)| {
+                        let (at, distance) = nearest(p, *a, *b);
+                        let to = sub(at, p);
+                        let out = dot(to, land);
+                        let parallel =
+                            unit(sub(*b, *a)).is_some_and(|way| dot(way, heading).abs() >= 0.7);
+                        if !parallel
+                            || !(-CYCLE_INSIDE..=USUAL).contains(&out)
+                            || dot(to, heading).abs() > 1.2
+                        {
+                            return None;
+                        }
+                        let reach = distance - 1.5;
+                        if out > 1.0 && reach > 0.0 && curbs.nearest(at, reach).is_some() {
+                            return None;
+                        }
+                        Some(out)
+                    })
+                    .min_by(f64::total_cmp);
+                let Some(cycle_out) = cycle_out else {
+                    return false;
+                };
+                let walk_inside = cycle_out > 1.0
+                    && walks.around(p, cycle_out).any(|(a, b, _)| {
+                        let (at, _) = nearest(p, *a, *b);
+                        let to = sub(at, p);
+                        let out = dot(to, land);
+                        let parallel =
+                            unit(sub(*b, *a)).is_some_and(|way| dot(way, heading).abs() >= 0.75);
+                        parallel
+                            && (-COVERED..=cycle_out - 0.8).contains(&out)
+                            && dot(to, heading).abs() <= 1.2
+                    });
+                !walk_inside
             })
             .collect();
         ring
@@ -375,7 +505,7 @@ impl<'a> Ring<'a> {
     }
 
     /// What lies on the land side of one step.
-    fn beside(&self, i: usize, mapped: &Near, curbs: &Near) -> Beside {
+    fn beside(&self, i: usize, mapped: &Near, curbs: &Near, cycles: &Near) -> Beside {
         let (p, heading) = (self.middle(i), self.heading[i]);
         let (land, bends) = ([heading[1], -heading[0]], self.bends(i));
         let mut best = Beside::Nothing;
@@ -395,6 +525,9 @@ impl<'a> Ring<'a> {
             if out > 1.0 && reach > 0.0 && curbs.nearest(at, reach).is_some() {
                 continue;
             }
+            if out > -CYCLE_INSIDE && cycle_between(along(p, land, -CYCLE_INSIDE), at, cycles) {
+                continue;
+            }
             if parallel && distance <= USUAL {
                 return Beside::Near;
             }
@@ -403,13 +536,10 @@ impl<'a> Ring<'a> {
         best
     }
 
-    /// Whether a gap in the sidewalk is only a gap in the map.
-    fn is_filled(&self, gap: (usize, usize)) -> bool {
-        let (n, (first, size)) = (self.len(), gap);
-        if size == n {
-            return false;
-        }
-        // Turning toward the land is a block's corner; turning toward the road is a road's end.
+    /// How far a stretch turns toward the land and toward the road. Turning toward the land is a
+    /// block's corner; turning toward the road is a road's end.
+    fn turns(&self, (first, size): (usize, usize)) -> (f64, f64) {
+        let n = self.len();
         let (mut land, mut road) = (0.0, 0.0);
         for k in 0..=size {
             let angle = turn(
@@ -419,9 +549,46 @@ impl<'a> Ring<'a> {
             land -= angle.min(0.0);
             road += angle.max(0.0);
         }
+        (land, road)
+    }
+
+    /// Whether the curb has no sidewalk where a crosswalk lands.
+    fn is_bare(&self, landing: Point, has: &Marks) -> bool {
+        self.step_at(landing, STEP).is_some_and(|at| !has[at])
+    }
+
+    /// Where a crosswalk lands on a block's corner and the curb on both sides of it has a
+    /// sidewalk, the whole corner has one. Says whether that was so.
+    fn pave_corner(&self, landing: Point, has: &mut Marks) -> bool {
+        let n = self.len();
+        let Some(at) = self.step_at(landing, STEP) else {
+            return false;
+        };
+        let gaps: Marks = has.iter().map(|h| !h).collect();
+        let around = |&(first, size): &(usize, usize)| (at + n - first) % n < size;
+        let Some(gap) = blocks(&gaps).into_iter().find(around) else {
+            return false;
+        };
+        let (land, road) = self.turns(gap);
+        let open = (0..gap.1).all(|k| !self.shut[(gap.0 + k) % n]);
+        let paved = open && gap.1 < n && self.measure(gap) <= CROSSED_CORNER;
+        if paved && is_corner(land, road) {
+            self.mark(has, gap);
+            return true;
+        }
+        false
+    }
+
+    /// Whether a gap in the sidewalk is only a gap in the map.
+    fn is_filled(&self, gap: (usize, usize)) -> bool {
+        let (n, (first, size)) = (self.len(), gap);
+        if size == n {
+            return false;
+        }
+        let (land, road) = self.turns((first, size));
         let long = self.measure(gap);
         let short = long <= SHORT_GAP && road - land < 1.2;
-        let corner = long <= CORNER_GAP && land - road > 0.6 && road < 1.2;
+        let corner = long <= CORNER_GAP && is_corner(land, road);
         // Where the street changes width the curb steps aside and goes on the same way.
         let jog = long <= JOG && (land - road).abs() < 0.5;
         short || corner || jog
@@ -504,12 +671,12 @@ impl<'a> Ring<'a> {
     }
 
     /// Which steps have a sidewalk.
-    fn walk(&self, mapped: &Near, curbs: &Near) -> Marks {
+    fn walk(&self, mapped: &Near, curbs: &Near, cycles: &Near) -> Marks {
         let n = self.len();
         let state: Vec<Beside> = (0..n)
             .map(|i| match self.shut[i] {
                 true => Beside::Nothing,
-                false => self.beside(i, mapped, curbs),
+                false => self.beside(i, mapped, curbs, cycles),
             })
             .collect();
         let mut has: Marks = vec![false; n];

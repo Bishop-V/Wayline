@@ -218,6 +218,11 @@ pub fn sync(plan: &Plan, stages: &[&dyn Stage]) -> anyhow::Result<Report> {
                 "the extract {} isn't there; set data.extract to a .osm.pbf file",
                 path.display()
             );
+            let display = path.display().to_string();
+            crate::progress::emit(crate::progress::Event::StepDone {
+                label: "Using local extract",
+                detail: Some(&display),
+            });
             path.clone()
         }
         Extract::Url(url) => {
@@ -258,8 +263,16 @@ pub fn sync(plan: &Plan, stages: &[&dyn Stage]) -> anyhow::Result<Report> {
 
     let id = release_id(&releases, &fingerprint);
     let release = releases.join(&id);
+    crate::progress::emit(crate::progress::Event::StepStart {
+        label: "Publishing release",
+        detail: Some(&id),
+    });
     write_release(&release, &id, &fingerprint, stages, &context)?;
     point_current_at(&plan.folder, &id)?;
+    crate::progress::emit(crate::progress::Event::StepDone {
+        label: "Published release",
+        detail: Some(&id),
+    });
     tracing::info!(release = id, "current now points at the new release");
     let removed = prune(&plan.folder, plan.keep_releases, &id)?;
     Ok(Report {

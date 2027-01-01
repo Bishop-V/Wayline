@@ -181,6 +181,7 @@ test('everything you board or ride from is a square badge, and other places keep
     assert.equal(shape(kind), 'badge', kind);
   }
   assert.equal(shape('parking'), 'parking');
+  assert.equal(shape('parking_entrance'), 'parking');
   for (const kind of ['cafe', 'bicycle', 'fitness_centre', 'marina']) assert.equal(shape(kind), 'pin', kind);
 });
 
@@ -204,4 +205,12 @@ test('an information point is a small round badge centred on its place, and a re
   const [selected] = pins.pinFeatures({ ...only, selectedKey: 'd' }, 'dark', () => 1).features;
   assert.match(selected.properties.icon, /:selected:information:/);
   assert.deepEqual(selected.properties.iconOffset, [0, 0]);
+});
+
+test('a pin never renders a category subtitle without its title', () => {
+  const shop = { id: 'pois:5', name: '', point: [-114.08, 51.03] as [number, number], kind: 'clothes' };
+  const unnamed = frame({ pins: [{ id: 'e', place: shop, x: 20, y: 20, label: { side: 'right', text: '', detail: 'Clothing store' } }] });
+  const [feature] = pins.pinFeatures(unnamed, 'light', () => 1).features;
+  assert.equal(feature.properties.name, '');
+  assert.equal(feature.properties.detail, '');
 });
