@@ -1,0 +1,61 @@
+name: Broken input
+
+# Sends broken search text, route requests, ids and map tile addresses to a server started here on the made-up demo
+# town, never to a live site, and broken files and links to the app's readers. Weekly and by hand, and on pull
+# requests that change the check itself. Not a required check.
+on:
+  schedule:
+    - cron: '23 5 * * 2'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: The number the broken input is made from. A failed run names its own, to repeat it.
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/broken-input.yml
+      - tests/broken-input/**
+      - tests/broken-input.test.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: broken-input-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  broken-input:
+    name: Broken input
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # A new one each week, so more gets tried over time.
+      BROKEN_INPUT_SEED: ${{ inputs.seed || github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the pinned Rust toolchain
+        working-directory: server
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: browser-checks
+      - name: Build the server program
+        working-directory: server
+        run: cargo build -p wayline-server
+      - run: npm ci
+      - name: Build the web app for a server with its own map data
+        run: npm run build
+        env:
+          WAYLINE_DATA: server
+          WAYLINE_BASEMAP: world
+      - name: Broken files and links
+        run: node --test --test-reporter=spec tests/broken-input.test.ts
+      - name: Broken requests to the server
+        if: ${{ !cancelled() }}
+        run: node tests/broken-input/server.mjs

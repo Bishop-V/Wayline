@@ -39,8 +39,11 @@ async function passOn({ site, kept }, request, url, response) {
   } catch { response.headersSent ? response.destroy() : response.writeHead(502).end(); }
 }
 
-/** Serves a build under the site's own path, and the site's answer for whatever the build doesn't have. */
-export async function serveBuild(folder, site, { kept } = {}) {
+/**
+ * Serves a build under the site's own path, and the site's answer for whatever the build doesn't have. `answer` gives
+ * that answer some other way, such as from frozen data.
+ */
+export async function serveBuild(folder, site, { kept, answer = (request, url, response) => passOn({ site, kept }, request, url, response) } = {}) {
   const root = resolve(folder);
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
@@ -52,7 +55,7 @@ export async function serveBuild(folder, site, { kept } = {}) {
     }
     // The site's own street tiles would hide what the build does, so the build works streets out itself.
     if (url.pathname.startsWith(site.pathname + 'maps/streets/')) { response.writeHead(404).end(); return; }
-    await passOn({ site, kept }, request, url, response);
+    await answer(request, url, response);
   });
   await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });
   return { server, address: `http://127.0.0.1:${server.address().port}${site.pathname}` };
