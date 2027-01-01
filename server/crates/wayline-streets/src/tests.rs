@@ -356,7 +356,11 @@ fn an_island_that_two_crosswalks_come_to_is_paved_all_over() {
     ways.crossings.push(crosswalk([[0.0, -18.0], [0.0, -7.0]]));
     assert!(!paved(&shapes(&ways), 0.0, 0.0));
     ways.crossings.push(crosswalk([[18.0, 0.0], [7.0, 0.0]]));
-    assert!(paved(&shapes(&ways), 0.0, 0.0));
+    let drawn = shapes(&ways);
+    assert!(paved(&drawn, 0.0, 0.0));
+    // With a lowered kerb where each comes to it.
+    let kerbs = Cutter::new(&drawn.kerb);
+    assert!(kerbs.holds([0.0, -6.8]) && kerbs.holds([6.8, 0.0]));
 }
 
 #[test]
@@ -382,7 +386,7 @@ fn a_lane_in_a_loop_is_not_cut_where_another_meets_it() {
         [0.0, 5.0],
         [0.0, 0.0],
     ];
-    let lanes = super::ended(&Ways {
+    let (lanes, _) = super::ended(&Ways {
         lanes: vec![lane(&ring), lane(&[[-30.0, 5.0], [0.0, 5.0]])],
         ..Ways::default()
     });
@@ -1094,8 +1098,25 @@ fn a_lane_into_another_sticks_nothing_out_and_has_round_corners() {
     // Nothing beyond the far side of the T, and its inner corners are filled.
     assert!(!ground.holds([0.0, 2.8]));
     assert!(ground.holds([2.9, -2.9]) && ground.holds([-2.9, -2.9]));
-    // A dead end is still square, half a width past its line.
-    assert!(ground.holds([32.0, 2.0]));
+    // A dead end is round, half a width past its line.
+    assert!(ground.holds([32.0, 0.0]) && !ground.holds([32.0, 2.0]));
+}
+
+#[test]
+fn a_lane_that_stops_at_a_building_stays_square() {
+    let ways = Ways {
+        lanes: vec![lane(&[[-30.0, 0.0], [30.0, 0.0]])],
+        buildings: vec![vec![
+            [32.5, -5.0],
+            [40.0, -5.0],
+            [40.0, 5.0],
+            [32.5, 5.0],
+            [32.5, -5.0],
+        ]],
+        ..Ways::default()
+    };
+    let ground = Cutter::new(&shapes(&ways).lane);
+    assert!(ground.holds([32.0, 2.0]) && !ground.holds([-32.0, 2.0]));
 }
 
 #[test]
