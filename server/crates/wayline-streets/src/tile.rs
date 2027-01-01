@@ -1,10 +1,14 @@
 //! Reads the streets out of the basemap's vector tiles and writes the shapes as one.
 
 use crate::{
-    Area, Crossing, Deck, Edge, Footing, Line, Named, Path, Point, Shape, Shapes, Street, Styled,
-    Walk, Ways,
+    Area, Crossing, Deck, Edge, Footing, Line, Named, Path, Point, SURFACE, Shape, Shapes, Street,
+    Styled, Walk, Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
-    plane::{Cutter, Measured, dot, intersection, ring_area, sub, union, unit},
+    plane::{
+        Cutter, Measured, cross, crossing_at, dot, intersection, length, ring_area, sub, union,
+        unit,
+    },
+    rail::Rails,
     shade::shaded,
 };
 
@@ -192,6 +196,9 @@ fn class(feature: &FeatureIn<'_>) -> Option<(&'static str, u8)> {
 fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
     let (bridge, tunnel) = (feature.has("is_bridge"), feature.has("is_tunnel"));
     if let Some((class, rank)) = class(feature) {
+        if feature.has("name") {
+            ways.street_names.push(feature.text("name").to_owned());
+        }
         let width = frame.pixels(class);
         let street = Street { line, width };
         let lane = class == "service";
@@ -208,8 +215,15 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
         }
         return;
     }
-    if !tunnel && feature.text("kind") == "rail" {
-        ways.below.push(line);
+    if feature.text("kind") == "rail" {
+        if !tunnel {
+            ways.below.push(line.clone());
+        }
+        let detail = feature.text("kind_detail");
+        let under = feature.negative("layer") || (detail == "subway" && !bridge);
+        if !tunnel && !under && detail != "tram" {
+            ways.rail_lines.push(line);
+        }
         return;
     }
     if tunnel || feature.text("kind") != "path" {
@@ -237,6 +251,15 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
         "sidewalk" => ways.sidewalks.push(Walk { line, surface }),
         "crossing" => ways.crossings.push(Crossing { line, style: None }),
         detail => {
+            let mut line = line;
+            let oneway = match feature.text("oneway") {
+                "yes" => true,
+                "-1" => {
+                    line.reverse();
+                    true
+                }
+                _ => false,
+            };
             let footing = match detail {
                 "footway" | "pedestrian" => Footing::Foot,
                 "steps" => Footing::Steps,
@@ -248,9 +271,28 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
                 line,
                 footing,
                 surface: None,
+                oneway: oneway && footing == Footing::Cycle,
+                paint: None,
             });
         }
     }
+}
+
+/// What a bike path's words say to the map, as properties of its line.
+fn looks(words: Option<&str>) -> impl Iterator<Item = (&str, &str)> {
+    let said = |word| match word {
+        "split" => Some(("split", "yes")),
+        "lane" => Some(("lane", "yes")),
+        "shared" | "lines" => None,
+        word => Some(match word.strip_prefix(SURFACE) {
+            Some(made) => ("surface", made),
+            None => ("colour", word),
+        }),
+    };
+    words
+        .into_iter()
+        .flat_map(|words| words.split(' '))
+        .filter_map(said)
 }
 
 /// Writes one tile, a layer at a time.
@@ -317,10 +359,16 @@ impl Writer {
             }
         }
     }
-    /// The straight flights of stairs, for the treads drawn across them.
-    fn treads(&self, layer: &mut LayerOut, stairs: &Line, said: &Said<'_>) {
-        for flight in flights(stairs) {
-            self.line(layer, &flight, said);
+    /// The straight flights of each of some stairs, for the treads drawn across them, bare where
+    /// they meet each other.
+    fn treads(&self, layer: &mut LayerOut, stairs: &[(&Line, Vec<(&'static str, &str)>)]) {
+        let lines: Vec<&Line> = stairs.iter().map(|(line, _)| *line).collect();
+        for (at, (line, said)) in stairs.iter().enumerate() {
+            let others = lines.iter().enumerate().filter(|(other, _)| *other != at);
+            let meets = meetings(line, others.map(|(_, other)| *other));
+            for flight in flights(line, &meets) {
+                self.line(layer, &flight, said);
+            }
         }
     }
 
@@ -346,24 +394,54 @@ const TURN: f64 = 0.6;
 /// The treads stop this far short of a turn, which leaves a plain landing.
 const LANDING: f64 = 1.1;
 
-/// The straight flights of a line of stairs, each cut back from the turns at its ends. Marks drawn
-/// across a line shear round a corner and lie over each other.
-fn flights(line: &Line) -> Vec<Line> {
-    let along = Measured::new(line);
-    let mut cuts = vec![0.0];
-    cuts.extend(turns(line).map(|at| along.at[at]));
-    cuts.push(along.total());
-    let landing = |at: usize| {
-        if at > 0 && at + 1 < cuts.len() {
-            LANDING
-        } else {
-            0.0
-        }
-    };
-    (1..cuts.len())
-        .map(|end| along.between(cuts[end - 1] + landing(end - 1), cuts[end] - landing(end)))
-        .filter(|flight| flight.len() >= 2)
+/// Where a step of some stairs meets a step of others at an angle: how far along the first, and how
+/// much is left plain on each side of there, which is more where they meet aslant.
+fn meeting(own: &[Point], other: &[Point]) -> Option<(f64, f64)> {
+    let way = unit(sub(own[1], own[0]))?;
+    let their = unit(sub(other[1], other[0]))?;
+    // One that goes straight on from another keeps its treads.
+    let straight = dot(way, their).abs();
+    if straight > TURN.cos() {
+        return None;
+    }
+    let at = crossing_at(own, other)?;
+    let reach = LANDING * (1.0 + straight) / cross(way, their).abs();
+    Some((length(sub(at, own[0])), reach))
+}
+
+/// Where `stairs` cross or meet other stairs, along them.
+fn meetings<'a>(stairs: &Line, others: impl Iterator<Item = &'a Line>) -> Vec<(f64, f64)> {
+    let along = Measured::new(stairs);
+    let others: Vec<&[Point]> = others.flat_map(|other| other.windows(2)).collect();
+    let steps = stairs.windows(2).zip(&along.at);
+    steps
+        .flat_map(|(own, from)| {
+            let met = others.iter().filter_map(move |other| meeting(own, other));
+            met.map(move |(far, reach)| (from + far, reach))
+        })
         .collect()
+}
+
+/// The straight flights of a line of stairs, each cut back from the turns at its ends and from
+/// where it meets another. Marks drawn across a line shear round a corner and lie over each other.
+fn flights(line: &Line, meets: &[(f64, f64)]) -> Vec<Line> {
+    let along = Measured::new(line);
+    let mut bare: Vec<(f64, f64)> = turns(line)
+        .map(|at| (along.at[at], LANDING))
+        .chain(meets.iter().copied())
+        .map(|(at, reach)| (at - reach, at + reach))
+        .collect();
+    bare.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut from: f64 = 0.0;
+    let mut out = Vec::new();
+    for (start, end) in bare.into_iter().chain([(f64::INFINITY, f64::INFINITY)]) {
+        if start > from {
+            out.push(along.between(from, start));
+        }
+        from = from.max(end);
+    }
+    out.retain(|flight| flight.len() >= 2);
+    out
 }
 
 /// The points where the stairs turn: at once from the side before, or bit by bit since the last
@@ -388,6 +466,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     for (name, areas) in [
         ("road", &shapes.road),
         ("lane", &shapes.lane),
+        ("bump", &shapes.bump),
         ("passage", &shapes.passage),
         ("mouth", &shapes.mouth),
         ("kerb", &shapes.kerb),
@@ -412,6 +491,11 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
         }
     });
+    tile.layer("name_clear", |tile, layer| {
+        for [x, y] in &shapes.name_clear {
+            tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
+        }
+    });
     tile.layer("sidewalk", |tile, layer| {
         for part in &shapes.sidewalk {
             tile.areas(layer, &part.of, &style(part.style.as_deref()));
@@ -430,11 +514,14 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     });
     tile.layer("path_name", |tile, layer| {
         for path in &shapes.path_name {
-            let said: Vec<(&str, &str)> = path
+            let mut said: Vec<(&str, &str)> = path
                 .said
                 .iter()
+                .filter(|(key, _)| key != "is_bridge")
                 .map(|(key, value)| (key.as_str(), value.as_str()))
                 .collect();
+            // The map places these before it holds names off the ground under them.
+            said.extend(path.bridge.then_some(("is_bridge", "1")));
             tile.line(layer, &path.line, &said);
         }
     });
@@ -456,8 +543,14 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             .iter()
             .map(|path| (path, Some(("end", "yes"))));
         for (path, end) in lines.chain(ends) {
-            let mut said = style(path.footing.style()).to_vec();
-            said.extend(path.surface.as_deref().map(|of| ("surface", of)));
+            let mut said = style(path.footing.style());
+            if let Some(surface) = &path.surface {
+                said.push(("surface", surface));
+            }
+            if path.oneway {
+                said.push(("oneway", "yes"));
+            }
+            said.extend(looks(path.paint.as_deref()));
             said.extend(end);
             tile.line(layer, &path.line, &said);
         }
@@ -468,10 +561,14 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         }
     });
     tile.layer("path_treads", |tile, layer| {
-        let stairs = shapes.path.iter().map(|path| (path, path.footing.style()));
-        for (path, on) in stairs.filter(|(_, on)| *on == Some("steps")) {
-            tile.treads(layer, &path.line, &style(on));
-        }
+        let stairs = shapes
+            .path
+            .iter()
+            .filter(|path| path.footing == Footing::Steps);
+        let stairs: Vec<_> = stairs
+            .map(|path| (&path.line, style(path.footing.style())))
+            .collect();
+        tile.treads(layer, &stairs);
     });
     tile.layer("cycle", |tile, layer| {
         let [bridge, low] = &shapes.bridge_cycle;
@@ -481,8 +578,13 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
         };
         of(&shapes.cycle, None);
+        of(&shapes.cycle_curb, Some("curb"));
         of(bridge, Some("bridge"));
         of(low, Some("low"));
+        let [split, split_bridge, split_low] = &shapes.splits;
+        of(split, Some("split"));
+        of(split_bridge, Some("split_bridge"));
+        of(split_low, Some("split_low"));
     });
     // Whole, so a crosswalk's stripes start from its curb in every tile that holds it.
     tile.layer("crossing", |tile, layer| {
@@ -494,6 +596,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
         }
     });
+    rails(&mut tile, &shapes.rails);
     tile.layer("span", |tile, layer| {
         for span in shapes.span.iter().filter(|span| span.is_drawn()) {
             let mut said = vec![("level", span.level())];
@@ -512,6 +615,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             said.extend(path.low.then_some(("level", "low")));
             said.extend(path.railed.then_some(("rail", "1")));
             said.extend(path.flat.then_some(("flat", "1")));
+            said.extend(looks(path.paint.as_deref()));
             tile.line(layer, &path.line, &said);
         }
     });
@@ -525,11 +629,18 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         }
     });
     tile.layer("walkway_treads", |tile, layer| {
-        let stairs = shapes.walkway.iter();
-        for path in stairs.filter(|path| path.kind.as_deref() == Some("steps")) {
-            let mut said = style(path.kind.as_deref()).to_vec();
-            said.extend(path.low.then_some(("level", "low")));
-            tile.treads(layer, &path.line, &said);
+        // Those on low bridges are apart from those over them.
+        for low in [false, true] {
+            let stairs = shapes.walkway.iter();
+            let stairs: Vec<_> = stairs
+                .filter(|path| path.kind.as_deref() == Some("steps") && path.low == low)
+                .map(|path| {
+                    let mut said = style(path.kind.as_deref());
+                    said.extend(path.low.then_some(("level", "low")));
+                    (&path.line, said)
+                })
+                .collect();
+            tile.treads(layer, &stairs);
         }
     });
     let spans = shapes.span.iter().filter(|span| span.is_drawn());
@@ -565,6 +676,64 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     tile.out
 }
 
+/// The tracks' layers. A track has a line down its middle and its two rails.
+fn rails(tile: &mut Writer, rails: &Rails) {
+    let areas = [
+        ("rail_bank", &rails.bank[0]),
+        ("rail_shade", &rails.bank[1]),
+        ("rail_bed", &rails.bed[0]),
+        ("rail_yard", &rails.bed[1]),
+        ("rail_bridge", &rails.bridge),
+    ];
+    for (name, shapes) in areas {
+        tile.layer(name, |tile, layer| tile.areas(layer, shapes, &[]));
+    }
+    for (name, tracks) in [
+        ("rail_line", &rails.track[0]),
+        ("rail_bridge_line", &rails.track[1]),
+    ] {
+        tile.layer(name, |tile, layer| {
+            for (line, gauge) in tracks {
+                tile.line(layer, line, &[("middle", "1")]);
+                for side in [-gauge / 2.0, gauge / 2.0] {
+                    tile.line(layer, &beside(line, side), &[]);
+                }
+            }
+        });
+    }
+    for (name, lines) in [
+        ("rail_bridge_side", &rails.bridge_edge),
+        ("rail_tunnel", &rails.tunnel),
+        ("rail_plain", &rails.plain),
+    ] {
+        tile.layer(name, |tile, layer| {
+            for line in lines {
+                tile.line(layer, line, &[]);
+            }
+        });
+    }
+}
+
+/// A line `by` metres to the left of another, or to the right when it is negative.
+fn beside(line: &[Point], by: f64) -> Line {
+    let normal = |a: Point, b: Point| unit(sub(b, a)).map(|[x, y]| [-y, x]);
+    let at = |i: usize| {
+        let before = i.checked_sub(1).and_then(|h| normal(line[h], line[i]));
+        let after = line.get(i + 1).and_then(|j| normal(line[i], *j));
+        let [x, y] = match (before, after) {
+            (Some(a), Some(b)) => {
+                // Along the corner's middle, far enough that both sides keep their distance.
+                let sum = [a[0] + b[0], a[1] + b[1]];
+                let long = (sum[0] * a[0] + sum[1] * a[1]).max(0.5);
+                [sum[0] / long, sum[1] / long]
+            }
+            (one, other) => one.or(other).unwrap_or_default(),
+        };
+        [line[i][0] + x * by, line[i][1] + y * by]
+    };
+    (0..line.len()).map(at).collect()
+}
+
 fn numeral(number: u8) -> &'static str {
     const NUMERALS: [&str; 17] = [
         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
@@ -574,21 +743,38 @@ fn numeral(number: u8) -> &'static str {
 
 #[cfg(test)]
 mod flight_tests {
-    use super::flights;
+    use super::meetings;
+    use crate::Line;
+
+    fn flights(line: &Line) -> Vec<Line> {
+        super::flights(line, &[])
+    }
 
     #[test]
     fn stairs_that_turn_a_corner_are_two_flights_with_a_landing_between() {
-        let flights = flights(&vec![[0.0, 0.0], [0.0, 5.0], [6.0, 5.0]]);
-        assert_eq!(flights.len(), 2);
-        assert!((flights[0][flights[0].len() - 1][1] - 3.9).abs() < 0.01);
-        assert!((flights[1][0][0] - 1.1).abs() < 0.01);
+        let cut = flights(&vec![[0.0, 0.0], [0.0, 5.0], [6.0, 5.0]]);
+        assert_eq!(cut.len(), 2);
+        assert!((cut[0][cut[0].len() - 1][1] - 3.9).abs() < 0.01);
+        assert!((cut[1][0][0] - 1.1).abs() < 0.01);
         // A gentle bend is one flight, to its ends.
         let gentle = vec![[0.0, 0.0], [0.0, 5.0], [1.0, 9.0]];
-        assert_eq!(super::flights(&gentle), vec![gentle.clone()]);
+        assert_eq!(flights(&gentle), vec![gentle.clone()]);
         // The same turns get their landings from either end.
         let mut bent = vec![[0.0, 0.0], [10.0, 0.0], [20.0, 5.0], [30.0, 0.0]];
-        assert_eq!(super::flights(&bent).len(), 2);
+        assert_eq!(flights(&bent).len(), 2);
         bent.reverse();
-        assert_eq!(super::flights(&bent).len(), 2);
+        assert_eq!(flights(&bent).len(), 2);
+    }
+
+    #[test]
+    fn stairs_that_cross_share_a_plain_landing() {
+        let (up, over) = (vec![[0.0, -5.0], [0.0, 5.0]], vec![[-5.0, 0.0], [5.0, 0.0]]);
+        let cut = super::flights(&up, &meetings(&up, [&over].into_iter()));
+        assert_eq!(cut.len(), 2);
+        assert!((cut[0][cut[0].len() - 1][1] + 1.1).abs() < 0.01);
+        assert!((cut[1][0][1] - 1.1).abs() < 0.01);
+        // One that goes straight on from it keeps its treads to the end.
+        let on = vec![[0.0, 5.0], [0.0, 10.0]];
+        assert!(meetings(&up, [&on].into_iter()).is_empty());
     }
 }

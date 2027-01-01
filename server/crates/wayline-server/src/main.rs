@@ -23,7 +23,7 @@ use crate::cli::{areas, data, doctor, init, say, show, update};
 
 /// Sets up, checks and runs a Wayline server.
 #[derive(Debug, Parser)]
-#[command(name = "wayline", version, about)]
+#[command(name = "wayline", version, about, styles = cli::ui::clap_styles())]
 struct Args {
     /// The settings file. Without it, `./wayline.toml` is used if it exists, then
     /// `/etc/wayline/wayline.toml`, and otherwise every setting is at its default.
@@ -125,7 +125,9 @@ async fn main() -> ExitCode {
                 wayline_server::API_VERSION
             ));
             if version.check {
+                let spinner = cli::ui::Spinner::start("Checking for newer release");
                 let found = update::check(update::releases_url().as_deref()).await;
+                spinner.clear();
                 show(&format!("{}\n", found.message()));
             }
             return ExitCode::SUCCESS;
@@ -149,19 +151,23 @@ async fn main() -> ExitCode {
     data::coverage_from_areas(&mut settings);
 
     match command {
-        Command::Check => match build_modules(&mut settings, &Shared::new(), true).await {
-            Ok(_) => {
-                say(&match &path {
-                    Some(path) => format!("{} is valid", path.display()),
-                    None => "no settings file, and the defaults are valid".to_owned(),
-                });
-                ExitCode::SUCCESS
+        Command::Check => {
+            let spinner = cli::ui::Spinner::start("Checking settings");
+            match build_modules(&mut settings, &Shared::new(), true).await {
+                Ok(_) => {
+                    let message = match &path {
+                        Some(path) => format!("{} is valid", path.display()),
+                        None => "no settings file, and the defaults are valid".to_owned(),
+                    };
+                    spinner.finish_ok(message, None);
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    spinner.finish_err("Settings check failed", Some(&error.to_string()));
+                    ExitCode::from(2)
+                }
             }
-            Err(error) => {
-                say(&error.to_string());
-                ExitCode::from(2)
-            }
-        },
+        }
         Command::Doctor => doctor::run(settings, path.as_deref()).await,
         Command::Data(DataCommand::Sync(sync)) => {
             data::run(&settings.data, &settings.update.service, &sync)

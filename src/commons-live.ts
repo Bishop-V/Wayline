@@ -4,7 +4,7 @@
 // cookies or referrer, and only run for places linked to Wikidata or places this browser uploaded to.
 import contribute from '../config/contribute.json';
 import { commonsKey, commonsPhoto, validWikidata } from './commons-file';
-import { rememberedUploads } from './commons-upload';
+import { rememberedUploads } from './uploaded-photos';
 import { isNamedArea } from './place-description';
 import { placePhotos, serverPlaceId } from './places';
 import type { Place, PlacePhoto, Point } from './places';

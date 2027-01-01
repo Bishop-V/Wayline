@@ -171,6 +171,21 @@ fn write_ids(path: &Path, bounds: [f64; 4], tiles: BTreeMap<u64, Vec<u8>>) -> st
     std::fs::write(path, archive)
 }
 
+/// Writes an archive with an empty tile in each of these columns and rows at `zoom`.
+///
+/// # Errors
+///
+/// When the file can't be written.
+pub fn write_cells(
+    path: &Path,
+    bounds: [f64; 4],
+    zoom: u8,
+    cells: &[(u32, u32)],
+) -> std::io::Result<()> {
+    let tiles = cells.iter().map(|(x, y)| (tile_id(zoom, *x, *y), vec![0]));
+    write_ids(path, bounds, tiles.collect())
+}
+
 /// Writes an archive whose metadata lists only these layers, with no tiles.
 ///
 /// # Errors

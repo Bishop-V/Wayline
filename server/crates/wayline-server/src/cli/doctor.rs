@@ -78,6 +78,7 @@ impl Finding {
 }
 
 pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode {
+    let spinner = super::ui::Spinner::start("Checking settings");
     let mut findings = vec![match path {
         Some(path) => Finding::new(
             Level::Ok,
@@ -89,6 +90,7 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
         ),
     }];
     findings.extend(review(&settings));
+    spinner.set_label("Checking modules");
     match build_modules(&mut settings, &Shared::new(), true).await {
         Ok(modules) => {
             findings.extend(check_coverage(&settings, &modules.coverage()));
@@ -104,30 +106,82 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
         }
         Err(error) => findings.push(Finding::new(Level::Problem, error.to_string())),
     }
+    spinner.set_label("Checking data");
     findings.extend(review_data(&settings.data));
+    spinner.set_label("Checking running server");
     findings.push(check_running(settings.server.listen, &settings.server.identity.id).await);
+    spinner.set_label("Checking for newer release");
     findings.push(newer_release().await);
+    spinner.clear();
 
+    let style = super::ui::Style::stdout();
     let mut text = String::new();
+    let (mut ok_count, mut warn_count, mut problem_count) = (0_usize, 0_usize, 0_usize);
+    if style.color {
+        text.push_str(&format!(
+            "{} {}\n\n",
+            style.cyan_bold("wayline"),
+            style.bold("doctor")
+        ));
+    }
     for finding in &findings {
         let label = match finding.level {
-            Level::Ok => "ok",
-            Level::Warning => "warning",
-            Level::Problem => "problem",
+            Level::Ok => {
+                ok_count += 1;
+                if style.color {
+                    style.green("✓ ok     ")
+                } else {
+                    "ok".to_owned()
+                }
+            }
+            Level::Warning => {
+                warn_count += 1;
+                if style.color {
+                    style.yellow("! warning")
+                } else {
+                    "warning".to_owned()
+                }
+            }
+            Level::Problem => {
+                problem_count += 1;
+                if style.color {
+                    style.red_bold("✗ problem")
+                } else {
+                    "problem".to_owned()
+                }
+            }
         };
-        text.push_str(&format!("{label}: {}\n", finding.message));
+        if style.color {
+            text.push_str(&format!("  {label}  {}\n", finding.message));
+        } else {
+            text.push_str(&format!("{label}: {}\n", finding.message));
+        }
+    }
+    if style.color {
+        let summary = format!(
+            "{ok_count} ok · {warn_count} warning{} · {problem_count} problem{}",
+            if warn_count == 1 { "" } else { "s" },
+            if problem_count == 1 { "" } else { "s" },
+        );
+        text.push_str(&format!("\n  {}\n", style.dim(&summary)));
     }
     let id = &settings.server.identity.id;
     if !is_test_id(id) {
-        text.push_str(&format!(
-            "\nOnce the server is public, this shows what apps see:\n  curl https://{id}{SERVER_DOCUMENT}\n"
-        ));
+        let cmd = format!("curl https://{id}{SERVER_DOCUMENT}");
+        if style.color {
+            text.push_str(&format!(
+                "\n  {}\n    {}\n",
+                style.dim("Once the server is public, this shows what apps see:"),
+                style.cyan(&cmd)
+            ));
+        } else {
+            text.push_str(&format!(
+                "\nOnce the server is public, this shows what apps see:\n  {cmd}\n"
+            ));
+        }
     }
     show(&text);
-    if findings
-        .iter()
-        .any(|finding| finding.level == Level::Problem)
-    {
+    if problem_count > 0 {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

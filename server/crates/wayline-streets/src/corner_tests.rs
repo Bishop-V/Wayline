@@ -1,6 +1,11 @@
 //! Where one lane on a bridge meets another: at a corner, at a change of width, or beside it.
 
-use crate::{Deck, Shapes, Street, Ways, deck::Edge, plane::nearest, shapes};
+use crate::{
+    Deck, Shapes, Street, Ways,
+    deck::Edge,
+    plane::{Cutter, nearest},
+    shapes,
+};
 
 fn wide(line: &[[f64; 2]], width: f64) -> Deck {
     Deck {
@@ -124,4 +129,105 @@ fn copies_of_a_lane_keep_one_edge_along_each_side() {
     ]);
     assert!((-25..=25).all(|x| edged(&drawn, f64::from(x), -2.34)));
     assert!((-25..=25).all(|x| edged(&drawn, f64::from(x), 2.36)));
+}
+
+#[test]
+fn a_lane_leaving_a_street_end_sideways_makes_one_square_corner() {
+    let street = |line: &[[f64; 2]], width| Street {
+        line: line.to_vec(),
+        width,
+    };
+    let drawn = shapes(&Ways {
+        streets: vec![street(&[[-30.0, 0.0], [0.0, 0.0]], 7.0)],
+        lanes: vec![street(&[[0.0, 0.0], [0.0, 20.0]], 4.7)],
+        ..Ways::default()
+    });
+    let road = Cutter::new(&drawn.road);
+    // The street reaches the lane's far side, and no farther.
+    assert!(road.holds([1.8, -2.5]));
+    assert!(!road.holds([3.2, -2.5]));
+}
+
+#[test]
+fn a_street_end_is_one_whether_its_lines_come_twice_or_cut() {
+    let street = |line: &[[f64; 2]], width| Street {
+        line: line.to_vec(),
+        width,
+    };
+    let end = street(&[[-30.0, 0.0], [0.0, 0.0]], 7.0);
+    let road = |streets, lanes| {
+        let drawn = shapes(&Ways {
+            streets,
+            lanes,
+            ..Ways::default()
+        });
+        Cutter::new(&drawn.road).holds([1.8, -2.5])
+    };
+    // The same street from two tiles still ends there.
+    let lane = street(&[[0.0, 0.0], [0.0, 20.0]], 4.7);
+    assert!(road(vec![end.clone(), end.clone()], vec![lane]));
+    // A lane that goes on past the end does not turn a corner there, in one line or two.
+    let whole = vec![street(&[[0.0, -20.0], [0.0, 20.0]], 4.7)];
+    let cut = vec![
+        street(&[[0.0, -20.0], [0.0, 0.0]], 4.7),
+        street(&[[0.0, 0.0], [0.0, 20.0]], 4.7),
+    ];
+    assert_eq!(road(vec![end.clone()], whole), road(vec![end], cut));
+}
+
+#[test]
+fn parking_beside_a_street_is_part_of_its_road() {
+    let bay = |y: f64| {
+        vec![
+            [-10.0, y],
+            [10.0, y],
+            [10.0, y + 2.5],
+            [-10.0, y + 2.5],
+            [-10.0, y],
+        ]
+    };
+    let drawn = shapes(&Ways {
+        streets: vec![Street {
+            line: vec![[-30.0, 0.0], [30.0, 0.0]],
+            width: 7.0,
+        }],
+        // One a little off the street's drawn edge, one far from any street.
+        bays: vec![bay(4.5), bay(30.0)],
+        ..Ways::default()
+    });
+    let road = Cutter::new(&drawn.road);
+    assert!(road.holds([0.0, 4.0]) && road.holds([0.0, 6.5]));
+    assert!(!road.holds([0.0, 8.0]) && !road.holds([0.0, 31.0]));
+    let walks = drawn.sidewalk.iter().flat_map(|walk| walk.of.clone());
+    assert!(!Cutter::new(&walks.collect::<Vec<_>>()).holds([0.0, 5.0]));
+}
+
+#[test]
+fn a_long_bay_joins_a_street_cut_into_short_pieces_and_a_service_road() {
+    let outline = vec![
+        [-20.0, 4.5],
+        [20.0, 4.5],
+        [20.0, 7.0],
+        [-20.0, 7.0],
+        [-20.0, 4.5],
+    ];
+    let line: Vec<_> = (0..=12)
+        .map(|k| [-30.0 + 5.0 * f64::from(k), 0.0])
+        .collect();
+    let street = Street { line, width: 7.0 };
+    for ways in [
+        Ways {
+            streets: vec![street.clone()],
+            bays: vec![outline.clone()],
+            ..Ways::default()
+        },
+        Ways {
+            lanes: vec![street.clone()],
+            bays: vec![outline.clone()],
+            ..Ways::default()
+        },
+    ] {
+        let road = Cutter::new(&shapes(&ways).road);
+        assert!(road.holds([17.0, 4.0]) && road.holds([-17.0, 4.0]) && road.holds([2.5, 5.5]));
+    }
 }

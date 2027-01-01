@@ -1,6 +1,7 @@
 /* The map: pins, dropped pin, controls, scale and credits. */
 
 .map-shell { position: absolute; inset: 0; background: var(--canvas); }
+.map-shell:has(#map[data-globe]) { background: #0b101b; }
 #map { position: absolute; inset: 0; z-index: 0; }
 /* Where the map would be, when it can't start (no-map.ts). Clear of the side panel, and its controls go away. */
 #map[data-renderer="none"] { display: grid; place-items: center; box-sizing: border-box; padding: 1rem 1rem 1rem calc(var(--map-content-left, 0px) + 1rem); text-align: center; }
