@@ -544,7 +544,12 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         }
     });
     tile.layer("path", |tile, layer| {
-        for path in &shapes.path {
+        let lines = shapes.path.iter().map(|path| (path, None));
+        let ends = shapes
+            .path_end
+            .iter()
+            .map(|path| (path, Some(("end", "yes"))));
+        for (path, end) in lines.chain(ends) {
             let mut said = style(path.footing.style());
             if let Some(surface) = &path.surface {
                 said.push(("surface", surface));
@@ -553,7 +558,13 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
                 said.push(("oneway", "yes"));
             }
             said.extend(looks(path.paint.as_deref()));
+            said.extend(end);
             tile.line(layer, &path.line, &said);
+        }
+    });
+    tile.layer("path_over", |tile, layer| {
+        for path in &shapes.path_over {
+            tile.line(layer, &path.line, &style(path.footing.style()));
         }
     });
     tile.layer("path_treads", |tile, layer| {

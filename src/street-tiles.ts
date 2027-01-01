@@ -3,7 +3,7 @@ import type { ExpressionSpecification, LayerSpecification, LineLayerSpecificatio
 import { bikeLaneArrowImage, bikeLaneImage, garageSignImage } from './ground-areas';
 import { bridgeEdgeWidth, footpathWidthBand } from './map-detail';
 import type { mapPalette } from './map-palette';
-import { surfaceLayers } from './path-style';
+import { surfaceLayers, surfaceColor } from './path-style';
 import { asset, serverData } from './region';
 
 /**
@@ -95,11 +95,16 @@ const bikeEdge = (palette: Palette): ExpressionSpecification => ['case', ['has',
  */
 export function pathLayers(
   id: string, layer: string, palette: Palette, of: ExpressionSpecification, { cycle, trail, steps, sidewalk = [] }: PathKinds,
+  marksEnds = false,
 ): LayerSpecification[] {
   const is = (kinds: string[]): ExpressionSpecification => ['in', ['get', 'style'], ['literal', kinds]];
   const width = (size: (width: number) => number) =>
     pathWidth((value) => ['case', is(trail), size(value * trailShare), size(value)] as unknown as number);
   const all = (cap: 'butt' | 'round', filter = of) => ({ layout: { 'line-join': 'round', 'line-cap': cap }, filter });
+  // Where the server marks where paths stop, only those ends are round and the rest meet square.
+  const ends: ExpressionSpecification = ['all', of, ['has', 'end']];
+  const rounded = (suffix: string, color: string, size: (value: number) => number) => (marksEnds
+    ? [line(`${id}_${suffix}`, layer, { 'line-color': color, 'line-width': width(size) }, all('round', ends))] : []);
   // A footbridge is its path, with a thin railing along each side: its edge, a little wider and darker.
   const bridge = layer === 'walkway';
   const railed: ExpressionSpecification = ['has', 'rail'];
@@ -117,9 +122,11 @@ export function pathLayers(
       'line-width': bridge ? pathWidth((value) => ['+', ['case', is(trail), value * trailShare, value], ['case', railed, 3, 1.2]] as unknown as number)
         : width((value) => value + 1.2),
     }, all('butt')),
-    line(id, layer, { 'line-color': ['case', is(cycle), bikeBand(palette), palette.footpathBand], 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', flat]] : of)),
+    ...rounded('end_edges', palette.sidewalkEdge, (value) => value + 1.2),
+    line(id, layer, { 'line-color': ['case', is(cycle), bikeBand(palette), palette.footpathBand], 'line-width': width((value) => value) }, all(marksEnds ? 'butt' : 'round', bridge ? ['all', of, ['!', flat]] : of)),
     // A footbridge's ends where the bridge does, with no round tip past its railings onto the path it leads to.
     ...(bridge ? [line(`${id}_flat`, layer, { 'line-color': ['case', is(cycle), bikeBand(palette), palette.footpathBand], 'line-width': width((value) => value) }, all('butt', ['all', of, flat]))] : []),
+    ...rounded('ends', palette.footpathBand, (value) => value),
     line(`${id}_dots`, layer, { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
       { ...all('round', ['all', of, ['!', is([...cycle, ...steps, ...sidewalk])]]), minzoom: 17.5 }),
     // Each flight on its own, so none turns a corner.
@@ -136,7 +143,18 @@ export function streetPathSurfaces(palette: Palette): LayerSpecification[] {
   const trail: ExpressionSpecification = ['==', ['get', 'style'], 'trail'];
   const width = (size: (width: number) => number) =>
     pathWidth((value) => ['case', trail, size(value * trailShare), size(value)] as unknown as number);
-  return surfaceLayers(line('path_surface', 'path', {}, { filter: ['has', 'surface'] }) as LineLayerSpecification, palette, width);
+  const made = line('path_surface', 'path', {}, { filter: ['has', 'surface'] }) as LineLayerSpecification;
+  const layout = (cap: 'butt' | 'round', filter: ExpressionSpecification) => ({ layout: { 'line-join': 'round', 'line-cap': cap }, filter });
+  // Where a path with no surface of its own goes on past one that has it, a piece of it lies over what joins it there.
+  const beside = (id: string, paint: Record<string, unknown>, extra: object) => line(id, 'path_over', paint, extra);
+  return [
+    ...surfaceLayers(made, palette, width, 'butt'),
+    line('path_surface_ends', 'path', { 'line-color': surfaceColor(palette), 'line-width': width((value) => value) },
+      layout('round', ['all', ['has', 'surface'], ['has', 'end']])),
+    beside('path_over', { 'line-color': palette.footpathBand, 'line-width': width((value) => value) }, layout('butt', ['literal', true])),
+    beside('path_over_dots', { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
+      { ...layout('round', ['!=', ['get', 'style'], 'cycle']), minzoom: 17.5 }),
+  ];
 }
 
 /** How the server names the kinds of the paths on bridges. */
@@ -202,7 +220,7 @@ export function streetCycleMarkLayer(): LayerSpecification {
 
 /** Paths, which lie under the streets and sidewalks they lead to. */
 export function streetPathLayers(palette: Palette): LayerSpecification[] {
-  return pathLayers('street_paths', 'path', palette, ['!=', ['get', 'style'], 'cycle'], { cycle: ['cycle'], trail: ['trail'], steps: ['steps'] });
+  return pathLayers('street_paths', 'path', palette, ['!=', ['get', 'style'], 'cycle'], { cycle: ['cycle'], trail: ['trail'], steps: ['steps'] }, true);
 }
 
 const joint = (id: string, color: string | ExpressionSpecification, filter: ExpressionSpecification) =>

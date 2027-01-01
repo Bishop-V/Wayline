@@ -505,7 +505,7 @@ fn a_bike_path_that_slants_onto_a_street_stops_at_its_edge() {
             ],
             footing: Footing::Cycle,
             surface: None,
-            oneway: true,
+            oneway: false,
             paint: None,
         }],
         ..Ways::default()
@@ -516,4 +516,102 @@ fn a_bike_path_that_slants_onto_a_street_stops_at_its_edge() {
         .flat_map(|path| path.line.iter())
         .any(|p| p[1] > -5.0);
     assert!(!drawn_in_road);
+}
+
+#[test]
+fn paths_that_go_on_are_one_line_and_only_an_end_that_stops_is_marked() {
+    let foot = |line: &[Point]| Path {
+        line: line.to_vec(),
+        footing: Footing::Foot,
+        surface: None,
+        oneway: false,
+        paint: None,
+    };
+    let mut ways = Ways {
+        // Mapped in two parts, round a corner.
+        paths: vec![
+            foot(&[[0.0, 0.0], [20.0, 0.0]]),
+            foot(&[[20.0, 0.0], [20.0, 20.0]]),
+        ],
+        ..Ways::default()
+    };
+    let drawn = shapes(&ways);
+    assert_eq!(drawn.path.len(), 1);
+    assert_eq!(drawn.path_end.len(), 2);
+    // A third comes off the middle of the first: its far end stops, and no other does anew.
+    ways.paths = vec![
+        foot(&[[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]]),
+        foot(&[[10.0, 0.0], [10.0, 20.0]]),
+    ];
+    let mut ends: Vec<Point> = shapes(&ways)
+        .path_end
+        .iter()
+        .map(|end| end.line[0])
+        .collect();
+    ends.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    assert_eq!(ends, [[0.0, 0.0], [10.0, 20.0], [20.0, 0.0]]);
+}
+
+#[test]
+fn a_raised_path_reaches_the_sidewalk_drawn_for_the_one_it_is_mapped_onto() {
+    // Mapped 6.4 m out from the curb, where the sidewalk is drawn, and met aslant.
+    let (half, out) = (5.0, 5.0 + 6.4);
+    let drawn = shapes(&Ways {
+        streets: vec![crate::Street {
+            line: vec![[-60.0, 0.0], [60.0, 0.0]],
+            width: half * 2.0,
+        }],
+        sidewalks: vec![crate::Walk {
+            line: vec![[-60.0, out], [60.0, out]],
+            surface: None,
+        }],
+        walkways: vec![crate::Styled {
+            of: vec![[17.3, out + 10.0], [0.0, out]],
+            style: Some("footway".to_owned()),
+        }],
+        ..Ways::default()
+    });
+    let [walkway] = &drawn.walkway[..] else {
+        panic!("one walkway");
+    };
+    let nearest = walkway.line.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+    assert!(nearest < half + crate::SIDEWALK, "{nearest}");
+}
+
+#[test]
+fn only_a_plain_path_that_goes_on_lies_over_a_gravel_one_that_meets_it() {
+    // One path goes through and the other ends on the middle of it.
+    let through = [[0.0, 0.0], [20.0, 0.0], [40.0, 0.0]];
+    let ending = [[20.0, 0.0], [20.0, 20.0]];
+    let drawn = |plain: &[Point], gravel: &[Point]| {
+        let foot = |line: &[Point]| Path {
+            line: line.to_vec(),
+            footing: Footing::Foot,
+            surface: None,
+            oneway: false,
+            paint: None,
+        };
+        shapes(&Ways {
+            paths: vec![foot(plain), foot(gravel)],
+            surfaced_paths: vec![crate::Styled {
+                of: gravel.to_vec(),
+                style: Some("gravel".to_owned()),
+            }],
+            ..Ways::default()
+        })
+    };
+    // Gravel ends on a plain path: a short piece of the plain one goes over its end.
+    let over = drawn(&through, &ending).path_over;
+    let [piece] = &over[..] else {
+        panic!("one piece, not {over:?}");
+    };
+    assert!((line_length(&piece.line) - 2.4).abs() < 0.2, "{piece:?}");
+    assert!(
+        piece
+            .line
+            .iter()
+            .all(|p| p[1] == 0.0 && (p[0] - 20.0).abs() < 1.5)
+    );
+    // A plain path ends on a gravel one: nothing goes over, so it stops at the gravel's edge.
+    assert!(drawn(&ending, &through).path_over.is_empty());
 }
