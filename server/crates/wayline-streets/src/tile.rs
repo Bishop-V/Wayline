@@ -1,13 +1,14 @@
 //! Reads the streets out of the basemap's vector tiles and writes the shapes as one.
 
 use crate::{
-    Area, Crossing, Deck, Edge, Footing, Line, Named, Path, Point, Shape, Shapes, Street, Styled,
-    Walk, Ways,
+    Area, Crossing, Deck, Edge, Footing, Line, Named, Path, Point, SURFACE, Shape, Shapes, Street,
+    Styled, Walk, Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
     plane::{
         Cutter, Measured, cross, crossing_at, dot, intersection, length, ring_area, sub, union,
         unit,
     },
+    rail::Rails,
     shade::shaded,
 };
 
@@ -195,6 +196,9 @@ fn class(feature: &FeatureIn<'_>) -> Option<(&'static str, u8)> {
 fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
     let (bridge, tunnel) = (feature.has("is_bridge"), feature.has("is_tunnel"));
     if let Some((class, rank)) = class(feature) {
+        if feature.has("name") {
+            ways.street_names.push(feature.text("name").to_owned());
+        }
         let width = frame.pixels(class);
         let street = Street { line, width };
         let lane = class == "service";
@@ -211,8 +215,15 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
         }
         return;
     }
-    if !tunnel && feature.text("kind") == "rail" {
-        ways.below.push(line);
+    if feature.text("kind") == "rail" {
+        if !tunnel {
+            ways.below.push(line.clone());
+        }
+        let detail = feature.text("kind_detail");
+        let under = feature.negative("layer") || (detail == "subway" && !bridge);
+        if !tunnel && !under && detail != "tram" {
+            ways.rail_lines.push(line);
+        }
         return;
     }
     if tunnel || feature.text("kind") != "path" {
@@ -240,6 +251,15 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
         "sidewalk" => ways.sidewalks.push(Walk { line, surface }),
         "crossing" => ways.crossings.push(Crossing { line, style: None }),
         detail => {
+            let mut line = line;
+            let oneway = match feature.text("oneway") {
+                "yes" => true,
+                "-1" => {
+                    line.reverse();
+                    true
+                }
+                _ => false,
+            };
             let footing = match detail {
                 "footway" | "pedestrian" => Footing::Foot,
                 "steps" => Footing::Steps,
@@ -251,9 +271,28 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
                 line,
                 footing,
                 surface: None,
+                oneway: oneway && footing == Footing::Cycle,
+                paint: None,
             });
         }
     }
+}
+
+/// What a bike path's words say to the map, as properties of its line.
+fn looks(words: Option<&str>) -> impl Iterator<Item = (&str, &str)> {
+    let said = |word| match word {
+        "split" => Some(("split", "yes")),
+        "lane" => Some(("lane", "yes")),
+        "shared" | "lines" => None,
+        word => Some(match word.strip_prefix(SURFACE) {
+            Some(made) => ("surface", made),
+            None => ("colour", word),
+        }),
+    };
+    words
+        .into_iter()
+        .flat_map(|words| words.split(' '))
+        .filter_map(said)
 }
 
 /// Writes one tile, a layer at a time.
@@ -427,6 +466,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     for (name, areas) in [
         ("road", &shapes.road),
         ("lane", &shapes.lane),
+        ("bump", &shapes.bump),
         ("passage", &shapes.passage),
         ("mouth", &shapes.mouth),
         ("kerb", &shapes.kerb),
@@ -451,6 +491,11 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
         }
     });
+    tile.layer("name_clear", |tile, layer| {
+        for [x, y] in &shapes.name_clear {
+            tile.line(layer, &[[*x, *y], [*x + 0.5, *y]], &[]);
+        }
+    });
     tile.layer("sidewalk", |tile, layer| {
         for part in &shapes.sidewalk {
             tile.areas(layer, &part.of, &style(part.style.as_deref()));
@@ -469,11 +514,14 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     });
     tile.layer("path_name", |tile, layer| {
         for path in &shapes.path_name {
-            let said: Vec<(&str, &str)> = path
+            let mut said: Vec<(&str, &str)> = path
                 .said
                 .iter()
+                .filter(|(key, _)| key != "is_bridge")
                 .map(|(key, value)| (key.as_str(), value.as_str()))
                 .collect();
+            // The map places these before it holds names off the ground under them.
+            said.extend(path.bridge.then_some(("is_bridge", "1")));
             tile.line(layer, &path.line, &said);
         }
     });
@@ -494,6 +542,10 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             if let Some(surface) = &path.surface {
                 said.push(("surface", surface));
             }
+            if path.oneway {
+                said.push(("oneway", "yes"));
+            }
+            said.extend(looks(path.paint.as_deref()));
             tile.line(layer, &path.line, &said);
         }
     });
@@ -515,8 +567,13 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
         };
         of(&shapes.cycle, None);
+        of(&shapes.cycle_curb, Some("curb"));
         of(bridge, Some("bridge"));
         of(low, Some("low"));
+        let [split, split_bridge, split_low] = &shapes.splits;
+        of(split, Some("split"));
+        of(split_bridge, Some("split_bridge"));
+        of(split_low, Some("split_low"));
     });
     // Whole, so a crosswalk's stripes start from its curb in every tile that holds it.
     tile.layer("crossing", |tile, layer| {
@@ -528,6 +585,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             }
         }
     });
+    rails(&mut tile, &shapes.rails);
     tile.layer("span", |tile, layer| {
         for span in shapes.span.iter().filter(|span| span.is_drawn()) {
             let mut said = vec![("level", span.level())];
@@ -546,6 +604,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             said.extend(path.low.then_some(("level", "low")));
             said.extend(path.railed.then_some(("rail", "1")));
             said.extend(path.flat.then_some(("flat", "1")));
+            said.extend(looks(path.paint.as_deref()));
             tile.line(layer, &path.line, &said);
         }
     });
@@ -604,6 +663,64 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         }
     });
     tile.out
+}
+
+/// The tracks' layers. A track has a line down its middle and its two rails.
+fn rails(tile: &mut Writer, rails: &Rails) {
+    let areas = [
+        ("rail_bank", &rails.bank[0]),
+        ("rail_shade", &rails.bank[1]),
+        ("rail_bed", &rails.bed[0]),
+        ("rail_yard", &rails.bed[1]),
+        ("rail_bridge", &rails.bridge),
+    ];
+    for (name, shapes) in areas {
+        tile.layer(name, |tile, layer| tile.areas(layer, shapes, &[]));
+    }
+    for (name, tracks) in [
+        ("rail_line", &rails.track[0]),
+        ("rail_bridge_line", &rails.track[1]),
+    ] {
+        tile.layer(name, |tile, layer| {
+            for (line, gauge) in tracks {
+                tile.line(layer, line, &[("middle", "1")]);
+                for side in [-gauge / 2.0, gauge / 2.0] {
+                    tile.line(layer, &beside(line, side), &[]);
+                }
+            }
+        });
+    }
+    for (name, lines) in [
+        ("rail_bridge_side", &rails.bridge_edge),
+        ("rail_tunnel", &rails.tunnel),
+        ("rail_plain", &rails.plain),
+    ] {
+        tile.layer(name, |tile, layer| {
+            for line in lines {
+                tile.line(layer, line, &[]);
+            }
+        });
+    }
+}
+
+/// A line `by` metres to the left of another, or to the right when it is negative.
+fn beside(line: &[Point], by: f64) -> Line {
+    let normal = |a: Point, b: Point| unit(sub(b, a)).map(|[x, y]| [-y, x]);
+    let at = |i: usize| {
+        let before = i.checked_sub(1).and_then(|h| normal(line[h], line[i]));
+        let after = line.get(i + 1).and_then(|j| normal(line[i], *j));
+        let [x, y] = match (before, after) {
+            (Some(a), Some(b)) => {
+                // Along the corner's middle, far enough that both sides keep their distance.
+                let sum = [a[0] + b[0], a[1] + b[1]];
+                let long = (sum[0] * a[0] + sum[1] * a[1]).max(0.5);
+                [sum[0] / long, sum[1] / long]
+            }
+            (one, other) => one.or(other).unwrap_or_default(),
+        };
+        [line[i][0] + x * by, line[i][1] + y * by]
+    };
+    (0..line.len()).map(at).collect()
 }
 
 fn numeral(number: u8) -> &'static str {

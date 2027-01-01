@@ -25,6 +25,8 @@ const CYCLE_INSIDE: f64 = 0.35;
 const SHORT_GAP: f64 = 9.0;
 /// A block's corner has a sidewalk when the curb on both sides does and this little is between.
 const CORNER_GAP: f64 = 26.0;
+/// And when this little is between and a crosswalk lands on it.
+const CROSSED_CORNER: f64 = 40.0;
 /// The longest step aside in a curb.
 const JOG: f64 = 12.0;
 /// Two lines this close are one sidewalk.
@@ -35,6 +37,11 @@ const TO_CROSSWALK: f64 = 14.0;
 const PAST: usize = 2;
 /// A change of surface shorter than this is a slip of the map's lines.
 const SHORT_SURFACE: usize = 5;
+
+/// Whether a stretch of curb that turns this much is a block's corner.
+fn is_corner(land: f64, road: f64) -> bool {
+    land - road > 0.6 && road < 1.2
+}
 
 /// Whether a bike path runs between `from` and `to`.
 fn cycle_between(from: Point, to: Point, cycles: &Near) -> bool {
@@ -212,11 +219,30 @@ impl Curbs {
     }
     /// Carries sidewalks on to the landings. Those that got one.
     fn carry(&self, rings: &[Ring<'_>], marks: &mut [Marks], landings: &[Point]) -> Vec<Point> {
+        let ring = |landing| near_at(&self.near, landing, STEP);
         let carried = landings.iter().copied().filter(|&landing| {
-            near_at(&self.near, landing, STEP)
-                .is_some_and(|ring| rings[ring].carry_to(landing, &mut marks[ring]))
+            ring(landing).is_some_and(|ring| rings[ring].carry_to(landing, &mut marks[ring]))
         });
-        carried.collect()
+        let mut carried: Vec<Point> = carried.collect();
+        // Then the corners that a crosswalk still lands on without a sidewalk. Each crosswalk on
+        // such a corner counts, though the first one has it paved.
+        let bare: Vec<Point> = landings
+            .iter()
+            .copied()
+            .filter(|&landing| {
+                ring(landing).is_some_and(|ring| rings[ring].is_bare(landing, &marks[ring]))
+            })
+            .collect();
+        for &landing in &bare {
+            if let Some(ring) = ring(landing) {
+                rings[ring].pave_corner(landing, &mut marks[ring]);
+            }
+        }
+        let paved = bare.into_iter().filter(|&landing| {
+            ring(landing).is_some_and(|ring| !rings[ring].is_bare(landing, &marks[ring]))
+        });
+        carried.extend(paved);
+        carried
     }
     fn of(ways: &Ways, rings: &[Ring<'_>], marks: &[Marks], near: Near, cycles: &Near) -> Self {
         let each = rings.iter().zip(marks);
@@ -262,8 +288,9 @@ impl Curbs {
         let mut parts: Vec<Line> = Vec::new();
         let mut part: Line = Vec::new();
         let mut last: Option<Point> = None;
-        let mut close = |part: &mut Line, end: Option<Point>| {
-            if line_length(part) > 3.0 {
+        let mut any_taken = false;
+        let close = |parts: &mut Vec<Line>, part: &mut Line, end: Option<Point>, least: f64| {
+            if line_length(part) > least {
                 part.extend(end);
                 parts.push(std::mem::take(part));
             } else {
@@ -286,12 +313,13 @@ impl Curbs {
                     })
                 });
                 if taken {
+                    any_taken = true;
                     let at = nearest_walked.map(|(at, _, _)| at);
                     let end = at.filter(|&at| {
                         part.last()
                             .is_none_or(|&prev| !cycle_between(at, prev, cycles))
                     });
-                    close(&mut part, end);
+                    close(&mut parts, &mut part, end, 3.0);
                     last = at;
                 } else {
                     if part.is_empty()
@@ -305,7 +333,12 @@ impl Curbs {
                 k += 1.0;
             }
         }
-        close(&mut part, None);
+        close(
+            &mut parts,
+            &mut part,
+            None,
+            if any_taken { 3.0 } else { 0.5 },
+        );
         parts
     }
 
@@ -503,13 +536,10 @@ impl<'a> Ring<'a> {
         best
     }
 
-    /// Whether a gap in the sidewalk is only a gap in the map.
-    fn is_filled(&self, gap: (usize, usize)) -> bool {
-        let (n, (first, size)) = (self.len(), gap);
-        if size == n {
-            return false;
-        }
-        // Turning toward the land is a block's corner; turning toward the road is a road's end.
+    /// How far a stretch turns toward the land and toward the road. Turning toward the land is a
+    /// block's corner; turning toward the road is a road's end.
+    fn turns(&self, (first, size): (usize, usize)) -> (f64, f64) {
+        let n = self.len();
         let (mut land, mut road) = (0.0, 0.0);
         for k in 0..=size {
             let angle = turn(
@@ -519,9 +549,46 @@ impl<'a> Ring<'a> {
             land -= angle.min(0.0);
             road += angle.max(0.0);
         }
+        (land, road)
+    }
+
+    /// Whether the curb has no sidewalk where a crosswalk lands.
+    fn is_bare(&self, landing: Point, has: &Marks) -> bool {
+        self.step_at(landing, STEP).is_some_and(|at| !has[at])
+    }
+
+    /// Where a crosswalk lands on a block's corner and the curb on both sides of it has a
+    /// sidewalk, the whole corner has one. Says whether that was so.
+    fn pave_corner(&self, landing: Point, has: &mut Marks) -> bool {
+        let n = self.len();
+        let Some(at) = self.step_at(landing, STEP) else {
+            return false;
+        };
+        let gaps: Marks = has.iter().map(|h| !h).collect();
+        let around = |&(first, size): &(usize, usize)| (at + n - first) % n < size;
+        let Some(gap) = blocks(&gaps).into_iter().find(around) else {
+            return false;
+        };
+        let (land, road) = self.turns(gap);
+        let open = (0..gap.1).all(|k| !self.shut[(gap.0 + k) % n]);
+        let paved = open && gap.1 < n && self.measure(gap) <= CROSSED_CORNER;
+        if paved && is_corner(land, road) {
+            self.mark(has, gap);
+            return true;
+        }
+        false
+    }
+
+    /// Whether a gap in the sidewalk is only a gap in the map.
+    fn is_filled(&self, gap: (usize, usize)) -> bool {
+        let (n, (first, size)) = (self.len(), gap);
+        if size == n {
+            return false;
+        }
+        let (land, road) = self.turns((first, size));
         let long = self.measure(gap);
         let short = long <= SHORT_GAP && road - land < 1.2;
-        let corner = long <= CORNER_GAP && land - road > 0.6 && road < 1.2;
+        let corner = long <= CORNER_GAP && is_corner(land, road);
         // Where the street changes width the curb steps aside and goes on the same way.
         let jog = long <= JOG && (land - road).abs() < 0.5;
         short || corner || jog

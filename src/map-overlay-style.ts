@@ -81,11 +81,19 @@ function transit(): Overlay {
 }
 
 function biking(): Overlay {
-  return { layers: [{ place: 'ground', spec: {
-    id: overlayId('biking'), type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: 10,
-    filter: ['==', ['get', 'kind_detail'], 'cycleway'], layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': '#1e7b34', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 10, 1, 16, 3.5, 19, 7] },
-  } }] };
+  return { layers: [
+    { place: 'ground', spec: {
+      id: overlayId('biking'), type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: 10,
+      filter: ['==', ['get', 'kind_detail'], 'cycleway'], layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#1e7b34', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 10, 1, 16, 3.5, 19, 7] },
+    } },
+    { place: 'ground', spec: {
+      // Matches streetMarkingsSource and streetMarkingsFetchZoom in street-markings.ts (avoid importing it into startup).
+      id: overlayId('biking-lanes'), type: 'line', source: 'street-markings', minzoom: 16.5,
+      filter: ['==', ['get', 'marking'], 'bike_lane'], layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#1e7b34', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 16.5, 2.5, 19, 5] },
+    } },
+  ] };
 }
 
 export const streetPhotoCredit = { credit: 'Street-level pictures from Panoramax', creditUrl: 'https://panoramax.fr/' };

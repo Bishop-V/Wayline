@@ -27,7 +27,7 @@ export const roadBands = {
 
 export const roadLabelSpacing = {
   major: { overview: 325, detail: 240 },
-  shield: { overview: 600, detail: 420 },
+  shield: { far: 220, overview: 360, detail: 340 },
 };
 
 export type WidthStops = readonly (readonly [zoom: number, width: number])[];
@@ -48,9 +48,11 @@ export const roadWidth = {
   tertiary: [[6, 0], [12, 1.2], [14, 2.6], [15, 4.2], [16, 12], [17, 30], [18, 60], [20, 240]],
   // Primary roads link towns across a province, so they show as thin lines from the overview, where the basemap first
   // carries them (zoom 7), instead of fading in with secondary roads.
-  primary: [[6, 0], [7, 0.6], [9, 1], [12, 1.9], [14, 3.8], [15, 5.7], [16, 13.5], [17, 30], [18, 60], [20, 240]],
-  // Motorways and trunk roads keep a clear width when zoomed out, so a highway reads as one unbroken line.
-  highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
+  primary: [[6, 0], [7, 0.45], [9, 0.9], [12, 1.9], [14, 3.8], [15, 5.7], [16, 13.5], [17, 30], [18, 60], [20, 240]],
+  // Trunk routes stay slimmer than motorways zoomed out so continental networks keep clear hierarchy.
+  trunk: [[5, 0.85], [7, 1.05], [9, 1.4], [12, 1.95], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
+  // Motorways keep a clear width when zoomed out without crowding borders and state labels.
+  highway: [[3, 0.45], [5, 1.0], [7, 1.35], [9, 1.65], [12, 2], [14, 4], [15, 6], [16, 14], [17, 31], [18, 62], [20, 248]],
   // Service roads, driveways and parking aisles share one width, as on Google Maps, where they all draw alike.
   service: [[15.5, 2.5], [16, 5], [17, 12], [18, 24], [20, 96]],
 } satisfies Record<string, WidthStops>;
@@ -61,6 +63,8 @@ export const sidewalkWidth: WidthStops = [[17, 7], [18, 14], [20, 56]];
 export const footpathWidthBand: WidthStops = [[17, 5.75], [18, 11.5], [20, 46]];
 /** Dedicated bike lanes shown cleanly on the default map. */
 export const bikeLaneWidth: WidthStops = [[13.5, 1], [15, 1.3], [16, 1.8], [17, 2.2], [18, 3], [20, 6]];
+/** On-street bike lane bands, about 1.4 m wide on the ground from zoom 17. */
+export const onStreetBikeLaneWidth: WidthStops = [[17, 3.5], [18, 7], [20, 28]];
 
 /**
  * How fast widths grow between two stops: the ground doubles in size with each zoom, so a street that doubles from one
@@ -103,9 +107,13 @@ export const mainRoadKinds = ['highway', 'major_road'];
 
 // Lower numbers get first choice of space for labels.
 export const labelPriority = {
+  country: -0.5,
+  region: -0.25,
   locality: 0,
   highway: 1,
   neighbourhood: 2,
+  // Invisible boxes over painted crosswalks, placed before street names and arrows so neither lands on the bars.
+  crosswalkClear: 2.5,
   arterial: 3,
   water: 4,
   landmark: 5,
@@ -113,7 +121,7 @@ export const labelPriority = {
   trail: 7,
   access: 8,
   address: 9,
-  // Invisible boxes over junctions and crosswalks, placed just before the arrows so no arrow lands there.
+  // Invisible boxes over junctions and covered lanes, placed just before the arrows so no arrow lands there.
   arrowClear: 9.5,
   arrow: 10,
   // Ground-level micro-details placed last so they never displace street names, pins or arrows.

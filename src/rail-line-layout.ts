@@ -1,4 +1,7 @@
 import type { Feature, FeatureCollection, LineString, MultiPolygon, Position } from 'geojson';
+import type { ExpressionSpecification, LineLayerSpecification } from 'maplibre-gl';
+import { transitLinesMinZoom } from './map-overlay-style';
+import { railLineColor } from './rail-lines';
 
 type Edge = [Position, Position];
 type Box = [west: number, south: number, east: number, north: number];
@@ -177,5 +180,18 @@ export function railLineCoverage(data: FeatureCollection): Feature<MultiPolygon>
         [w - pad, s - pad], [e + pad, s - pad], [e + pad, n + pad], [w - pad, n + pad], [w - pad, s - pad],
       ]]),
     },
+  };
+}
+
+/** The drawing of the rail lines. A line with an `offset` sits that many of its widths aside, so lines on one track show side by side. */
+export function railLineLayer(dark: boolean): LineLayerSpecification {
+  const offset: ExpressionSpecification = ['coalesce', ['get', 'offset'], 0];
+  // MapLibre takes the zoom only at the top of an expression, so each stop multiplies its own width.
+  const grow = (times: ExpressionSpecification | number): ExpressionSpecification =>
+    ['interpolate', ['linear'], ['zoom'], 10, ['*', times, 2.5], 13, ['*', times, 4.5], 16, ['*', times, 6]];
+  return {
+    id: 'rail-lines', type: 'line', source: 'rail-lines', minzoom: transitLinesMinZoom,
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-width': grow(1), 'line-offset': grow(offset), 'line-color': railLineColor(dark) },
   };
 }

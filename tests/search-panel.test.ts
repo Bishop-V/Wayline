@@ -383,3 +383,13 @@ test('category chip strip clears the full scroll arrow button with a fade mask i
   assert.match(css, /--chip-clip-right:\s*calc\(var\(--chip-height\)\s*\+/);
   assert.match(css, /--chip-fade-right:/);
 });
+
+test('directions placeholder uses compact sizing and browse results footer elevates over scrolling cards', async () => {
+  const { readFileSync } = await import('node:fs');
+  const directionsCss = readFileSync(new URL('../src/directions.css', import.meta.url), 'utf8');
+  assert.match(directionsCss, /\.route-field input::placeholder\s*\{[^}]*font-size:\s*0\.8125rem/);
+  assert.match(directionsCss, /@media\s*\(width > 600px\)\s*\{\s*\.route-endpoints \.route-field input\s*\{\s*font-size:\s*0\.875rem/);
+  const searchCss = readFileSync(new URL('../src/styles/search.css', import.meta.url), 'utf8');
+  assert.match(searchCss, /\.search-results-controls\s*\{[^}]*box-shadow:/);
+  assert.match(searchCss, /& #place-list\s*\{[^}]*scroll-padding-bottom:/);
+});

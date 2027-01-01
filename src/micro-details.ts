@@ -29,7 +29,6 @@ export type PlanterPlant = 'shrub' | 'flowers' | 'tree';
 export type PlanterShape = 'round' | 'box';
 export type FountainVariant = 'classic-round' | 'classic-square' | 'tiered-round' | 'tiered-square' | 'splash' | 'drinking' | 'wall' | 'dry';
 export type BikeStyle = 'stands' | 'wall_loops' | 'shed' | 'lockers' | 'building' | 'two_tier' | 'cargo';
-export type SpeedBumpStyle = 'bump' | 'hump' | 'table' | 'cushion' | 'rumble_strip' | 'dip';
 
 export const manholeKinds: readonly ManholeKind[] = ['default', 'sewer', 'drain', 'water', 'gas', 'power', 'telecom', 'heating'];
 export const manholeShapes: readonly ManholeShape[] = ['round', 'square'];
@@ -40,7 +39,6 @@ export const fountainVariants: readonly FountainVariant[] = [
   'classic-round', 'classic-square', 'tiered-round', 'tiered-square', 'splash', 'drinking', 'wall', 'dry',
 ];
 export const bikeStyles: readonly BikeStyle[] = ['stands', 'wall_loops', 'shed', 'lockers', 'building', 'two_tier', 'cargo'];
-export const speedBumpStyles: readonly SpeedBumpStyle[] = ['bump', 'hump', 'table', 'cushion', 'rumble_strip', 'dip'];
 const coverableBikeStyles: readonly BikeStyle[] = ['stands', 'wall_loops', 'two_tier', 'cargo'];
 
 export type MicroDetailProps = {
@@ -56,8 +54,9 @@ export type MicroDetailProps = {
   bearing?: number;
 };
 
-export const manholeSize = 16;
-export const planterSize = 18;
+// Drawn large and shown small, so they stay sharp at the size they are on the ground.
+export const manholeSize = 48;
+export const planterSize = 48;
 export const fountainSize = 20;
 export const bikeParkingSize = 20;
 export const speedBumpSize = { width: 22, height: 14 };
@@ -65,13 +64,12 @@ export const speedBumpSize = { width: 22, height: 14 };
 export const manholeImageId = (kind: ManholeKind, shape: ManholeShape) => `wayline-micro-manhole-${kind}-${shape}`;
 export const planterImageId = (material: PlanterMaterial, plant: PlanterPlant, shape: PlanterShape) =>
   `wayline-micro-planter-${material}-${plant}-${shape}`;
-export const planterSprigImageId = (plant: 'flowers' | 'tree') => `wayline-micro-planter-sprig-${plant}`;
 export const fountainImageId = (variant: FountainVariant, lit = false) =>
   `wayline-micro-fountain-${variant}${lit && variant !== 'dry' ? '-lit' : ''}`;
 export const fountainSprayImageId = (lit = false) => `wayline-micro-fountain-spray${lit ? '-lit' : ''}`;
 export const bikeParkingImageId = (style: BikeStyle, covered = false) =>
   `wayline-micro-bike-${style}${covered && coverableBikeStyles.includes(style) ? '-covered' : ''}`;
-export const speedBumpImageId = (style: SpeedBumpStyle) => `wayline-micro-bump-${style}`;
+export const speedDipImageId = 'wayline-micro-bump-dip';
 
 /** Small `0.05°` grid cells; each feature is in every cell it touches. */
 export const microDetailsAround = cellLoader<MicroDetailProps>({
@@ -263,6 +261,31 @@ export function smoothMicroFeature(feature: Feature<Geometry, MicroDetailProps>)
   return feature;
 }
 
+/**
+ * A bump mapped as a line lies across its road, so it is short and touches no other. A longer line, or one that carries
+ * on into another, is a whole calmed street, which has no bump to draw.
+ */
+export function withoutCalmedStreets(features: Feature<Geometry, MicroDetailProps>[]): Feature<Geometry, MicroDetailProps>[] {
+  const lineOf = ({ geometry, properties }: Feature<Geometry, MicroDetailProps>) =>
+    properties.micro === 'speed_bump' && geometry.type === 'LineString' ? geometry.coordinates : undefined;
+  // The one line that ends at each place, or none where two do. A line on a cell's edge comes from both cells.
+  const ends = new Map<string, string>();
+  for (const feature of features) {
+    const line = lineOf(feature);
+    for (const end of line ? [line[0], line[line.length - 1]] : []) {
+      ends.set(String(end), (ends.get(String(end)) ?? String(line)) === String(line) ? String(line) : '');
+    }
+  }
+  return features.filter((feature) => {
+    const line = lineOf(feature);
+    if (!line) return true;
+    const { local } = projectLocal(line);
+    let length = 0;
+    for (let i = 1; i < local.length; i++) length += Math.hypot(local[i][0] - local[i - 1][0], local[i][1] - local[i - 1][1]);
+    return length <= 16 && ends.get(String(line[0])) === String(line) && ends.get(String(line[line.length - 1])) === String(line);
+  });
+}
+
 /** Wires cell loading on `moveend` and returns a handler to register images on `style.load`. */
 export function attachMicroDetails(map: MapLibreMap): (theme: Theme, pixelRatio: number) => void {
   let loadedKey: string | undefined;
@@ -274,7 +297,7 @@ export function attachMicroDetails(map: MapLibreMap): (theme: Theme, pixelRatio:
     if (key === loadedKey) return;
     loadedKey = key;
     const source = map.getSource(microDetailsSource) as GeoJSONSource | undefined;
-    source?.setData({ type: 'FeatureCollection', features: features.map(smoothMicroFeature) });
+    source?.setData({ type: 'FeatureCollection', features: withoutCalmedStreets(features).map(smoothMicroFeature) });
   }
 
   function refresh() {
@@ -298,19 +321,10 @@ export function attachMicroDetails(map: MapLibreMap): (theme: Theme, pixelRatio:
 
 type MicroColors = {
   halo: string;
-  iron: string;
-  ironFace: string;
-  ironInner: string;
-  manholeTint: Record<ManholeKind, string>;
+  coverFace: string;
+  coverEdge: string;
   material: Record<PlanterMaterial, string>;
-  materialEdge: Record<PlanterMaterial, string>;
-  soil: string;
-  foliageDark: string;
-  foliage: string;
-  foliageLight: string;
-  flowerA: string;
-  flowerB: string;
-  flowerC: string;
+  flower: string;
   planterArea: Record<PlanterPlant, string>;
   stoneCoping: string;
   stoneCopingEdge: string;
@@ -328,40 +342,16 @@ type MicroColors = {
   bikePad: string;
   bikeRoof: string;
   bikeAwning: string;
-  bumpYellow: string;
-  bumpDark: string;
-  bumpAsphalt: string;
-  bumpRamp: string;
-  bumpStripe: string;
-  bumpDip: string;
-  bumpTableFill: string;
-  bumpTableEdge: string;
+  /** As `speedBump` in the map's palette, which the street tiles' bands have. */
+  bump: string;
 };
 
 const lightColors: MicroColors = {
   halo: 'rgba(255, 255, 255, 0.92)',
-  iron: 'rgba(102, 118, 136, 0.55)',
-  ironFace: 'rgba(132, 148, 166, 0.34)',
-  ironInner: 'rgba(102, 118, 136, 0.24)',
-  manholeTint: {
-    default: 'rgba(92, 108, 126, 0.48)',
-    sewer: 'rgba(84, 112, 110, 0.50)',
-    drain: 'rgba(84, 106, 128, 0.50)',
-    water: 'rgba(78, 110, 132, 0.52)',
-    gas: 'rgba(122, 110, 94, 0.50)',
-    power: 'rgba(118, 110, 92, 0.50)',
-    telecom: 'rgba(102, 106, 132, 0.50)',
-    heating: 'rgba(124, 102, 98, 0.50)',
-  },
-  material: { stone: '#b8c0c9', wood: '#a97a52', terracotta: '#c67152', metal: '#6e7e8d' },
-  materialEdge: { stone: '#8b95a1', wood: '#7b5536', terracotta: '#954f36', metal: '#4a5662' },
-  soil: '#6e5643',
-  foliageDark: '#4e9c63',
-  foliage: '#6ec07a',
-  foliageLight: '#9ad99f',
-  flowerA: '#ee6b78',
-  flowerB: '#f4b942',
-  flowerC: '#ffffff',
+  coverFace: '#9dacbd',
+  coverEdge: '#8d9daf',
+  material: { stone: '#a9b3c0', wood: '#b39980', terracotta: '#c48f7e', metal: '#8f9aa8' },
+  flower: '#d9919c',
   planterArea: { shrub: '#bce5bd', flowers: '#cdebc4', tree: '#a8daa9' },
   stoneCoping: '#d2d8e0',
   stoneCopingEdge: '#9aa5b2',
@@ -379,40 +369,15 @@ const lightColors: MicroColors = {
   bikePad: 'rgba(58, 155, 134, 0.16)',
   bikeRoof: '#247364',
   bikeAwning: '#80c7b9',
-  bumpYellow: '#e8b93a',
-  bumpDark: '#434b56',
-  bumpAsphalt: '#cfd5dd',
-  bumpRamp: '#adb6c2',
-  bumpStripe: '#f8f9fb',
-  bumpDip: '#b8c2ce',
-  bumpTableFill: 'rgba(196, 204, 214, 0.65)',
-  bumpTableEdge: '#8b95a3',
+  bump: '#becad7',
 };
 
 const darkColors: MicroColors = {
   halo: 'rgba(20, 26, 34, 0.78)',
-  iron: 'rgba(124, 140, 160, 0.42)',
-  ironFace: 'rgba(26, 33, 42, 0.44)',
-  ironInner: 'rgba(124, 140, 160, 0.22)',
-  manholeTint: {
-    default: 'rgba(132, 146, 164, 0.44)',
-    sewer: 'rgba(120, 148, 144, 0.46)',
-    drain: 'rgba(120, 142, 166, 0.46)',
-    water: 'rgba(114, 148, 172, 0.48)',
-    gas: 'rgba(154, 142, 122, 0.46)',
-    power: 'rgba(152, 144, 120, 0.46)',
-    telecom: 'rgba(136, 138, 168, 0.46)',
-    heating: 'rgba(158, 134, 128, 0.46)',
-  },
-  material: { stone: '#7b8591', wood: '#8a6544', terracotta: '#b86e52', metal: '#5d6b78' },
-  materialEdge: { stone: '#5a636e', wood: '#5e432c', terracotta: '#834a35', metal: '#3d4752' },
-  soil: '#3c2f25',
-  foliageDark: '#2d6e4a',
-  foliage: '#459e67',
-  foliageLight: '#69c286',
-  flowerA: '#ff8b94',
-  flowerB: '#ffd166',
-  flowerC: '#fff6e8',
+  coverFace: '#394353',
+  coverEdge: '#566378',
+  material: { stone: '#5a6779', wood: '#786453', terracotta: '#865f53', metal: '#5f6e81' },
+  flower: '#b0727c',
   planterArea: { shrub: '#285239', flowers: '#385741', tree: '#214530' },
   stoneCoping: '#667180',
   stoneCopingEdge: '#47505c',
@@ -430,14 +395,7 @@ const darkColors: MicroColors = {
   bikePad: 'rgba(61, 143, 127, 0.24)',
   bikeRoof: '#66b8a8',
   bikeAwning: '#3d7d73',
-  bumpYellow: '#d6a638',
-  bumpDark: '#2b313a',
-  bumpAsphalt: '#596370',
-  bumpRamp: '#3f4752',
-  bumpStripe: '#d9dfe8',
-  bumpDip: '#2e3540',
-  bumpTableFill: 'rgba(92, 102, 116, 0.55)',
-  bumpTableEdge: '#7d8898',
+  bump: '#566274',
 };
 
 const colors = (theme: Theme): MicroColors => (theme === 'dark' ? darkColors : lightColors);
@@ -496,12 +454,17 @@ function bikeParkingGroundLayers(palette: MicroColors): LayerSpecification[] {
   ];
 }
 
+// A planter mapped as a line is a row of boxes, not one long hedge. Dashes are counted in line
+// widths, so the edge's are shorter by how much wider it is, and both break in the same places.
+const planterDashes = [1.7, 0.7];
+const planterEdgeDashes = [1, 0.41];
+
 function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
   const edgeColor: ExpressionSpecification = ['match', ['get', 'material'],
     'wood', palette.material.wood,
     'terracotta', palette.material.terracotta,
     'metal', palette.material.metal,
-    palette.materialEdge.stone];
+    palette.material.stone];
   const areaFill: ExpressionSpecification = ['match', ['get', 'plant'],
     'flowers', palette.planterArea.flowers,
     'tree', palette.planterArea.tree,
@@ -509,7 +472,7 @@ function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
   const lineFill: ExpressionSpecification = ['match', ['get', 'plant'],
     'flowers', palette.planterArea.flowers,
     'tree', palette.planterArea.tree,
-    palette.foliage];
+    palette.planterArea.shrub];
   return [
     {
       id: 'micro_planters_area',
@@ -538,10 +501,11 @@ function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.planter,
       filter: ['all', isMicro('planter'), isLine],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      layout: { 'line-join': 'round' },
       paint: {
         'line-color': edgeColor,
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 4.2, 19, 9.5, 20, 17],
+        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 3.4, 19, 7.5, 20, 13],
+        'line-dasharray': planterEdgeDashes,
         'line-opacity': fade(microDetailZoom.planter),
       },
     },
@@ -551,10 +515,11 @@ function planterGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.planter,
       filter: ['all', isMicro('planter'), isLine],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      layout: { 'line-join': 'round' },
       paint: {
         'line-color': lineFill,
-        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 2.2, 19, 5.5, 20, 10.5],
+        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 2, 19, 4.4, 20, 8],
+        'line-dasharray': planterDashes,
         'line-opacity': fade(microDetailZoom.planter),
       },
     },
@@ -596,6 +561,12 @@ function fountainGroundLayers(palette: MicroColors, theme: Theme): LayerSpecific
   ];
 }
 
+const bumpWidth = (pixelsPerMetre: number): ExpressionSpecification => ['match', ['get', 'style'],
+  'hump', 3.5 * pixelsPerMetre,
+  'table', 6 * pixelsPerMetre,
+  'cushion', 2.2 * pixelsPerMetre,
+  0.8 * pixelsPerMetre];
+
 function speedBumpGroundLayers(palette: MicroColors): LayerSpecification[] {
   return [
     {
@@ -604,21 +575,7 @@ function speedBumpGroundLayers(palette: MicroColors): LayerSpecification[] {
       source: microDetailsSource,
       minzoom: microDetailZoom.speedBump,
       filter: ['all', isMicro('speed_bump'), isArea],
-      paint: { 'fill-color': palette.bumpTableFill, 'fill-opacity': fade(microDetailZoom.speedBump) },
-    },
-    {
-      id: 'micro_speed_bumps_area_edge',
-      type: 'line',
-      source: microDetailsSource,
-      minzoom: microDetailZoom.speedBump,
-      filter: ['all', isMicro('speed_bump'), isArea],
-      layout: { 'line-join': 'round' },
-      paint: {
-        'line-color': palette.bumpTableEdge,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 17.5, 1, 19, 1.8, 20, 2.6],
-        'line-dasharray': [2, 1.2],
-        'line-opacity': fade(microDetailZoom.speedBump),
-      },
+      paint: { 'fill-color': palette.bump, 'fill-opacity': fade(microDetailZoom.speedBump) },
     },
     {
       id: 'micro_speed_bumps_line',
@@ -628,9 +585,12 @@ function speedBumpGroundLayers(palette: MicroColors): LayerSpecification[] {
       filter: ['all', isMicro('speed_bump'), isLine],
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: {
-        'line-color': ['case', ['==', ['get', 'style'], 'rumble_strip'], palette.bumpYellow, palette.bumpTableEdge],
-        'line-width': ['interpolate', ['linear'], ['zoom'], 17.5, 2.2, 19, 3.6, 20, 5.2],
-        'line-dasharray': ['case', ['==', ['get', 'style'], 'rumble_strip'], ['literal', [0.7, 0.9]], ['literal', [1.4, 0.8]]],
+        'line-color': palette.bump,
+        // As long along the road as the band the street tiles draw for a bump of its kind: 0.8 m, a hump 3.5 m and a
+        // table 6 m.
+        'line-width': ['interpolate', ['exponential', 2], ['zoom'],
+          17.5, bumpWidth(3.7), 20, bumpWidth(20.8)],
+        'line-dasharray': ['case', ['==', ['get', 'style'], 'rumble_strip'], ['literal', [0.3, 0.6]], ['literal', [1, 0]]],
         'line-opacity': fade(microDetailZoom.speedBump),
       },
     },
@@ -645,8 +605,12 @@ export function microDetailGroundLayers(theme: Theme, enabled = true): LayerSpec
     ...bikeParkingGroundLayers(palette),
     ...planterGroundLayers(palette),
     ...fountainGroundLayers(palette, theme),
-    ...speedBumpGroundLayers(palette),
   ];
+}
+
+/** Mapped bumps lie on the road under its paint, so a raised crosswalk keeps its bars. */
+export function microBumpLayers(theme: Theme, enabled = true): LayerSpecification[] {
+  return enabled ? speedBumpGroundLayers(colors(theme)) : [];
 }
 
 const commonSymbolLayout = {
@@ -666,7 +630,8 @@ function manholeSymbolLayer(): LayerSpecification {
     layout: {
       ...commonSymbolLayout,
       'icon-image': ['concat', 'wayline-micro-manhole-', ['coalesce', ['get', 'kind'], 'default'], '-', ['coalesce', ['get', 'shape'], 'round']],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 18.5, 0.5, 19.5, 0.72, 20.5, 0.95],
+      // A cover is some 80 cm across.
+      'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 18.5, 0.14, 21, 0.78],
     },
     paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], microDetailZoom.manhole, 0, microDetailZoom.manhole + 0.7, 0.9] },
   };
@@ -678,17 +643,16 @@ function planterSymbolLayer(): LayerSpecification {
     type: 'symbol',
     source: microDetailsSource,
     minzoom: microDetailZoom.planter,
-    filter: ['all', isMicro('planter'), ['any', isPoint, ['all', isArea, ['in', ['get', 'plant'], ['literal', ['flowers', 'tree']]]]]],
+    // A planter mapped as an area is its own outline, with no icon on it.
+    filter: ['all', isMicro('planter'), isPoint],
     layout: {
       ...commonSymbolLayout,
-      'icon-image': ['case',
-        isArea,
-        ['concat', 'wayline-micro-planter-sprig-', ['get', 'plant']],
-        ['concat', 'wayline-micro-planter-',
-          ['coalesce', ['get', 'material'], 'stone'], '-',
-          ['coalesce', ['get', 'plant'], 'shrub'], '-',
-          ['coalesce', ['get', 'shape'], 'round']]],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 17.5, 0.65, 18.5, 0.9, 20, 1.2],
+      'icon-image': ['concat', 'wayline-micro-planter-',
+        ['coalesce', ['get', 'material'], 'stone'], '-',
+        ['coalesce', ['get', 'plant'], 'shrub'], '-',
+        ['coalesce', ['get', 'shape'], 'round']],
+      // About 1.2 m across.
+      'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 0.16, 19, 0.3, 21, 1.1],
     },
     paint: { 'icon-opacity': fade(microDetailZoom.planter) },
   };
@@ -768,26 +732,16 @@ function bikeParkingSymbolLayer(): LayerSpecification {
 }
 
 function speedBumpSymbolLayer(): LayerSpecification {
-  const bumpIcon: ExpressionSpecification = [
-    'concat',
-    'wayline-micro-bump-',
-    ['match', ['get', 'style'],
-      'hump', 'hump',
-      'table', 'table',
-      'cushion', 'cushion',
-      'rumble_strip', 'rumble_strip',
-      'dip', 'dip',
-      'bump'],
-  ];
   return {
     id: 'micro_speed_bumps',
     type: 'symbol',
     source: microDetailsSource,
     minzoom: microDetailZoom.speedBump,
-    filter: ['all', isMicro('speed_bump'), isPoint],
+    // The street tiles draw the rest as bands on the road. A dip is no bump, so it keeps its sign.
+    filter: ['all', isMicro('speed_bump'), isPoint, ['==', ['get', 'style'], 'dip']],
     layout: {
       ...commonSymbolLayout,
-      'icon-image': bumpIcon,
+      'icon-image': speedDipImageId,
       'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
       'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 17.5, 0.52, 18.5, 0.85, 20, 1.65],
     },
@@ -833,199 +787,58 @@ function ring(ctx: MicroDrawing, cx: number, cy: number, r: number) {
   ctx.stroke();
 }
 
-function drawManholeFrame(ctx: MicroDrawing, shape: ManholeShape, c: MicroColors) {
-  const m = manholeSize / 2;
-  if (shape === 'square') {
-    ctx.fillStyle = c.ironFace;
-    roundRect(ctx, 2.6, 2.6, manholeSize - 5.2, manholeSize - 5.2, 1.4);
-    ctx.fill();
-    ctx.strokeStyle = c.iron;
-    ctx.lineWidth = 0.85;
-    roundRect(ctx, 2.6, 2.6, manholeSize - 5.2, manholeSize - 5.2, 1.4);
-    ctx.stroke();
-    ctx.strokeStyle = c.ironInner;
-    ctx.lineWidth = 0.55;
-    roundRect(ctx, 4.0, 4.0, manholeSize - 8.0, manholeSize - 8.0, 0.8);
-    ctx.stroke();
-    return;
-  }
-  ctx.fillStyle = c.ironFace;
-  disc(ctx, m, m, 5.4);
-  ctx.strokeStyle = c.iron;
-  ctx.lineWidth = 0.85;
-  ring(ctx, m, m, 5.4);
-  ctx.strokeStyle = c.ironInner;
-  ctx.lineWidth = 0.55;
-  ring(ctx, m, m, 3.8);
-}
-
-const manholeMotifs: Record<ManholeKind, (ctx: MicroDrawing, m: number) => void> = {
-  default: (ctx, m) => {
-    ctx.beginPath();
-    ctx.moveTo(m - 1.7, m);
-    ctx.lineTo(m + 1.7, m);
-    ctx.moveTo(m, m - 1.7);
-    ctx.lineTo(m, m + 1.7);
-    ctx.stroke();
-  },
-  sewer: (ctx, m) => {
-    for (const dy of [-0.9, 0.9]) {
-      ctx.beginPath();
-      ctx.moveTo(m - 1.9, m + dy);
-      ctx.quadraticCurveTo(m - 0.9, m + dy - 0.65, m, m + dy);
-      ctx.quadraticCurveTo(m + 0.9, m + dy + 0.65, m + 1.9, m + dy);
-      ctx.stroke();
-    }
-  },
-  drain: (ctx, m) => {
-    for (const dx of [-1.3, 0, 1.3]) {
-      ctx.beginPath();
-      ctx.moveTo(m + dx, m - 1.7);
-      ctx.lineTo(m + dx, m + 1.7);
-      ctx.stroke();
-    }
-  },
-  water: (ctx, m) => {
-    ctx.beginPath();
-    ctx.moveTo(m, m - 1.9);
-    ctx.quadraticCurveTo(m + 2.1, m + 0.3, m, m + 1.8);
-    ctx.quadraticCurveTo(m - 2.1, m + 0.3, m, m - 1.9);
-    ctx.closePath();
-    ctx.stroke();
-  },
-  gas: (ctx, m) => {
-    ctx.beginPath();
-    ctx.moveTo(m, m - 1.8);
-    ctx.lineTo(m + 1.6, m);
-    ctx.lineTo(m, m + 1.8);
-    ctx.lineTo(m - 1.6, m);
-    ctx.closePath();
-    ctx.stroke();
-  },
-  power: (ctx, m) => {
-    ctx.beginPath();
-    ctx.moveTo(m + 0.5, m - 1.9);
-    ctx.lineTo(m - 0.9, m + 0.1);
-    ctx.lineTo(m + 0.9, m - 0.1);
-    ctx.lineTo(m - 0.5, m + 1.9);
-    ctx.stroke();
-  },
-  telecom: (ctx, m) => {
-    disc(ctx, m, m + 1.0, 0.45);
-    ctx.beginPath();
-    ctx.arc(m, m + 1.0, 1.5, Math.PI * 1.18, Math.PI * 1.82);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(m, m + 1.0, 2.5, Math.PI * 1.22, Math.PI * 1.78);
-    ctx.stroke();
-  },
-  heating: (ctx, m) => {
-    for (const dx of [-0.9, 0.9]) {
-      ctx.beginPath();
-      ctx.moveTo(m + dx, m + 1.7);
-      ctx.quadraticCurveTo(m + dx - 0.55, m + 0.4, m + dx, m - 0.4);
-      ctx.quadraticCurveTo(m + dx + 0.55, m - 1.1, m + dx, m - 1.8);
-      ctx.stroke();
-    }
-  },
-};
-
-/** Plain, flush manhole cover with subtle linework matching the pavement style. */
+/** A flush cover, a shade off the road's own colour. A drain's is a grate; the other kinds look alike. */
 export function drawManhole(ctx: MicroDrawing, kind: ManholeKind, shape: ManholeShape, theme: Theme) {
   const c = colors(theme);
   const m = manholeSize / 2;
-  const accent = c.manholeTint[kind];
-
-  drawManholeFrame(ctx, shape, c);
-
-  ctx.strokeStyle = accent;
-  ctx.fillStyle = accent;
-  ctx.lineWidth = 0.75;
+  ctx.fillStyle = c.coverFace;
+  ctx.strokeStyle = c.coverEdge;
+  ctx.lineWidth = 3.5;
+  if (shape === 'square') {
+    roundRect(ctx, 4, 4, manholeSize - 8, manholeSize - 8, 4);
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    disc(ctx, m, m, 21);
+    ring(ctx, m, m, 19.5);
+  }
+  if (kind !== 'drain') return;
+  ctx.lineWidth = 4;
   ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  manholeMotifs[kind](ctx, m);
-}
-
-function drawTreeCanopy(ctx: MicroDrawing, m: number, c: MicroColors, scale: number) {
-  ctx.fillStyle = c.foliageDark;
-  disc(ctx, m, m, 4.9 * scale);
-  ctx.fillStyle = c.foliage;
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3;
-    disc(ctx, m + Math.cos(a) * 2.1 * scale, m + Math.sin(a) * 2.1 * scale, 2.3 * scale);
-  }
-  ctx.fillStyle = c.foliageLight;
-  disc(ctx, m - 0.9 * scale, m - 0.9 * scale, 2.1 * scale);
-}
-
-function drawShrubRosette(ctx: MicroDrawing, m: number, c: MicroColors, scale: number) {
-  ctx.fillStyle = c.foliageDark;
-  disc(ctx, m, m, 4.2 * scale);
-  ctx.fillStyle = c.foliage;
-  for (let i = 0; i < 5; i++) {
-    const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
-    disc(ctx, m + Math.cos(a) * 1.8 * scale, m + Math.sin(a) * 1.8 * scale, 1.9 * scale);
-  }
-  ctx.fillStyle = c.foliageLight;
-  disc(ctx, m, m, 1.6 * scale);
-}
-
-function drawFlowerBlossoms(ctx: MicroDrawing, m: number, c: MicroColors, scale: number) {
-  const blossoms: [number, number, string][] = [
-    [-1.9, -1.3, c.flowerA],
-    [2.0, -0.9, c.flowerB],
-    [-0.6, 2.1, c.flowerA],
-    [1.4, 1.7, c.flowerC],
-    [0.2, -2.0, c.flowerC],
-  ];
-  for (const [dx, dy, color] of blossoms) {
-    ctx.fillStyle = color;
-    disc(ctx, m + dx * scale, m + dy * scale, 1.05 * scale);
+  for (const dx of [-8, 0, 8]) {
+    ctx.beginPath();
+    ctx.moveTo(m + dx, m - 9);
+    ctx.lineTo(m + dx, m + 9);
+    ctx.stroke();
   }
 }
 
-function drawFoliage(ctx: MicroDrawing, m: number, plant: PlanterPlant, theme: Theme, scale = 1) {
-  const c = colors(theme);
-  if (plant === 'tree') {
-    drawTreeCanopy(ctx, m, c, scale);
-    return;
-  }
-  drawShrubRosette(ctx, m, c, scale);
-  if (plant === 'flowers') drawFlowerBlossoms(ctx, m, c, scale);
-}
-
-/** Cute planter pot or box with material-colored container and layered foliage. */
+/** A planter seen from above: a thin rim around flat green, as the map draws one mapped as an area. */
 export function drawPlanter(ctx: MicroDrawing, material: PlanterMaterial, plant: PlanterPlant, shape: PlanterShape, theme: Theme) {
   const c = colors(theme);
   const m = planterSize / 2;
-  ctx.fillStyle = c.halo;
+  const green = c.planterArea[plant];
   if (shape === 'box') {
-    roundRect(ctx, 1, 1.5, planterSize - 2, planterSize - 3, 3.2);
-    ctx.fill();
-    ctx.fillStyle = c.materialEdge[material];
-    roundRect(ctx, 2, 2.5, planterSize - 4, planterSize - 5, 2.4);
-    ctx.fill();
     ctx.fillStyle = c.material[material];
-    roundRect(ctx, 2.8, 3.3, planterSize - 5.6, planterSize - 6.6, 1.9);
+    roundRect(ctx, 3, 7, planterSize - 6, planterSize - 14, 6);
     ctx.fill();
-    ctx.fillStyle = c.soil;
-    roundRect(ctx, 4.1, 4.6, planterSize - 8.2, planterSize - 9.2, 1.2);
+    ctx.fillStyle = green;
+    roundRect(ctx, 9, 13, planterSize - 18, planterSize - 26, 3);
     ctx.fill();
   } else {
-    disc(ctx, m, m, 7.8);
-    ctx.fillStyle = c.materialEdge[material];
-    disc(ctx, m, m, 6.9);
     ctx.fillStyle = c.material[material];
-    disc(ctx, m, m, 6.0);
-    ctx.fillStyle = c.soil;
-    disc(ctx, m, m, 4.7);
+    disc(ctx, m, m, 21);
+    ctx.fillStyle = green;
+    disc(ctx, m, m, 14);
   }
-  drawFoliage(ctx, m, plant, theme, shape === 'box' ? 0.92 : 0.98);
-}
-
-/** Potless flower or tree sprig centered on mapped planter polygons. */
-export function drawPlanterSprig(ctx: MicroDrawing, plant: 'flowers' | 'tree', theme: Theme) {
-  drawFoliage(ctx, planterSize / 2, plant, theme, 1.15);
+  if (plant === 'tree') {
+    ctx.strokeStyle = c.material[material];
+    ctx.lineWidth = 2.5;
+    ring(ctx, m, m, 7);
+  } else if (plant === 'flowers') {
+    ctx.fillStyle = c.flower;
+    for (const [dx, dy] of [[-7, -2], [1, 4], [7, -4]]) disc(ctx, m + dx, m + dy, 3);
+  }
 }
 
 function drawSplashFountain(ctx: MicroDrawing, m: number, c: MicroColors, water: string) {
@@ -1302,136 +1115,20 @@ export function drawBikeParking(ctx: MicroDrawing, style: BikeStyle, covered: bo
   bikeMotifs[style](ctx, m, hasAwning ? 1.1 : 0, c);
 }
 
-const speedBumpMotifs: Record<SpeedBumpStyle, (ctx: MicroDrawing, w: number, h: number, c: MicroColors) => void> = {
-  bump: (ctx, w, h, c) => {
-    const x = 1.5;
-    const y = h / 2 - 2.6;
-    const bw = w - 3;
-    const bh = 5.2;
-    ctx.fillStyle = c.bumpDark;
-    roundRect(ctx, x, y, bw, bh, 2.2);
-    ctx.fill();
-    ctx.fillStyle = c.bumpYellow;
-    for (const sx of [2.5, 8.2, 13.9]) {
-      roundRect(ctx, sx, y + 0.8, 3.6, bh - 1.6, 0.8);
-      ctx.fill();
-    }
-    ctx.strokeStyle = c.bumpDark;
-    ctx.lineWidth = 0.7;
-    roundRect(ctx, x, y, bw, bh, 2.2);
-    ctx.stroke();
-  },
-  hump: (ctx, w, h, c) => {
-    const x = 1.2;
-    const y = h / 2 - 3.6;
-    const bw = w - 2.4;
-    const bh = 7.2;
-    ctx.fillStyle = c.bumpRamp;
-    roundRect(ctx, x, y, bw, bh, 2.6);
-    ctx.fill();
-    ctx.fillStyle = c.bumpAsphalt;
-    roundRect(ctx, x + 0.8, y + 1.1, bw - 1.6, bh - 2.2, 1.8);
-    ctx.fill();
-    ctx.strokeStyle = c.bumpStripe;
-    ctx.lineWidth = 1.15;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const cx of [6, 11, 16]) {
-      ctx.beginPath();
-      ctx.moveTo(cx - 1.5, y + 4.4);
-      ctx.lineTo(cx, y + 2.6);
-      ctx.lineTo(cx + 1.5, y + 4.4);
-      ctx.stroke();
-    }
-  },
-  table: (ctx, w, h, c) => {
-    const x = 1.2;
-    const y = 1.8;
-    const bw = w - 2.4;
-    const bh = h - 3.6;
-    ctx.fillStyle = c.bumpRamp;
-    roundRect(ctx, x, y, bw, bh, 2);
-    ctx.fill();
-    ctx.fillStyle = c.bumpAsphalt;
-    roundRect(ctx, x + 0.8, y + 1.8, bw - 1.6, bh - 3.6, 1);
-    ctx.fill();
-    ctx.strokeStyle = c.bumpTableEdge;
-    ctx.lineWidth = 0.85;
-    roundRect(ctx, x, y, bw, bh, 2);
-    ctx.stroke();
-    ctx.strokeStyle = c.bumpStripe;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x + 2.2, y + 1.1);
-    ctx.lineTo(x + bw - 2.2, y + 1.1);
-    ctx.moveTo(x + 2.2, y + bh - 1.1);
-    ctx.lineTo(x + bw - 2.2, y + bh - 1.1);
-    ctx.stroke();
-  },
-  cushion: (ctx, w, h, c) => {
-    const bh = 7.4;
-    const y = h / 2 - bh / 2;
-    const pw = 8;
-    for (const px of [1.8, w - 1.8 - pw]) {
-      ctx.fillStyle = c.bumpRamp;
-      roundRect(ctx, px, y, pw, bh, 1.8);
-      ctx.fill();
-      ctx.fillStyle = c.bumpAsphalt;
-      roundRect(ctx, px + 0.8, y + 0.9, pw - 1.6, bh - 1.8, 1.1);
-      ctx.fill();
-      ctx.fillStyle = c.bumpStripe;
-      ctx.beginPath();
-      ctx.moveTo(px + pw / 2 - 1.4, y + 4.4);
-      ctx.lineTo(px + pw / 2, y + 2.4);
-      ctx.lineTo(px + pw / 2 + 1.4, y + 4.4);
-      ctx.closePath();
-      ctx.fill();
-    }
-  },
-  rumble_strip: (ctx, w, h, c) => {
-    const x = 1.8;
-    const bw = w - 3.6;
-    ctx.fillStyle = c.bumpDark;
-    for (const sy of [h / 2 - 4.2, h / 2 - 0.9, h / 2 + 2.4]) {
-      roundRect(ctx, x, sy, bw, 1.8, 0.8);
-      ctx.fill();
-    }
-    ctx.fillStyle = c.bumpYellow;
-    for (const sy of [h / 2 - 3.9, h / 2 - 0.6, h / 2 + 2.7]) {
-      roundRect(ctx, x + 0.7, sy, bw - 1.4, 1.2, 0.5);
-      ctx.fill();
-    }
-  },
-  dip: (ctx, w, h, c) => {
-    const x = 1.4;
-    const y = h / 2 - 3.4;
-    const bw = w - 2.8;
-    const bh = 6.8;
-    ctx.fillStyle = c.bumpDip;
-    roundRect(ctx, x, y, bw, bh, 2);
-    ctx.fill();
-    ctx.strokeStyle = c.bumpDark;
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(x + 2, y + 1.4);
-    ctx.lineTo(x + bw - 2, y + 1.4);
-    ctx.moveTo(x + 2, y + bh - 1.4);
-    ctx.lineTo(x + bw - 2, y + bh - 1.4);
-    ctx.stroke();
-    ctx.strokeStyle = c.bumpStripe;
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(w / 2 - 2.2, y + 2.6);
-    ctx.lineTo(w / 2, y + 4.4);
-    ctx.lineTo(w / 2 + 2.2, y + 2.6);
-    ctx.stroke();
-  },
-};
-
-/** Simple, pavement-aligned speed bump graphic drawn horizontally across the road at 0°. */
-export function drawSpeedBump(ctx: MicroDrawing, style: SpeedBumpStyle, theme: Theme) {
+/** A dip is no bump, so no band marks it: a quiet hollow across the road, in the map's own colours. */
+export function drawSpeedDip(ctx: MicroDrawing, theme: Theme) {
   const c = colors(theme);
-  speedBumpMotifs[style](ctx, speedBumpSize.width, speedBumpSize.height, c);
+  ctx.fillStyle = c.bump;
+  roundRect(ctx, 1, 3.5, speedBumpSize.width - 2, speedBumpSize.height - 7, 2);
+  ctx.fill();
+  ctx.strokeStyle = c.coverEdge;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(3, 5.5);
+  ctx.lineTo(speedBumpSize.width - 3, 5.5);
+  ctx.moveTo(3, speedBumpSize.height - 5.5);
+  ctx.lineTo(speedBumpSize.width - 3, speedBumpSize.height - 5.5);
+  ctx.stroke();
 }
 
 type RasterizeRect = (width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void) => ImageData;
@@ -1446,17 +1143,12 @@ function manholeImages(rasterize: Rasterize, theme: Theme) {
 }
 
 function planterImages(rasterize: Rasterize, theme: Theme) {
-  const potted = planterMaterials.flatMap((material) =>
+  return planterMaterials.flatMap((material) =>
     planterPlants.flatMap((plant) =>
       planterShapes.map((shape) => ({
         id: planterImageId(material, plant, shape),
         image: rasterize(planterSize, (ctx) => drawPlanter(ctx, material, plant, shape, theme)),
       }))));
-  const sprigs = (['flowers', 'tree'] as const).map((plant) => ({
-    id: planterSprigImageId(plant),
-    image: rasterize(planterSize, (ctx) => drawPlanterSprig(ctx, plant, theme)),
-  }));
-  return [...potted, ...sprigs];
 }
 
 function fountainImages(rasterize: Rasterize, theme: Theme) {
@@ -1493,11 +1185,11 @@ function bikeParkingImages(rasterize: Rasterize, theme: Theme) {
   return [...base, ...covered];
 }
 
-function speedBumpImages(rasterizeRect: RasterizeRect, theme: Theme) {
-  return speedBumpStyles.map((style) => ({
-    id: speedBumpImageId(style),
-    image: rasterizeRect(speedBumpSize.width, speedBumpSize.height, (ctx) => drawSpeedBump(ctx, style, theme)),
-  }));
+function speedDipImages(rasterizeRect: RasterizeRect, theme: Theme) {
+  return [{
+    id: speedDipImageId,
+    image: rasterizeRect(speedBumpSize.width, speedBumpSize.height, (ctx) => drawSpeedDip(ctx, theme)),
+  }];
 }
 
 /** All micro-detail canvas images for the WebGL map, drawn at the map's pixel density. */
@@ -1520,7 +1212,7 @@ export function microDetailImages(theme: Theme, pixelRatio = 2) {
       ...planterImages(rasterize, theme),
       ...fountainImages(rasterize, theme),
       ...bikeParkingImages(rasterize, theme),
-      ...speedBumpImages(rasterizeRect, theme),
+      ...speedDipImages(rasterizeRect, theme),
     ],
   };
 }

@@ -21,7 +21,7 @@ struct Entry {
     coverage: Vec<Vec<[f64; 2]>>,
     /// The server's own coverage, for a module that states none.
     server_coverage: Vec<Vec<[f64; 2]>>,
-    reach: Box<dyn Fn() -> Option<[f64; 4]> + Send + Sync>,
+    reach: Box<dyn Fn() -> Vec<[f64; 4]> + Send + Sync>,
     routes: Router,
     ready: ReadyCheck,
     reload: ReleaseReload,
@@ -131,19 +131,22 @@ impl Modules {
             .iter()
             .map(|entry| {
                 let mut rings = entry.coverage.clone();
-                if let Some([west, south, east, north]) = (entry.reach)() {
+                let boxes = (entry.reach)();
+                if !boxes.is_empty() {
                     if rings.is_empty() {
                         rings = entry.server_coverage.clone();
                     }
                     // With no stated area there is no limit to widen.
                     if !rings.is_empty() {
-                        rings.push(vec![
-                            [west, south],
-                            [east, south],
-                            [east, north],
-                            [west, north],
-                            [west, south],
-                        ]);
+                        rings.extend(boxes.into_iter().map(|[west, south, east, north]| {
+                            vec![
+                                [west, south],
+                                [east, south],
+                                [east, north],
+                                [west, north],
+                                [west, south],
+                            ]
+                        }));
                     }
                 }
                 (entry.name, rings)

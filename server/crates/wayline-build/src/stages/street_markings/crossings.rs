@@ -20,6 +20,12 @@ impl Style {
         name: "unknown",
     };
 
+    /// A bike crossing (`cycleway=crossing`).
+    pub const CYCLE: Self = Self {
+        exactness: 6,
+        name: "cycle",
+    };
+
     fn new(exactness: u8, name: &'static str) -> Self {
         Self { exactness, name }
     }
@@ -86,6 +92,103 @@ pub fn sidewalk_sides(tags: &BTreeMap<String, String>) -> [bool; 2] {
             None => get("sidewalk").is_some_and(|value| value == "both" || value == side),
         },
     )
+}
+
+fn is_on_street_bike_lane(value: &str) -> bool {
+    matches!(value, "lane" | "track" | "opposite_lane" | "opposite_track")
+}
+
+/// Which sides of a road, left and right in the way's direction, have an on-street bike lane
+/// (`cycleway=*` / `cycleway:left=*` / `cycleway:right=*` / `cycleway:both=*`). `separate` means
+/// it is mapped as its own way.
+pub fn bike_lane_sides(tags: &BTreeMap<String, String>, drives_left: bool) -> [bool; 2] {
+    let get = |key: &str| tags.get(key).map(String::as_str);
+    if get("cycleway:left").is_some()
+        || get("cycleway:right").is_some()
+        || get("cycleway:both").is_some()
+    {
+        return ["left", "right"].map(|side| {
+            get(&format!("cycleway:{side}"))
+                .or(get("cycleway:both"))
+                .is_some_and(is_on_street_bike_lane)
+        });
+    }
+    let Some(value) = get("cycleway") else {
+        return [false, false];
+    };
+    let oneway = get("oneway");
+    let reversed = oneway == Some("-1");
+    let one_way = reversed
+        || matches!(oneway, Some("yes" | "1" | "true"))
+        || (get("highway") == Some("motorway") && oneway != Some("no"));
+    match value {
+        "lane" | "track" => {
+            if !one_way {
+                [true, true]
+            } else if reversed {
+                if drives_left {
+                    [false, true]
+                } else {
+                    [true, false]
+                }
+            } else if drives_left {
+                [true, false]
+            } else {
+                [false, true]
+            }
+        }
+        "opposite_lane" | "opposite_track" => {
+            if !one_way {
+                [false, false]
+            } else if reversed {
+                if drives_left {
+                    [true, false]
+                } else {
+                    [false, true]
+                }
+            } else if drives_left {
+                [false, true]
+            } else {
+                [true, false]
+            }
+        }
+        _ => [false, false],
+    }
+}
+
+/// The colour a lane or path is painted, of those the map draws.
+pub fn paint_colour(value: &str) -> Option<&'static str> {
+    match value {
+        "green" => Some("green"),
+        "red" => Some("red"),
+        "blue" => Some("blue"),
+        _ => None,
+    }
+}
+
+/// What a road's tags say is painted on the bike lane of one side, `left` or `right`: its colour,
+/// and whether a buffer or a barrier keeps it apart from the traffic.
+pub fn lane_paint(tags: &BTreeMap<String, String>, side: &str) -> (Option<&'static str>, bool) {
+    let get = |suffix: &str| {
+        [
+            format!("cycleway:{side}:{suffix}"),
+            format!("cycleway:both:{suffix}"),
+            format!("cycleway:{suffix}"),
+        ]
+        .iter()
+        .find_map(|key| tags.get(key))
+        .map(String::as_str)
+    };
+    let colour = get("surface:colour").and_then(paint_colour);
+    let apart = |value: &str| !matches!(value, "no" | "none" | "0");
+    let buffered = get("buffer").is_some_and(apart) || get("separation").is_some_and(apart);
+    (colour, buffered)
+}
+
+/// Whether the road has any `cycleway` tag that could produce an on-street bike lane on either
+/// side of the road, regardless of driving side.
+pub fn has_bike_lane_tag(tags: &BTreeMap<String, String>) -> bool {
+    bike_lane_sides(tags, false) != [false, false] || bike_lane_sides(tags, true) != [false, false]
 }
 
 /// The width in metres the map draws a road at, from zoom 17 on, for every kind of way that

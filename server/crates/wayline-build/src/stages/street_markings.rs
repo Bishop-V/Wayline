@@ -22,13 +22,15 @@ use anyhow::Context as _;
 use osmpbf::{Element, ElementReader};
 
 mod areas;
+pub(super) use areas::is_bay;
 pub mod crossings;
 mod garages;
 mod read;
+pub mod tracks;
 
 use crossings::{
-    DEFAULT_SIDEWALK, Style, crossing_style, crosswalk_line, offset_line, road_width,
-    sidewalk_sides, sidewalk_surface, surface_look,
+    DEFAULT_SIDEWALK, Style, bike_lane_sides, crossing_style, crosswalk_line, has_bike_lane_tag,
+    lane_paint, offset_line, road_width, sidewalk_sides, sidewalk_surface, surface_look,
 };
 use read::{Roads, read_roads};
 
@@ -424,6 +426,34 @@ pub enum Marking {
         /// The stretch.
         line: Vec<[f64; 2]>,
     },
+    /// An on-street bike lane along one side of a road.
+    BikeLane {
+        /// `left` or `right`, in the way's direction.
+        side: &'static str,
+        /// The kind of road.
+        road: Road,
+        /// The colour it is painted, when the map says.
+        colour: Option<&'static str>,
+        /// Whether a buffer or a barrier keeps it apart from the traffic.
+        buffered: bool,
+        /// The stretch.
+        line: Vec<[f64; 2]>,
+    },
+    /// What the map says is painted on a bike path of its own.
+    BikePath {
+        /// Whether a painted line splits it into a side for walking and a side for bikes.
+        segregated: bool,
+        /// The colour it is painted, when the map says.
+        colour: Option<&'static str>,
+        /// Whether people on foot use it too.
+        shared: bool,
+        /// What it is made of, when the map says.
+        surface: Option<&'static str>,
+        /// Whether lane lines are painted on it.
+        lines: bool,
+        /// The way.
+        line: Vec<[f64; 2]>,
+    },
     /// Where three or more road ends meet on a one-way road, so the map keeps its arrows clear.
     Junction {
         /// The junction.
@@ -437,6 +467,13 @@ pub enum Marking {
         kerb: &'static str,
         /// Whether `tactile_paving=yes` is tagged on the kerb node.
         tactile: bool,
+    },
+    /// Something across a road that slows traffic.
+    Bump {
+        /// Where it is mapped, on the road.
+        point: [f64; 2],
+        /// `bump`, `hump`, `table`, `cushion` or `rumble_strip`.
+        style: &'static str,
     },
     /// An entrance to a parking garage.
     Garage {
@@ -459,6 +496,11 @@ pub enum Marking {
         /// Its outline.
         outline: Ring,
     },
+    /// Parking beside a street, mapped as an area of its own: part of the road.
+    Bay {
+        /// Its outline.
+        outline: Ring,
+    },
     /// One parking spot.
     Spot {
         /// Its outline.
@@ -468,6 +510,18 @@ pub enum Marking {
     SpotLines {
         /// Each from corner to corner.
         lines: Vec<Vec<[f64; 2]>>,
+    },
+    /// A railway track with a bed of its own.
+    Track {
+        /// What it stands on, its gauge and whether it is a siding.
+        track: tracks::Track,
+        /// Along its middle.
+        line: Vec<[f64; 2]>,
+    },
+    /// An embankment mapped as a line of its own.
+    Embankment {
+        /// Along its top.
+        line: Vec<[f64; 2]>,
     },
     /// The wheelchair sign painted on an accessible parking spot.
     AccessibleSpot {
@@ -505,14 +559,20 @@ impl Marking {
             Self::Sidewalk { .. } => "sidewalk",
             Self::Path { .. } => "path",
             Self::Lanes { .. } => "lanes",
+            Self::BikeLane { .. } => "bike_lane",
+            Self::BikePath { .. } => "bike_path",
             Self::Junction { .. } => "junction",
             Self::Kerb { .. } => "kerb",
+            Self::Bump { .. } => "bump",
             Self::Arrow { .. } => "arrow",
             Self::Garage { .. } => "garage",
             Self::Plaza { .. } => "plaza",
+            Self::Bay { .. } => "bay",
             Self::Spot { .. } => "spot",
             Self::SpotLines { .. } => "spot_lines",
             Self::AccessibleSpot { .. } => "spot_accessible",
+            Self::Track { .. } => "track",
+            Self::Embankment { .. } => "embankment",
         }
     }
 
@@ -547,6 +607,39 @@ impl Marking {
                 road.name(),
                 points_json(line)
             ),
+            Self::BikeLane {
+                side,
+                road,
+                colour,
+                buffered,
+                line,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"bike_lane","side":"{side}","road":"{}"{}{}}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                road.name(),
+                colour_json(*colour),
+                if *buffered { r#","buffered":true"# } else { "" },
+                points_json(line)
+            ),
+            Self::BikePath {
+                segregated,
+                colour,
+                shared,
+                surface,
+                lines,
+                line,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"bike_path"{}{}{}{}{}}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                if *segregated {
+                    r#","segregated":true"#
+                } else {
+                    ""
+                },
+                colour_json(*colour),
+                if *shared { r#","shared":true"# } else { "" },
+                surface.map_or_else(String::new, |made| format!(r#","surface":"{made}""#)),
+                if *lines { r#","lines":true"# } else { "" },
+                points_json(line)
+            ),
             Self::Junction { point: [x, y] } => format!(
                 r#"{{"type":"Feature","properties":{{"marking":"junction"}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
                 number(*x),
@@ -559,6 +652,14 @@ impl Marking {
             } => format!(
                 r#"{{"type":"Feature","properties":{{"marking":"kerb","kerb":"{kerb}"{}}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
                 if *tactile { r#","tactile":true"# } else { "" },
+                number(*x),
+                number(*y)
+            ),
+            Self::Bump {
+                point: [x, y],
+                style,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"bump","style":"{style}"}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
                 number(*x),
                 number(*y)
             ),
@@ -586,6 +687,10 @@ impl Marking {
                 r#"{{"type":"Feature","properties":{{"marking":"plaza","surface":"{surface}"}},"geometry":{{"type":"Polygon","coordinates":[{}]}}}}"#,
                 points_json(outline)
             ),
+            Self::Bay { outline } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"bay"}},"geometry":{{"type":"Polygon","coordinates":[{}]}}}}"#,
+                points_json(outline)
+            ),
             Self::Spot { outline } => format!(
                 r#"{{"type":"Feature","properties":{{"marking":"spot"}},"geometry":{{"type":"Polygon","coordinates":[{}]}}}}"#,
                 points_json(outline)
@@ -597,6 +702,21 @@ impl Marking {
                     lines.join(",")
                 )
             }
+            Self::Track { track, line } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"track","stands":"{}","gauge":{}{}}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                track.stands,
+                track.gauge,
+                if track.service {
+                    r#","service":true"#
+                } else {
+                    ""
+                },
+                points_json(line)
+            ),
+            Self::Embankment { line } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"embankment"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                points_json(line)
+            ),
             Self::AccessibleSpot {
                 point: [x, y],
                 turn,
@@ -613,15 +733,22 @@ impl Marking {
             Self::Crossing { line, .. }
             | Self::Sidewalk { line, .. }
             | Self::Path { line, .. }
-            | Self::Lanes { line, .. } => Box::new(line.iter()),
+            | Self::Lanes { line, .. }
+            | Self::Track { line, .. }
+            | Self::Embankment { line }
+            | Self::BikeLane { line, .. }
+            | Self::BikePath { line, .. } => Box::new(line.iter()),
             Self::Junction { point }
             | Self::Kerb { point, .. }
+            | Self::Bump { point, .. }
             | Self::Garage { point, .. }
             | Self::AccessibleSpot { point, .. } => Box::new(std::iter::once(point)),
             Self::Arrow { rings: lines, .. } | Self::SpotLines { lines } => {
                 Box::new(lines.iter().flatten())
             }
-            Self::Plaza { outline, .. } | Self::Spot { outline } => Box::new(outline.iter()),
+            Self::Plaza { outline, .. } | Self::Spot { outline } | Self::Bay { outline } => {
+                Box::new(outline.iter())
+            }
         }
     }
 
@@ -777,6 +904,69 @@ pub fn sidewalk_markings(
                         .into_iter()
                         .map(|point| projection.from(point))
                         .collect(),
+                });
+            }
+        }
+    }
+    markings
+}
+
+/// The `colour` property of a feature, when it has one.
+fn colour_json(colour: Option<&str>) -> String {
+    colour.map_or_else(String::new, |colour| format!(r#","colour":"{colour}""#))
+}
+
+/// The on-street bike lanes along a road (`cycleway=*` / `cycleway:left=*` / `cycleway:right=*`
+/// / `cycleway:both=*`), stopping short of each junction and crosswalk.
+pub fn bike_lane_markings(
+    coordinates: &[[f64; 2]],
+    nodes: &[i64],
+    tags: &BTreeMap<String, String>,
+    lookups: &mut impl Lookups,
+) -> Vec<Marking> {
+    if coordinates.len() < 2
+        || !on_the_ground(tags)
+        || matches!(
+            tags.get("junction").map(String::as_str),
+            Some("roundabout" | "circular")
+        )
+    {
+        return Vec::new();
+    }
+    let Some(road) = tags.get("highway").and_then(|highway| Road::of(highway)) else {
+        return Vec::new();
+    };
+    let sides = bike_lane_sides(tags, lookups.drives_left(coordinates[0]));
+    if sides == [false, false] {
+        return Vec::new();
+    }
+    let projection = Projection::new(coordinates[0]);
+    let points: Vec<[f64; 2]> = coordinates
+        .iter()
+        .map(|point| projection.to(*point))
+        .collect();
+    let distances = distances_of(&points);
+    if distances.last() == Some(&0.0) {
+        return Vec::new();
+    }
+    let mut markings = Vec::new();
+    for [start, end] in open_stretches(nodes, &distances, coordinates[0][1], lookups) {
+        if end - start < SHORTEST_SIDEWALK {
+            continue;
+        }
+        let line: Vec<[f64; 2]> = slice(&points, &distances, start, end)
+            .into_iter()
+            .map(|point| projection.from(point))
+            .collect();
+        for (shown, side) in [(sides[0], "left"), (sides[1], "right")] {
+            if shown {
+                let (colour, buffered) = lane_paint(tags, side);
+                markings.push(Marking::BikeLane {
+                    side,
+                    road,
+                    colour,
+                    buffered,
+                    line: line.clone(),
                 });
             }
         }
@@ -976,7 +1166,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        9
+        15
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -1013,8 +1203,10 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         junctions,
         paths,
         kerbs,
+        bumps,
         areas,
         garages,
+        tracks,
     } = roads;
     let mut pending: HashMap<String, Vec<String>> = HashMap::new();
     let mut buffered = 0_usize;
@@ -1047,7 +1239,8 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
     for road in roads {
         let lanes = way_markings(&road.coordinates, &road.nodes, &road.tags, &mut table);
         let sidewalks = sidewalk_markings(&road.coordinates, &road.nodes, &road.tags, &table);
-        for marking in lanes.into_iter().chain(sidewalks) {
+        let bike_lanes = bike_lane_markings(&road.coordinates, &road.nodes, &road.tags, &mut table);
+        for marking in lanes.into_iter().chain(sidewalks).chain(bike_lanes) {
             add(marking)?;
         }
     }
@@ -1056,8 +1249,10 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         .chain(junctions)
         .chain(paths)
         .chain(kerbs)
+        .chain(bumps)
         .chain(areas)
         .chain(garages)
+        .chain(tracks)
     {
         add(marking)?;
     }
@@ -1097,6 +1292,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
     })?;
     tracing::info!(
         lanes = totals.get("lanes").copied().unwrap_or(0),
+        bike_lanes = totals.get("bike_lane").copied().unwrap_or(0),
         arrows = totals.get("arrow").copied().unwrap_or(0),
         junctions = totals.get("junction").copied().unwrap_or(0),
         crossings = totals.get("crossing").copied().unwrap_or(0),
@@ -1105,6 +1301,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         paths = totals.get("path").copied().unwrap_or(0),
         kerbs = totals.get("kerb").copied().unwrap_or(0),
         garages = totals.get("garage").copied().unwrap_or(0),
+        tracks = totals.get("track").copied().unwrap_or(0),
         "prepared street markings"
     );
     Ok(())

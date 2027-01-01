@@ -95,8 +95,8 @@
   flex: 1;
   min-width: 0;
   min-height: var(--field-height);
-  padding-inline: 0.45rem 0.2rem;
-  gap: 0.25rem;
+  padding-inline: 0.45rem 0.1rem;
+  gap: 0.15rem;
   background: var(--panel);
   border-color: var(--muted);
 }
@@ -154,9 +154,9 @@
 /* The icon sits under the stops' own, and the words under what's typed in them. */
 .route-add-stop .lucide { width: 32px; height: 20px; margin-inline-end: 0.7rem; }
 .route-stop-hint { margin-top: 0.25rem; font-size: 0.8125rem; }
-.route-field input::placeholder { color: var(--muted); opacity: 1; }
+.route-field input::placeholder { color: var(--muted); font-size: 0.8125rem; opacity: 1; }
 .route-field input:placeholder-shown { text-overflow: ellipsis; }
-@media (width > 600px) { .route-endpoints .route-field input { font-size: 0.9375rem; } }
+@media (width > 600px) { .route-endpoints .route-field input { font-size: 0.875rem; } }
 /* The places offered take the rest of the panel while a field is being filled in, as on Google Maps. */
 .route-suggestions {
   margin: 0.65rem -1rem -0.65rem;
@@ -181,7 +181,7 @@
 }
 .route-field .route-search {
   flex: none;
-  min-width: 30px;
+  min-width: 28px;
   min-height: 34px;
   background: transparent;
   border-color: transparent;

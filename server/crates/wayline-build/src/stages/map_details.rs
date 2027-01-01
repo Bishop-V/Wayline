@@ -20,6 +20,7 @@ use anyhow::Context as _;
 use osmpbf::{Element, ElementReader, RelMemberType};
 
 use super::indoor::facilities::{SKIPPED_TOILET_ACCESS, flags_json, toilet_flags};
+use super::street_markings;
 use crate::{
     stage::{Context, Stage, replace_folder, write_atomically},
     tiles::js_round,
@@ -245,7 +246,7 @@ impl Stage for MapDetails {
     }
 
     fn version(&self) -> u32 {
-        3
+        4
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -396,7 +397,9 @@ fn read_details(extract: &Path) -> anyhow::Result<BTreeMap<String, Cell>> {
                 let refs: Vec<i64> = way.refs().collect();
                 let closed = refs.len() >= 4 && refs.first() == refs.last();
                 let area = closed && tag(&tags, "area") != "no";
-                let kind = kind_of(&tags, area);
+                // Parking beside a street is drawn with the street, not as a lot.
+                let bay = street_markings::is_bay(|key| tags.get(key).copied());
+                let kind = kind_of(&tags, area).filter(|kind| !(bay && *kind == Kind::Parking));
                 if kind.is_some() || relation_ways.contains(&id) {
                     wanted.member_ways.insert(id, refs.clone());
                 }
