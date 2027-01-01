@@ -948,3 +948,23 @@ test('overview highways tier motorways above trunks, place regions ahead of citi
     Number((sort.value as { evaluate(g: unknown, f: unknown): number }).evaluate({ zoom: 8 }, { type: 1, properties: { population_rank } }));
   assert.ok(rank(12) < rank(8));
 });
+
+test('a route shield or bike symbol from below a bridge stays off its deck', () => {
+  const { layers } = mapStyle('light');
+  const at = (id: string) => layers.findIndex((layer) => layer.id === id);
+  // MapLibre places from the top of the stack first, and what is placed first keeps its place.
+  const boxes = at('names_clear_under');
+  assert.ok(boxes >= 0);
+  assert.ok(at('roads_shields_bridge') > boxes);
+  assert.ok(at('roads_shields_close') < boxes);
+  assert.ok(at('street_cycle_marks') < boxes);
+  const marks = layers[at('street_cycle_marks')];
+  assert.ok(marks.type === 'symbol' && !marks.layout?.['icon-allow-overlap']);
+  const shows = (id: string, properties: Record<string, unknown>) => {
+    const layer = layers[at(id)] as { filter: never };
+    const road = { type: 2, properties: { kind: 'highway', shield_text: '99', ...properties } } as never;
+    return featureFilter(layer.filter, 'filter').filter({ zoom: 18 } as never, road);
+  };
+  for (const id of ['roads_shields', 'roads_shields_close']) assert.deepEqual([shows(id, {}), shows(id, { is_bridge: true })], [true, false], id);
+  assert.deepEqual([shows('roads_shields_bridge', {}), shows('roads_shields_bridge', { is_bridge: true })], [false, true]);
+});

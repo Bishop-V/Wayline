@@ -246,6 +246,8 @@ const closePriority: Record<string, number> = {
   roads_labels_minor_access_bridge: 5.4,
   roads_labels_minor_trail_bridge: 5.4,
   roads_labels_minor_trail_close_bridge: 5.4,
+  roads_shields_bridge: labelPriority.highway,
+  roads_shields_close: 5.55,
   roads_labels_major_highway_close: 5.6,
   roads_labels_major_close: 5.7,
 };
@@ -644,20 +646,24 @@ function faintBelowGround(layer: LayerSpecification, closeTiles: boolean) {
 }
 
 /**
- * Close in, where the map holds names off the ground that bridges hide, the names on the bridges are layers of their
- * own, placed before that. The ground's main roads are named after it close in, and as before further out.
+ * Close in, where the map holds names off the ground that bridges hide, the names and route shields on the bridges are
+ * layers of their own, placed before that. The ground's main roads and shields are placed after it close in, and as
+ * before further out.
  */
 function namesOnBridges(layers: LayerSpecification[], closeTiles: boolean) {
   if (!closeTiles) return;
   for (let at = layers.length - 1; at >= 0; at--) {
     const layer = layers[at] as SymbolLayerSpecification;
-    if (!/^roads_labels_(major|major_highway|minor|minor_access|minor_trail|minor_trail_close)$/.test(layer.id)) continue;
+    if (!/^roads_(shields|labels_(major|major_highway|minor|minor_access|minor_trail|minor_trail_close))$/.test(layer.id)) continue;
     const filter = layer.filter as LegacyFilterSpecification;
-    const ground = { ...layer, filter: ['all', filter, ['!has', 'is_bridge']] } as SymbolLayerSpecification;
-    const main = /major/.test(layer.id);
+    // The shields' filter is an expression and the names' are not, and MapLibre takes no mix of the two.
+    const has = ['has', 'is_bridge'];
+    const not = layer.id === 'roads_shields' ? ['!', has] : ['!has', 'is_bridge'];
+    const ground = { ...layer, filter: ['all', filter, not] } as unknown as SymbolLayerSpecification;
+    const main = /major|shields/.test(layer.id);
     layers.splice(at, 1,
       ...(main ? [{ ...ground, maxzoom: streetTilesZoom }, { ...ground, id: `${layer.id}_close`, minzoom: streetTilesZoom }] : [ground]),
-      { ...layer, id: `${layer.id}_bridge`, filter: ['all', filter, ['has', 'is_bridge']] } as SymbolLayerSpecification);
+      { ...layer, id: `${layer.id}_bridge`, filter: ['all', filter, has] } as unknown as SymbolLayerSpecification);
   }
 }
 

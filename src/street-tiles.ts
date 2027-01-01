@@ -194,8 +194,8 @@ export function streetCycleMarkLayer(): LayerSpecification {
       'icon-size': ['interpolate', ['exponential', 2], ['zoom'],
         18, ['case', ['has', 'oneway'], 0.45, 0.32], 20, ['case', ['has', 'oneway'], 1.8, 1.28]],
       'icon-offset': ['case', ['has', 'oneway'], ['literal', [0, 0]], ['literal', [6.5, 0]]],
-      // Paint on the ground: it is placed after every name, so it never moves one.
-      'icon-allow-overlap': true,
+      // Paint on the ground: it is placed after every name, so it never moves one, and gives way where a bridge
+      // hides the path.
     },
   };
 }
