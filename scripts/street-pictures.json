@@ -75,6 +75,7 @@
   {"name":"vancouver-howe-robson-side-lane","map":"19/49.28203/-123.12081"},
   { "name": "vancouver-smithe-pacific", "map": "19/49.27487/-123.11303" },
   { "name": "vancouver-hamilton-parking", "map": "19/49.27665/-123.1202" },
+  { "name": "vancouver-playhouse-lanes", "map": "19.4/49.28067/-123.11292" },
   { "name": "vancouver-cambie-expo", "map": "19.3/49.27480/-123.11890" },
   { "name": "calgary-14th-st-6th-ave-island", "map": "19.8/51.05757/-114.09474" },
   { "name": "calgary-14th-st-5th-ave-island", "map": "19.8/51.05726/-114.09465" },

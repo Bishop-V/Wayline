@@ -5,13 +5,17 @@ use crate::{
     crossing::GUTTER,
     curb::Curbs,
     plane::{
-        Cutter, along, boxed, difference, dot, intersection, length, line_length, nearest,
+        Cutter, along, boxed, cross, difference, dot, intersection, length, line_length, nearest,
         ring_area, stroke, sub, union, unit,
     },
 };
 
 /// How far the slope at each side of a lane's kerb runs along the curb.
 const SLOPE: f64 = 0.8;
+/// A lane that ends this near to where another crosses the sidewalk comes out there too.
+const JOINS: f64 = 1.0;
+/// One opening is wider than its own lane by at least this much before it is drawn as a shared one.
+const WIDER: f64 = 0.5;
 /// Half as wide as a kerb for people is, as wide as the crosswalk it leads to is drawn
 /// (`crossingDepth` in `src/street-markings.ts`), and how far it reaches in from the curb.
 const RAMP: [f64; 2] = [0.95, 1.1];
@@ -101,6 +105,76 @@ fn footprint(width: f64, (curb, back): (Point, Point), curbs: &Curbs) -> Option<
         ring.reverse();
     }
     Some(vec![ring])
+}
+
+/// The stretch of curb taken by the lanes that end beside a lane crossing the sidewalk from
+/// `curb` to `back`, with that lane's own: along the curb from `curb`. Nothing where they need no
+/// more than it does.
+fn shared(
+    width: f64,
+    (curb, back): (Point, Point),
+    way: Point,
+    lanes: &[Street],
+) -> Option<[f64; 2]> {
+    let land = [way[1], -way[0]];
+    let deep = dot(sub(back, curb), land);
+    // How far along the curb a lane of `width` that runs `toward` reaches from its middle.
+    let half = |width: f64, toward: Point| width / 2.0 / cross(way, toward).abs().max(0.6);
+    let own = half(width, unit(sub(back, curb))?);
+    let mut stretch = [-own, own];
+    for lane in lanes {
+        let line = &lane.line;
+        for end in [false, true] {
+            let mut from_end: Line = line.clone();
+            if end {
+                from_end.reverse();
+            }
+            let Some(&tip) = from_end.first() else {
+                continue;
+            };
+            if nearest(tip, curb, back).1 > JOINS {
+                continue;
+            }
+            let mut left = SIDEWALK * 3.0;
+            for s in from_end.windows(2) {
+                let span = sub(s[1], s[0]);
+                let Some(toward) = unit(span) else {
+                    continue;
+                };
+                let mut gone = 0.0;
+                while gone <= length(span).min(left) {
+                    let from = sub(along(s[0], toward, gone), curb);
+                    // Only what of it lies over the sidewalk, or just behind.
+                    if (0.0..=deep + 0.3).contains(&dot(from, land)) {
+                        let reach = half(lane.width, toward);
+                        stretch[0] = stretch[0].min(dot(from, way) - reach);
+                        stretch[1] = stretch[1].max(dot(from, way) + reach);
+                    }
+                    gone += 0.25;
+                }
+                left -= length(span);
+                if left <= 0.0 {
+                    break;
+                }
+            }
+        }
+    }
+    (stretch[0] < -own - WIDER || stretch[1] > own + WIDER).then_some(stretch)
+}
+
+/// Lowers one kerb for several lanes that come out together, along `stretch` of the curb.
+fn lower_shared(out: &mut Lowered, (curb, back): (Point, Point), way: Point, stretch: [f64; 2]) {
+    let land = [way[1], -way[0]];
+    let deep = dot(sub(back, curb), land);
+    out.kerb.push(boxed(curb, way, stretch, [-0.1, deep]));
+    for (side, away) in stretch.into_iter().zip([-SLOPE, SLOPE]) {
+        let at = along(curb, way, side);
+        let far = along(at, land, deep);
+        let foot = along(at, way, away);
+        out.slope.push(slope(far, at, foot));
+        out.seams.push(vec![foot, far]);
+        out.sides.push(foot);
+    }
 }
 
 /// Lowers the kerb where a lane crosses the sidewalk from `curb` to `back`.
@@ -237,8 +311,17 @@ pub(crate) fn lowered(
             // A lane that is under a building right behind the sidewalk has no opening to the
             // street that anyone could see.
             let inside = unit(sub(back, curb)).map(|way| along(back, way, 1.0));
-            if !inside.is_some_and(|p| walls.holds(p)) {
-                lower_for_lane(&mut out, *width, (curb, back), (&ground, curbs));
+            if inside.is_some_and(|p| walls.holds(p)) {
+                continue;
+            }
+            let together = curbs.near.nearest(curb, 1.0).and_then(|(_, _, (p, q, _))| {
+                let way = unit(sub(*q, *p))?;
+                let stretch = shared(*width, (curb, back), way, &ways.lanes)?;
+                Some((way, stretch))
+            });
+            match together {
+                Some((way, stretch)) => lower_shared(&mut out, (curb, back), way, stretch),
+                None => lower_for_lane(&mut out, *width, (curb, back), (&ground, curbs)),
             }
         }
     }
