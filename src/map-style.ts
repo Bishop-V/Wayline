@@ -214,7 +214,6 @@ const symbolPriority: Record<string, number> = {
   roads_oneway_access_bridge: labelPriority.arrow,
   // The signs painted on parking spots are part of the ground, so everything else goes over them.
   [spotSignLayer]: labelPriority.arrow + 1,
-  street_cycle_marks: labelPriority.arrow + 1,
   // A ferry route's name gives way to every other.
   ferry_labels: labelPriority.access,
   // Traffic lights are placed first, so street names and pins make room for them.
@@ -254,6 +253,8 @@ const closePriority: Record<string, number> = {
 
 /** The one-way arrows of the streets on the ground, which keep their place under the bridges. */
 const groundArrowLayers = new Set(['roads_oneway', 'roads_oneway_local', 'roads_oneway_access']);
+/** Symbols that are paint on the ground: they keep their place in the stack instead of going on top with the labels. */
+const isGroundPaint = (id: string) => groundArrowLayers.has(id) || id === 'street_cycle_marks';
 
 const featureZoom: Record<string, number> = {
   roads_rail: mapDetail.rail,
@@ -671,7 +672,7 @@ function namesOnBridges(layers: LayerSpecification[], closeTiles: boolean) {
 function inPlacementOrder(layers: LayerSpecification[], closeTiles: boolean): LayerSpecification[] {
   const priorities = closeTiles ? { ...symbolPriority, ...closePriority } : symbolPriority;
   const priority = (id: string) => priorities[id] ?? labelPriority.water;
-  return layers.filter((layer) => layer.type === 'symbol' && !groundArrowLayers.has(layer.id))
+  return layers.filter((layer) => layer.type === 'symbol' && !isGroundPaint(layer.id))
     .sort((a, b) => priority(b.id) - priority(a.id));
 }
 
@@ -942,6 +943,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   for (const layer of groundArrows) takeLayer(uncovered, layer.id);
   uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0,
     ...groundArrows, ...buildings, ...streetPassageLayers(palette, lazyDetails));
+  // The bike symbols are paint on the ground too, so a bridge of any kind hides those under it.
+  const marks = takeLayer(uncovered, 'street_cycle_marks');
+  uncovered.splice(uncovered.findIndex(({ id }) => id === 'street_rail_bridge_edge'), 0, ...marks);
   styled.splice(0, styled.length, ...uncovered);
   styled.push(...arrowClearLayers(lazyDetails));
   // Routes run over the water and under every bridge, pier, road and name.
@@ -999,7 +1003,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
     layers: [
-      ...styled.filter(layer => layer.type !== 'symbol' || groundArrowLayers.has(layer.id)),
+      ...styled.filter(layer => layer.type !== 'symbol' || isGroundPaint(layer.id)),
       ...inPlacementOrder(styled, lazyDetails),
     ],
   };

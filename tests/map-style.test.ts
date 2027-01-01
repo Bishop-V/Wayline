@@ -28,8 +28,8 @@ for (const theme of ['light', 'dark'] as const) {
     const style = mapStyle(theme);
     assert.deepEqual(validateStyleMin(style).map(({ message }) => message), []);
     // Labels draw above every line and fill, and each layer id appears once. The ground's one-way arrows are
-    // paint on the road, so they lie under its bridges.
-    const labels = style.layers.filter(({ id }) => !/^roads_oneway(_local|_access)?$/.test(id));
+    // paint on the road and its bike symbols, so they lie under its bridges.
+    const labels = style.layers.filter(({ id }) => !/^(roads_oneway(_local|_access)?|street_cycle_marks)$/.test(id));
     const firstSymbol = labels.findIndex(({ type }) => type === 'symbol');
     assert.ok(labels.slice(firstSymbol).every(({ type }) => type === 'symbol'));
     assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
@@ -790,7 +790,7 @@ test('a parking lot is one surface over the lanes in it, with its spots, lines a
     order.forEach((id, i) => assert.ok(at(id) > (i ? at(order[i - 1]) : -1), id));
     // Every name and pin goes over the signs.
     // Only the ground's one-way arrows lie lower, under the bridges.
-    assert.equal(layers.findIndex(({ id, type }) => type === 'symbol' && !id.startsWith('roads_oneway')), at('parking_spot_signs'));
+    assert.equal(layers.findIndex(({ id, type }) => type === 'symbol' && !id.startsWith('roads_oneway') && id !== 'street_cycle_marks'), at('parking_spot_signs'));
     // A shade off the streets, not their very colour.
     const lot = layers[at('parking_close')];
     assert.ok(lot.type === 'fill');
@@ -957,9 +957,12 @@ test('a route shield or bike symbol from below a bridge stays off its deck', () 
   assert.ok(boxes >= 0);
   assert.ok(at('roads_shields_bridge') > boxes);
   assert.ok(at('roads_shields_close') < boxes);
-  assert.ok(at('street_cycle_marks') < boxes);
-  const marks = layers[at('street_cycle_marks')];
-  assert.ok(marks.type === 'symbol' && !marks.layout?.['icon-allow-overlap']);
+  // The symbols are drawn before every kind of bridge, as paint on the ground is, and over the ground's paths.
+  const full = mapStyle('light', { lazyDetails: true }).layers.map((layer) => layer.id);
+  for (const id of ['street_rail_bridge_edge', 'roads_bridges_major', 'street_bridge_0', 'bridge_paths', 'buildings']) {
+    assert.ok(full.indexOf(id) >= 0 && full.indexOf('street_cycle_marks') < full.indexOf(id), id);
+  }
+  assert.ok(at('street_cycle_marks') > at('street_crossings'));
   const shows = (id: string, properties: Record<string, unknown>) => {
     const layer = layers[at(id)] as { filter: never };
     const road = { type: 2, properties: { kind: 'highway', shield_text: '99', ...properties } } as never;
