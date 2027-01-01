@@ -139,17 +139,30 @@ fn nix_line(areas: &[String]) -> String {
 
 /// Each province's download for `areas`, and its size when the server says. Blocking.
 fn sizes(paths: Vec<String>) -> BTreeMap<String, Option<u64>> {
-    std::thread::spawn(move || {
-        paths
-            .into_iter()
-            .map(|path| {
-                let size = content_length(&format!("{SOURCE}/{path}-latest.osm.pbf"));
-                (path, size.ok().flatten())
-            })
-            .collect()
-    })
-    .join()
-    .unwrap_or_default()
+    let total = paths.len();
+    let spinner = super::ui::Spinner::start_with_detail(
+        "Checking download sizes",
+        if total > 0 {
+            format!("0/{total}")
+        } else {
+            String::new()
+        },
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        for (idx, path) in paths.into_iter().enumerate() {
+            let size = content_length(&format!("{SOURCE}/{path}-latest.osm.pbf"));
+            let _ = tx.send((idx + 1, path, size.ok().flatten()));
+        }
+    });
+    let mut found = BTreeMap::new();
+    for (done, path, size) in rx {
+        spinner.set_detail(format!("{done}/{total} {path}"));
+        found.insert(path, size);
+    }
+    let _ = worker.join();
+    spinner.finish_ok("Checked download sizes", Some(&format!("{total} areas")));
+    found
 }
 
 fn size_text(size: Option<u64>) -> String {
@@ -181,7 +194,17 @@ fn downloads(areas: &[String]) -> String {
     text
 }
 
+#[cfg(test)]
 fn list(current: &[String], json: bool, with_sizes: bool) -> String {
+    list_with_style(current, json, with_sizes, super::ui::Style::plain())
+}
+
+fn list_with_style(
+    current: &[String],
+    json: bool,
+    with_sizes: bool,
+    style: super::ui::Style,
+) -> String {
     let chosen: Vec<&Area> = current
         .iter()
         .filter_map(|name| find_area(name).ok())
@@ -216,14 +239,22 @@ fn list(current: &[String], json: bool, with_sizes: bool) -> String {
     }
     let mut text = String::new();
     for area in all_areas() {
-        let mark = if chosen.contains(&area) { '*' } else { ' ' };
+        let is_chosen = chosen.contains(&area);
+        let mark = if is_chosen {
+            style.green("*")
+        } else {
+            " ".to_owned()
+        };
         let indent = if area.within.is_some() { "    " } else { "" };
+        let name = written(area);
+        let display_name = if is_chosen { style.bold(&name) } else { name };
         let big = if with_sizes && area.within.is_none() {
-            format!(" ({})", size_text(size(area)))
+            let size_label = format!(" ({})", size_text(size(area)));
+            style.dim(&size_label)
         } else {
             String::new()
         };
-        text.push_str(&format!("{mark} {indent}{}{big}\n", written(area)));
+        text.push_str(&format!("{mark} {indent}{display_name}{big}\n"));
     }
     text
 }
@@ -278,7 +309,12 @@ pub(crate) fn run(path: Option<&Path>, command: &AreasCommand) -> ExitCode {
     };
     let current = current_areas(&document);
     if let AreasCommand::List { json, sizes } = command {
-        show(&list(&current, *json, *sizes));
+        show(&list_with_style(
+            &current,
+            *json,
+            *sizes,
+            super::ui::Style::stdout(),
+        ));
         return ExitCode::SUCCESS;
     }
     let areas = match changed(command, &current) {

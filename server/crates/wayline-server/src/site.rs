@@ -352,6 +352,9 @@ impl Site {
         if let Some(response) = street_tile.await {
             return safe(response);
         }
+        if too_long_for_a_file(&path) {
+            return safe((StatusCode::NOT_FOUND, "not found").into_response());
+        }
         let headers =
             opens_page(request.method(), request.headers()).then(|| request.headers().clone());
         let versioned = request
@@ -439,6 +442,15 @@ impl Site {
     }
 }
 
+/// Whether no file could be at this path, because a name in it, or all of it, is longer than
+/// file systems take. Looking one up fails with an error rather than finding nothing.
+fn too_long_for_a_file(path: &str) -> bool {
+    // A percent escape is three characters for one byte of the name.
+    let bytes = |part: &str| part.len() - 2 * part.matches('%').count().min(part.len() / 3);
+    // Room for the `.br` or `.gz` of a compressed copy, and for the folder before the path.
+    path.split('/').any(|name| bytes(name) > 250) || bytes(path) > 3000
+}
+
 /// True for a file whose name changes with its contents: anything under `assets/`, where the
 /// web app's build puts hashed files, or a name with a run of at least 8 hex digits or
 /// letters-and-digits after a `-` or `.`, as in `index-B4x9kQ2a.js` or `region.3f2a…pmtiles`.
@@ -459,7 +471,9 @@ fn hashed_name(path: &str) -> bool {
 mod tests {
     use wayline_kit::Settings;
 
-    use super::{ClientIds, Route, hashed_name, is_server_path, route, site_path};
+    use super::{
+        ClientIds, Route, hashed_name, is_server_path, route, site_path, too_long_for_a_file,
+    };
 
     #[test]
     fn client_ids_come_from_the_modules_that_are_on() {
@@ -476,6 +490,20 @@ mod tests {
         let off = ids("[modules.accounts]\nenabled = false\nosm_client_id = \"a\"\n");
         assert_eq!(off.tags(), "");
         assert_eq!(ids("").tags(), "");
+    }
+
+    #[test]
+    fn a_name_no_file_system_takes_is_not_looked_up() {
+        assert!(too_long_for_a_file(&format!(
+            "/maps/{}.pmtiles",
+            "a".repeat(300)
+        )));
+        assert!(too_long_for_a_file(&"/a".repeat(2000)));
+        assert!(!too_long_for_a_file(&format!(
+            "/maps/{}",
+            "%C3%A9".repeat(100)
+        )));
+        assert!(!too_long_for_a_file("/assets/index-B4x9kQ2a.js"));
     }
 
     #[test]
