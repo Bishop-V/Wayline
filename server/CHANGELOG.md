@@ -8,6 +8,12 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2027-01-01:** Run `wayline data sync` once after upgrading, so that bike paths show the surface, sharing and lane lines that their tags give them; the `street-markings` stage version bumped to `15` and reruns automatically ([Moving a server](../docs/migration.md#bike-paths-drawn-by-their-tags)).
+- **2026-12-31:** Run `wayline data sync` once after upgrading, so that parking mapped beside a street shows as part of the road close in; the `street-markings` stage version bumped to `14` and `map-details` to `4`, and both rerun automatically ([Moving a server](../docs/migration.md#parking-bays-beside-streets)).
+- **2026-12-31:** Run `wayline data sync` once after upgrading, so that split walking and cycling paths, painted lanes and lane buffers show close in; the `street-markings` stage version bumped to `13` and reruns automatically ([Moving a server](../docs/migration.md#paint-on-bike-lanes-and-paths)).
+- **2026-12-30:** Run `wayline data sync` once after upgrading, so that railway tracks show their gravel beds, embankments and cuttings close in; the `street-markings` stage version bumped to `12` and reruns automatically ([Moving a server](../docs/migration.md#railway-tracks-close-in)).
+- **2026-12-30:** Run `wayline data sync` once after upgrading, so that speed bumps show as bands on the road; the `street-markings` stage version bumped to `11` and reruns automatically ([Moving a server](../docs/migration.md#speed-bumps-as-bands-on-the-road)).
+- **2026-12-30:** Run `wayline data sync` once after upgrading, so that on-street bike lanes (`cycleway=*`, `cycleway:left=*`, `cycleway:right=*`, `cycleway:both=*`) and bike crossings (`cycleway=crossing`) show close in on the web map and in the Biking layer; the `street-markings` stage version bumped to `10` and reruns automatically ([Moving a server](../docs/migration.md#on-street-bike-lanes-in-the-street-markings)).
 - **2026-12-29:** Run `wayline data sync` once after upgrading, so that search also matches positive and unrated Mangrove review text and shows review snippets; `place-reviews` now runs before `search-index` and the `search-index` stage version bumped to `7` ([Moving a server](../docs/migration.md#finding-places-from-their-reviews)).
 - **2026-12-29:** Run `wayline data sync` once after upgrading, so that parking spots with clipped corners stop drawing extra lines across their open ends; the `street-markings` stage version bumped to `9` and reruns automatically ([Moving a server](../docs/migration.md#clipped-corner-parking-spot-lines)).
 - **2026-12-29:** Run `wayline data sync` once after upgrading, so that speed bumps (`traffic_calming=*`) show on the web map; the `micro-details` stage version bumped to `2` and reruns automatically ([Moving a server](../docs/migration.md#speed-bumps-on-the-map)).
@@ -37,6 +43,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- The `wayline` CLI now shows live progress indicators (spinners with elapsed timers, stage `[i/N]` counters, and download progress bars with bytes, speed, and ETA) and cohesive terminal styling across `check`, `version --check`, `data sync`, `data export`, `update`, `doctor`, `data areas`, and `init`, while keeping piped, JSON, and `version` stdout formats unchanged. Respects `NO_COLOR`, `CLICOLOR`, and `CLICOLOR_FORCE`.
+- `street-markings` now includes on-street bike lanes from `cycleway=*` / `cycleway:left=*` / `cycleway:right=*` / `cycleway:both=*` tags and bike crossings from `cycleway=crossing`, so the web map draws dedicated green-tinted bike lane bands flush inside the road edge and green crossrides with white dashed edges close in, and highlights on-street bike lanes when the Biking layer is enabled.
 - `micro-details` now includes speed bumps (`traffic_calming=*`) with style and road-bearing properties so the web map draws matching pavement-aligned graphics and ground shapes for mapped speed tables and calming strips.
 - The street markings carry the entrances to underground and multi-storey car parks that OpenStreetMap maps, and close in the web map draws each with a small parking sign and its driveway going on under the building.
 - `wayline data sync` gathers manhole covers, planters, fountains and public bike parking (the `micro-details` stage) in `0.05°` grid cells beside the map, keeping tag-derived properties so the web map draws matching simple graphics close to street level.
@@ -89,6 +97,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- Searching a street by its whole name, such as "17 ave sw", puts the street first. It could be missing from the results, below the shops and addresses named after it.
 - A live vehicle on a stretch its trip drives both ways no longer faces backwards: how it has moved decides which direction it takes.
 - The old `/api/geocode` path counts toward each visitor's request limit, like the rest of the API.
 - A damaged tile in the basemap is logged once, not on every request that reads it.

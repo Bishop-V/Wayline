@@ -651,7 +651,7 @@ async fn a_basemap_does_not_widen_where_search_says_it_covers() {
         ..Config::default()
     };
     let search = Search::build(config, &Shared::new()).await.expect("build");
-    assert_eq!(wayline_kit::Module::reach(&search), None);
+    assert!(wayline_kit::Module::reach(&search).is_empty());
 }
 
 #[tokio::test]

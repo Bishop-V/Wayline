@@ -495,6 +495,14 @@ The `micro-details` stage now gathers speed bumps (`traffic_calming=*`) with sty
 1. **Rebuild the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `micro-details` stage reruns automatically.
 2. **Check:** the sync's log line `wrote micro detail cells` includes a `speed_bumps` count.
 
+## Speed bumps as bands on the road
+
+The `street-markings` stage now keeps the nodes that slow traffic (`traffic_calming`), and the street tiles draw each as a band from curb to curb in place of the earlier icon. The stage version bumped from `10` to `11`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the stage reruns automatically. Until then the web map shows no mark for bumps mapped as points.
+
+## Railway tracks close in
+
+The `street-markings` stage now writes each railway track with a bed of its own (what it stands on, its gauge and whether it is a siding) and the embankments mapped as lines. The stage version bumped to `12`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the stage reruns automatically. Until then tracks draw as before.
+
 ## Clipped-corner parking spot lines
 
 The `street-markings` stage now detects the two opposite-facing long sides on parking spots with five or more corners, so spots with a clipped corner stop drawing painted lines across their open ends and clipped edges and orient their wheelchair sign along the stall. The stage version bumped from `8` to `9`. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the `street-markings` stage reruns automatically.
@@ -552,6 +560,34 @@ For a server that plans transit trips and serves the web app. The app used to cr
    ```
 
 2. Restart `wayline`, then check **About** on the site.
+
+## Parking bays beside streets
+
+The `street-markings` stage now reads parking beside a street that is mapped as its own area (`amenity=parking` with `parking=street_side` or `lane`), and the street tiles draw it as part of the road. The `map-details` stage no longer draws it as a parking lot. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `14` and `map-details` to `4`, and both rerun automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ on a street with mapped street-side parking.
+
+## Paint on bike lanes and paths
+
+The `street-markings` stage now reads what is painted on bike paths and on-street lanes: the line that splits a path into walking and cycling sides (`segregated=yes`), a lane or path painted green, red or blue (`surface:colour`, `cycleway:right:surface:colour`), and a buffer or barrier beside an on-street lane (`cycleway:right:buffer`, `cycleway:right:separation`). After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `13` and reruns automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ on a path mapped with `segregated=yes`.
+
+## On-street bike lanes in the street markings
+
+The `street-markings` stage now reads on-street bike lane tags (`cycleway=*`, `cycleway:left=*`, `cycleway:right=*`, `cycleway:both=*`) on roads, so the web map draws dedicated green-tinted bike lane bands flush inside the road edge from zoom 17 (and highlights them in the Biking layer). After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `10` and reruns automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ along a street mapped with `cycleway=lane` or `cycleway:right=lane`.
+
+## Bike paths drawn by their tags
+
+The `street-markings` stage now also reads what a `highway=cycleway` is made of, whether people on foot share it and whether lane lines are painted on it (`surface`, `foot`, `lane_markings`), so that a path that is no lane of a street is drawn as its tags say. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `15` and reruns automatically.
+2. **Check:** reload the site and zoom in to zoom 17+ on a cycleway tagged with a surface such as `surface=gravel`.
 
 ## Finding places from their reviews
 

@@ -315,3 +315,9 @@ test('settings: a row’s button opens its details and says so', async () => {
   assert.equal(details.hidden, false);
   assert.ok(details.querySelector('input[autocomplete="new-password"]'));
 });
+
+test('dark-mode desktop Sign in button uses a cohesive dark surface rather than inverted white accent', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/account.css', import.meta.url), 'utf8');
+  assert.match(css, /@media\s*\(min-width:\s*601px\)\s*\{[\s\S]*:root\[data-theme="dark"\]\s+\.account-button:not\(\.signed-in\)\s*\{[\s\S]*background:\s*#[0-9a-f]{6}/);
+});

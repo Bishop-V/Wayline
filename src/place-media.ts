@@ -9,11 +9,11 @@ import {
   suggestedFileName, uploadSummary, validWikidata, type CommonsPlace,
 } from './commons-file';
 import { liveCommonsPhotos, livePhotosEnabled, wikidataCategory } from './commons-live';
-import { describeUpload, rememberUpload, SignInExpired, uploadToCommons } from './commons-upload';
 import { panoramaxEnabled, streetPictures, type StreetPicture } from './panoramax';
 import { setPlacePhoto } from './place-photos';
 import { placeReference, type Place, type PlacePhoto } from './places';
 import { element, externalLink, message } from './ui';
+import { rememberUpload } from './uploaded-photos';
 import {
   beginSignIn, currentSession, resumesUploadFor, signInReturn, signOut, uploadsEnabled, uploadsOnCommons, type WikimediaSession,
 } from './wikimedia-auth';
@@ -354,8 +354,11 @@ function openUploadDialog(place: Place, reference: string, trigger: HTMLButtonEl
       form.inert = true;
       submit.disabled = true;
       setStatus('Uploading to Wikimedia Commons…');
+      // Loaded here, so a first visit doesn't download it.
+      let upload: typeof import('./commons-upload') | undefined;
       try {
-        const result = await uploadToCommons(session, selected, filename, fileDescriptionPage(details), uploadSummary(details.place));
+        upload = await import('./commons-upload');
+        const result = await upload.uploadToCommons(session, selected, filename, fileDescriptionPage(details), uploadSummary(details.place));
         if (result.kind === 'warning') {
           form.inert = false;
           submit.disabled = false;
@@ -364,17 +367,17 @@ function openUploadDialog(place: Place, reference: string, trigger: HTMLButtonEl
           return;
         }
         rememberUpload(reference, result.title);
-        await describeUpload(session, result.title, text.split('\n')[0], place.wikidata);
+        await upload.describeUpload(session, result.title, text.split('\n')[0], place.wikidata);
         showDone(result.page);
         uploaded();
       } catch (error) {
-        if (error instanceof SignInExpired) {
+        if (upload && error instanceof upload.SignInExpired) {
           showSignIn(error.message);
           return;
         }
         form.inert = false;
         submit.disabled = false;
-        setStatus(message(error), 'error');
+        setStatus(upload ? message(error) : 'The upload didn’t load. Check your connection and try again.', 'error');
       }
     });
 

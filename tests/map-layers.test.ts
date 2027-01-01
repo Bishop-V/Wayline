@@ -178,3 +178,11 @@ test('regional transit legend only shows when transit is on inside coverage with
   assert.equal(layers.showRegionalTransitLegend(true, false, true), false);
   assert.equal(layers.showRegionalTransitLegend(false, true, true), false);
 });
+
+test('map details panel uses a compact 4-column grid and hides the quick row on narrow screens', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/map-layers.css', import.meta.url), 'utf8');
+  assert.match(css, /\.layer-tile-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4,/);
+  assert.match(css, /@media\s*\(pointer:\s*coarse\),\s*\(max-width:\s*600px\)\s*\{[^}]*\.map-layer-quick\s*\{\s*display:\s*none;/);
+  assert.match(css, /\.map-layer-quick\s*\{[^}]*max-width:\s*calc\(100vw/);
+});

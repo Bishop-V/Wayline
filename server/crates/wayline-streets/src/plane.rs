@@ -177,6 +177,13 @@ pub(crate) fn grow(shapes: &Vec<Shape>, distance: f64) -> Vec<Shape> {
     }
     shapes.outline(&OutlineStyle::new(distance).line_join(LineJoin::Round(ROUND)))
 }
+/// [`grow`] with corners cut flat, far cheaper, for working out where something is.
+pub(crate) fn grow_flat(shapes: &Vec<Shape>, distance: f64) -> Vec<Shape> {
+    if shapes.is_empty() {
+        return Vec::new();
+    }
+    shapes.outline(&OutlineStyle::new(distance).line_join(LineJoin::Bevel))
+}
 /// The shapes with every inner corner rounded to `radius`: grown, then shrunk, in arcs of
 /// `step` radians.
 pub(crate) fn closed(shapes: &Vec<Shape>, radius: f64, step: f64) -> Vec<Shape> {

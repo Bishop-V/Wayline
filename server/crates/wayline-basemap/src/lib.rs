@@ -23,6 +23,9 @@ use anyhow::Context as _;
 pub use archive::tile_id;
 pub use streets::{Line, STREET_ZOOM, StreetTile, each_street_tile};
 
+/// The zoom whose tiles say where a map is, when its box can't: columns under 6 degrees wide.
+const REACH_ZOOM: u8 = 6;
+
 /// The zoom places are read at: the highest the Protomaps basemap has, where every one is.
 const PLACE_ZOOM: u8 = 15;
 /// The most places kept from tiles already read.
@@ -127,6 +130,54 @@ impl Basemap {
     /// The box the archive covers: west, south, east, north.
     pub fn bounds(&self) -> [f64; 4] {
         self.archive.bounds
+    }
+
+    /// Boxes round where the map is: west, south, east, north. That is the box the archive
+    /// states, but for one cut across the 180th meridian, whose box goes all the way round the
+    /// world and so says nothing. Its columns of tiles at a far zoom say where it is instead.
+    pub fn reach(&self) -> Vec<[f64; 4]> {
+        let bounds = self.archive.bounds;
+        if bounds[2] - bounds[0] < 359.0 {
+            return vec![bounds];
+        }
+        match self.columns() {
+            Ok(boxes) if !boxes.is_empty() => boxes,
+            Ok(_) => vec![bounds],
+            Err(error) => {
+                tracing::warn!("couldn't read where the basemap is: {error:#}");
+                vec![bounds]
+            }
+        }
+    }
+
+    /// A box for each run of columns whose tiles start and end in the same rows.
+    fn columns(&self) -> anyhow::Result<Vec<[f64; 4]>> {
+        let zoom = self.archive.max_zoom.min(REACH_ZOOM);
+        let across = 1_u32 << zoom;
+        let mut runs: Vec<(u32, u32, [u32; 2])> = Vec::new();
+        for x in 0..across {
+            let mut rows: Option<[u32; 2]> = None;
+            for y in 0..across {
+                if self.archive.holds(tile_id(zoom, x, y))? {
+                    rows = Some([rows.map_or(y, |[first, _]| first), y]);
+                }
+            }
+            let Some(rows) = rows else { continue };
+            match runs.last_mut() {
+                Some((_, end, same)) if *end == x && *same == rows => *end = x + 1,
+                _ => runs.push((x, x + 1, rows)),
+            }
+        }
+        let size = f64::from(across);
+        let lon = |x: u32| f64::from(x) / size * 360.0 - 180.0;
+        let lat = |y: u32| {
+            let north = std::f64::consts::PI * (1.0 - 2.0 * f64::from(y) / size);
+            north.sinh().atan().to_degrees()
+        };
+        let boxes = runs.into_iter();
+        Ok(boxes
+            .map(|(x, end, [top, bottom])| [lon(x), lat(bottom + 1), lon(end), lat(top)])
+            .collect())
     }
 
     /// The places inside `bbox` that `keep` accepts, reading at most `most_tiles` tiles from

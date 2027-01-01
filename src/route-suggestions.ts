@@ -178,9 +178,35 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
   }
   // The list covers the rest of the panel, so moving on to anything else in it, as with Tab, puts the list away. A
   // press on the map picks a point for the field instead.
+  // Closing moves what's below the list. A press that takes the focus away waits for its release, so it
+  // still lands on what was under the pointer.
+  let pressed = false;
+  byId('view-route').addEventListener('pointerdown', () => {
+    pressed = true;
+    const released = () => {
+      pressed = false;
+      window.removeEventListener('pointerup', released);
+      window.removeEventListener('pointercancel', released);
+    };
+    window.addEventListener('pointerup', released);
+    window.addEventListener('pointercancel', released);
+  });
   byId('view-route').addEventListener('focusout', ({ relatedTarget }) => {
     if (!routeSuggestionSide || !(relatedTarget instanceof HTMLElement)) return;
-    if (!relatedTarget.closest('#route-endpoints, .maplibregl-map')) closeRouteSuggestions();
+    if (relatedTarget.closest('#route-endpoints, .maplibregl-map')) return;
+    if (!pressed) return closeRouteSuggestions();
+    const side = routeSuggestionSide;
+    // After the click that follows the release, unless another field's list has opened by then.
+    const later = () => {
+      window.removeEventListener('pointerup', later);
+      window.removeEventListener('pointercancel', later);
+      window.setTimeout(() => {
+        // Not when the focus has come back to a field, whose list this is by then.
+        if (routeSuggestionSide === side && !document.activeElement?.closest('#route-endpoints')) closeRouteSuggestions();
+      });
+    };
+    window.addEventListener('pointerup', later);
+    window.addEventListener('pointercancel', later);
   });
   routeLocation.addEventListener('click', async () => {
     const side = routeSuggestionSide;
