@@ -3,6 +3,7 @@
 
 use crate::{
     Crossing, Footing, Line, Point, SIDEWALK, Shape, Street, Ways,
+    junction::{once, same_course},
     plane::{
         Cutter, Measured, Near, along, area, boxed, cross, crossing_at, difference, dot, grow,
         intersection, length, line_length, nearest, start, stroke, sub, union, unit,
@@ -836,7 +837,10 @@ pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Cros
         } else {
             &mut taken
         };
-        let twice = filed.nearest(middle, TWICE).is_some();
+        // One that only crosses it there is another, as the diagonals of a junction are.
+        let twice = filed
+            .around(middle, TWICE)
+            .any(|(a, b, _)| same_course(&piece.line, &vec![*a, *b], TWICE));
         if !twice {
             filed.add_line(&piece.line, 0);
         }
@@ -862,6 +866,7 @@ pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Cros
             });
         }
     }
+    let mut out = once(out);
     let sidewalks = ways.sidewalks.iter().map(|walk| &walk.line);
     let on_foot = ways.paths.iter().filter(|path| {
         // Bike paths go over streets with their own line.

@@ -213,10 +213,11 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
     ...edges('lines', ['lines', 'ladder']),
     ...edges('dashes', ['dashes'], [3, 3]),
     ...edges('dots', ['dots'], [0, 2.2], 'round'),
-    // A crossing with nothing said about its paint, as in cells built before styles, keeps a plain line.
+    // A crossing with nothing said about its paint, as in cells built before styles, keeps a plain line, and
+    // the triangles of a junction walked across both ways are drawn in white.
     layer('street_crossings_plain', crossings(['match', ['get', 'style'],
       ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'cycle', 'none'], false, true]),
-      { 'line-color': plain.color, 'line-width': plain.width }),
+      { 'line-color': ['match', ['get', 'style'], 'box', colors.zebra, plain.color], 'line-width': plain.width }),
     // Much fainter than any paint, and only closer in, so the two can't be taken for each other.
     ...[-0.5, 0.5].map((side, i) => ({
       ...layer(`street_crossings_unmarked_${i + 1}`,

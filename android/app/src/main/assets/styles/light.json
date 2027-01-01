@@ -11071,7 +11071,16 @@
     "line-cap": "butt"
    },
    "paint": {
-    "line-color": "#82a08f",
+    "line-color": [
+     "match",
+     [
+      "get",
+      "style"
+     ],
+     "box",
+     "#e4ebf2",
+     "#82a08f"
+    ],
     "line-opacity": 0.95,
     "line-width": [
      "interpolate",

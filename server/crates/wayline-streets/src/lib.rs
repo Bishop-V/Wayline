@@ -31,6 +31,7 @@ mod garage;
 #[cfg(test)]
 mod garage_tests;
 mod joint;
+mod junction;
 mod kerb;
 pub mod markings;
 mod mend;
@@ -888,6 +889,10 @@ fn ended(ways: &Ways) -> (Vec<Street>, Vec<Shape>) {
     let mut walls = Near::default();
     for ring in &ways.buildings {
         walls.add_line(ring, 0);
+        // A ring off a tile doesn't repeat its first point.
+        if let (Some(&first), Some(&last)) = (ring.first(), ring.last()) {
+            walls.add_line(&[last, first], 0);
+        }
     }
     let mut near = Near::default();
     // Into a tunnel or onto a bridge too: a lane goes on there.
@@ -1157,7 +1162,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         square: plaza::squares(&ways.squares, &solid, &paved, &path),
         edge: edges(&paved, &solid),
         path,
-        crossing: crossing.into_iter().chain(other_crossings).collect(),
+        crossing: junction::painted(crossing.into_iter().chain(other_crossings).collect()),
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,
