@@ -183,3 +183,21 @@ fn a_split_footbridge_open_to_bikes_has_its_line() {
     assert_eq!(drawn.walkway[0].paint.as_deref(), Some("split"));
     assert!(!drawn.splits[1].is_empty());
 }
+
+#[test]
+fn a_footbridge_over_a_split_path_does_not_take_its_line() {
+    let drawn = shapes(&Ways {
+        paths: vec![bike(&[[0.0, 60.5], [100.0, 60.5]], None)],
+        walkways: vec![crate::Styled {
+            of: vec![[0.0, 60.0], [100.0, 60.0]],
+            style: Some("footway".to_owned()),
+        }],
+        painted_paths: vec![crate::Styled {
+            of: vec![[0.0, 60.5], [100.0, 60.5]],
+            style: Some("split".to_owned()),
+        }],
+        ..Ways::default()
+    });
+    assert_eq!(drawn.walkway[0].paint, None);
+    assert!(drawn.splits[1].is_empty());
+}
