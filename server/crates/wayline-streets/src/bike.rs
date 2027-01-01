@@ -1,6 +1,8 @@
 //! Bike paths: which of them are lanes of a street, the lines down their middles, and the curbs
 //! that keep those beside a street apart from its traffic.
 
+use std::cell::LazyCell;
+
 use crate::plane::{Cutter, Near, along, dot, length, line_length, stroke, sub, union, unit};
 use crate::walkway::Walkway;
 use crate::{
@@ -157,6 +159,36 @@ fn mostly(parts: Vec<(Line, Option<String>)>) -> Option<String> {
         .and_then(|(_, words)| words)
 }
 
+/// The paths on the ground, found by where they run.
+struct Below {
+    lines: Vec<Styled<Line>>,
+    near: Near,
+}
+
+impl Below {
+    fn new(paths: &[Path]) -> Self {
+        let lines: Vec<Styled<Line>> = paths
+            .iter()
+            .map(|path| Styled {
+                of: path.line.clone(),
+                style: Some("path".to_owned()),
+            })
+            .collect();
+        let mut near = Near::default();
+        for (at, path) in lines.iter().enumerate() {
+            near.add_line(&path.of, at);
+        }
+        Self { lines, near }
+    }
+
+    fn runs_along(&self, line: &[Point]) -> bool {
+        mostly(cut_by(line, PATCH, |at, way| {
+            running_along(at, way, &self.near, &self.lines)
+        }))
+        .is_some()
+    }
+}
+
 /// Says of each bike path on a bridge how it looks, as `laned` and the paint do on the ground.
 pub(crate) fn dressed(walkway: &mut [Walkway], ways: &Ways) {
     let mut near = Near::default();
@@ -166,14 +198,16 @@ pub(crate) fn dressed(walkway: &mut [Walkway], ways: &Ways) {
     let decks: Vec<Street> = ways.decks.iter().map(|deck| deck.street.clone()).collect();
     let decks = Alongside::new(&decks);
     let own = OwnNames::default();
+    let below = LazyCell::new(|| Below::new(&ways.paths));
     let steps = |path: &Walkway| path.kind.as_deref() == Some("steps");
     for path in walkway.iter_mut().filter(|path| !steps(path)) {
         let words = mostly(cut_by(&path.line, PATCH, |at, way| {
             running_along(at, way, &near, &ways.painted_paths)
         }));
-        // As on the ground, only a split or a colour makes a bike path of another path.
+        // As on the ground, only a split or a colour makes a bike path of another path. Paint is
+        // found by where it runs, not how high: over a path on the ground, it is that path's.
         if !path.is_cycleway() {
-            if !words.as_deref().is_some_and(painted) {
+            if !words.as_deref().is_some_and(painted) || below.runs_along(&path.line) {
                 continue;
             }
             path.kind = Some("cycleway".to_owned());
