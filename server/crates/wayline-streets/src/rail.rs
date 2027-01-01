@@ -5,8 +5,8 @@ use crate::{
     Line, Shape, Track, Ways,
     deck::Span,
     plane::{
-        Cutter, area, difference, grow, intersection, line_length, nearest, stroke, sub, union,
-        unit,
+        Cutter, along, area, difference, grow, intersection, length, line_length, nearest, stroke,
+        sub, union, unit,
     },
     walkway::Walkway,
 };
@@ -58,6 +58,59 @@ fn banked(track: &Track, banks: &[Line]) -> bool {
             f64::midpoint(s[0][1], s[1][1]),
         ])
     })
+}
+
+/// How far `p` is from the nearest of `lines`.
+fn away(p: [f64; 2], lines: &[&Line]) -> f64 {
+    lines
+        .iter()
+        .flat_map(|line| line.windows(2))
+        .map(|s| nearest(p, s[0], s[1]).1)
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// What is left of a line after its first `distance` metres.
+fn after(line: &[[f64; 2]], distance: f64) -> Line {
+    let mut gone = 0.0;
+    for (at, s) in line.windows(2).enumerate() {
+        let span = sub(s[1], s[0]);
+        let size = length(span);
+        if gone + size > distance {
+            let first = along(s[0], span, (distance - gone).max(0.0) / size);
+            return std::iter::once(first)
+                .chain(line[at + 1..].iter().copied())
+                .collect();
+        }
+        gone += size;
+    }
+    Line::new()
+}
+
+/// A line from where it is first `reach` or farther from all of `others`, and a little back from
+/// there, which covers the round end of a filled gap.
+fn from_apart(line: &[[f64; 2]], others: &[&Line], reach: f64) -> Line {
+    let mut gone = 0.0;
+    while gone < line_length(line) {
+        let rest = after(line, gone);
+        if rest.first().is_some_and(|&p| away(p, others) >= reach) {
+            return after(line, gone - 2.0 * BESIDE);
+        }
+        gone += 1.0;
+    }
+    Line::new()
+}
+
+/// A cutting's line without the ends where it runs into tracks on the ground and is still beside
+/// them. Its slope on their side stops there, so the other one does too, and they end together.
+fn ended(line: &Line, level: &[&Line], reach: f64) -> Line {
+    let mut line = line.clone();
+    for _ in 0..2 {
+        if line.first().is_some_and(|&end| away(end, level) < 0.5) {
+            line = from_apart(&line, level, reach);
+        }
+        line.reverse();
+    }
+    line
 }
 
 /// The shapes moved by `by`.
@@ -160,6 +213,7 @@ pub(crate) fn rails(ways: &Ways) -> Rails {
     // The lines on an embankment and those in a cutting, each with the width of its bed.
     let mut raised: Vec<(&Line, f64)> = Vec::new();
     let mut sunk: Vec<(&Line, f64)> = Vec::new();
+    let mut level: Vec<&Line> = Vec::new();
     for track in &ways.tracks {
         // A line with no length has no direction to draw along.
         let ends = track.line.first().zip(track.line.last());
@@ -184,9 +238,18 @@ pub(crate) fn rails(ways: &Ways) -> Rails {
             raised.push((&track.line, width));
         } else if track.stands == "cutting" {
             sunk.push((&track.line, width));
+        } else {
+            level.push(&track.line);
         }
         beds[usize::from(track.service)].extend(bed);
     }
+    // A bed's width and a gap that would be filled apart, there is a slope between two tracks.
+    let cut: Vec<(Line, f64)> = sunk
+        .iter()
+        .map(|&(line, width)| (ended(line, &level, width + 2.0 * BESIDE), width))
+        .filter(|(line, _)| line.len() >= 2)
+        .collect();
+    let sunk: Vec<(&Line, f64)> = cut.iter().map(|(line, width)| (line, *width)).collect();
     let joined = |shapes: &Vec<Shape>| grow(&grow(&union(shapes), BESIDE), -BESIDE);
     let widened = |lines: &[(&Line, f64)], by: f64| -> Vec<Shape> {
         let strokes = lines
