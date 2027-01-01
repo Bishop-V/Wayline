@@ -777,24 +777,29 @@ impl Squared {
 /// The largest hole in the road that is paved all over when people cross it, in square metres.
 const REFUGE: f64 = 400.0;
 
-/// The traffic islands that two crosswalks or more come to. They are paved all over, as one slab
-/// rather than a piece at each crosswalk.
-fn refuges(road: &[Shape], crosswalks: &[Crossing]) -> Vec<Shape> {
-    let ends: Vec<Point> = crosswalks
+/// The traffic islands that two crosswalks or more come to, and where they come to them. They are
+/// paved all over, as one slab rather than a piece at each crosswalk.
+fn refuges(road: &[Shape], crosswalks: &[Crossing]) -> (Vec<Shape>, Vec<Point>) {
+    let ends: Vec<[Point; 2]> = crosswalks
         .iter()
         .filter(|crosswalk| crosswalk.line.len() >= 2)
-        .flat_map(|crosswalk| [crosswalk.line[0], crosswalk.line[crosswalk.line.len() - 1]])
+        .map(|crosswalk| [crosswalk.line[0], crosswalk.line[crosswalk.line.len() - 1]])
         .collect();
     let at = |ring: &[Point], p: Point| {
         let mut sides = ring.iter().zip(ring.iter().cycle().skip(1));
         sides.any(|(a, b)| plane::nearest(p, *a, *b).1 < 1.5)
     };
-    road.iter()
-        .flat_map(|shape| shape.iter().skip(1))
-        .filter(|ring| plane::ring_area(ring).abs() < REFUGE)
-        .filter(|ring| ends.iter().filter(|end| at(ring, **end)).count() >= 2)
-        .map(|ring| vec![ring.iter().rev().copied().collect()])
-        .collect()
+    let mut islands = Vec::new();
+    let mut landings = Vec::new();
+    let holes = road.iter().flat_map(|shape| shape.iter().skip(1));
+    for ring in holes.filter(|ring| plane::ring_area(ring).abs() < REFUGE) {
+        let on = |crosswalk: &&[Point; 2]| crosswalk.iter().any(|end| at(ring, *end));
+        if ends.iter().filter(on).count() >= 2 {
+            islands.push(vec![ring.iter().rev().copied().collect()]);
+            landings.extend(ends.iter().flatten().filter(|end| at(ring, **end)));
+        }
+    }
+    (islands, landings)
 }
 
 /// A path from a bridge that ends this near to a sidewalk leads on to it.
@@ -853,10 +858,15 @@ fn joined_lanes(lanes: &[Street]) -> Vec<Street> {
         .collect()
 }
 
-/// The lanes with each dead end square, half the width past its line, as the basemap draws it.
-/// An end that leads into a street or another lane stops there, so nothing sticks out of it.
-fn ended(ways: &Ways) -> Vec<Street> {
+/// The lanes, and a round end for each that stops in the open. One that leads into a street or
+/// another lane stops there, so nothing sticks out of it, and one at a building stays square.
+fn ended(ways: &Ways) -> (Vec<Street>, Vec<Shape>) {
     let mut lanes = joined_lanes(&ways.lanes);
+    let mut rounds = Vec::new();
+    let mut walls = Near::default();
+    for ring in &ways.buildings {
+        walls.add_line(ring, 0);
+    }
     let mut near = Near::default();
     // Into a tunnel or onto a bridge too: a lane goes on there.
     let others = ways
@@ -892,11 +902,28 @@ fn ended(ways: &Ways) -> Vec<Street> {
                 .around(p, LEADS_INTO)
                 .any(|(a, b, of)| *of != at && plane::nearest(p, *a, *b).1 < LEADS_INTO);
             if !leads && let Some(way) = unit(sub(p, lane.line[before])) {
-                lane.line[end] = along(p, way, lane.width / 2.0);
+                // Square to half the width past the line, as the building it reaches is drawn
+                // over it.
+                if walls.nearest(p, lane.width / 2.0 + 1.0).is_some() {
+                    lane.line[end] = along(p, way, lane.width / 2.0);
+                } else {
+                    rounds.push(disc(p, lane.width / 2.0));
+                }
             }
         }
     }
-    lanes
+    (lanes, rounds)
+}
+
+/// A circle of `radius` about a point.
+fn disc(centre: Point, radius: f64) -> Shape {
+    const SIDES: u32 = 24;
+    let turn = std::f64::consts::TAU / f64::from(SIDES);
+    let around = (0..SIDES).map(|k| {
+        let angle = f64::from(k) * turn;
+        along(centre, [angle.cos(), angle.sin()], radius)
+    });
+    vec![around.collect()]
 }
 
 /// The longest end past a junction that is taken for a slip of the map, in metres.
@@ -953,10 +980,11 @@ fn at_junctions(lanes: &[Street]) -> Vec<Shape> {
 /// The lanes where nothing else is on the ground, without slivers between those side by side,
 /// and with round corners where they meet.
 fn lane_ground(ways: &Ways, road: &Vec<Shape>, paved: &Vec<Shape>) -> Vec<Shape> {
-    let lanes = ended(ways);
+    let (lanes, rounds) = ended(ways);
     let mut drawn: Vec<Shape> = lanes
         .iter()
         .flat_map(|lane| stroke(&lane.line, lane.width))
+        .chain(rounds)
         .collect();
     drawn.extend(roadbed::tapers(ways.lanes.iter()));
     let mut all = union(&drawn);
@@ -1019,7 +1047,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
     // A traffic island is paved like the sidewalks it lies between.
     let mut paved = paving(ways, &curbs, &solid);
     paved.extend(islands);
-    let refuges = refuges(&solid, &crossing);
+    let (refuges, refuge_ends) = refuges(&solid, &crossing);
     paved.extend(refuges.iter().cloned());
     let paved = union(&paved);
 
@@ -1029,6 +1057,7 @@ pub fn shapes(ways: &Ways) -> Shapes {
         .iter()
         .filter(|(at, _)| curbs.carried.contains(at))
         .flat_map(|(at, far)| [*at, *far])
+        .chain(refuge_ends)
         .map(|at| Kerb { at, tactile: false })
         .collect();
     let lowered = kerb::lowered(ways, &ramps, &paved, &curbs, &crossing, &passages.ground);
