@@ -9,6 +9,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 ### Upgrade steps
 
 - **2027-01-01:** Run `wayline data sync` once after upgrading, so that bike paths show the surface, sharing and lane lines that their tags give them; the `street-markings` stage version bumped to `15` and reruns automatically ([Moving a server](../docs/migration.md#bike-paths-drawn-by-their-tags)).
+- **2026-12-31:** No action needed. New `wayline` options for scripts: `check --quiet|--json`, `doctor --json|--strict`, `version --json`, `config path` and `completions <shell>`.
+
 - **2026-12-31:** Run `wayline data sync` once after upgrading, so that parking mapped beside a street shows as part of the road close in; the `street-markings` stage version bumped to `14` and `map-details` to `4`, and both rerun automatically ([Moving a server](../docs/migration.md#parking-bays-beside-streets)).
 - **2026-12-31:** Run `wayline data sync` once after upgrading, so that split walking and cycling paths, painted lanes and lane buffers show close in; the `street-markings` stage version bumped to `13` and reruns automatically ([Moving a server](../docs/migration.md#paint-on-bike-lanes-and-paths)).
 - **2026-12-30:** Run `wayline data sync` once after upgrading, so that railway tracks show their gravel beds, embankments and cuttings close in; the `street-markings` stage version bumped to `12` and reruns automatically ([Moving a server](../docs/migration.md#railway-tracks-close-in)).
