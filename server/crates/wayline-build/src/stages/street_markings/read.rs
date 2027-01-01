@@ -125,6 +125,15 @@ fn painted<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> Option<BikeLook> {
     (look != BikeLook::default()).then_some(look)
 }
 
+/// Whether the way is a bike path of its own, on the ground.
+fn on_the_ground_for_bikes<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
+    tag("highway") == Some("cycleway")
+        && tag("cycleway") != Some("crossing")
+        && !["bridge", "tunnel", "covered", "area", "indoor"]
+            .into_iter()
+            .any(|key| tag(key).is_some_and(|value| value != "no"))
+}
+
 /// How a bike path of its own looks, as far as the map says.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct BikeLook {
@@ -167,6 +176,8 @@ struct Mapped {
     points: HashMap<i64, Style>,
     paths: Vec<SurfacedPath>,
     painted: Vec<PaintedPath>,
+    /// The nodes of each bike path of its own on the ground, which may run inside a road.
+    bike_paths: Vec<Vec<i64>>,
     /// Explicitly mapped lowered or flush pedestrian kerbs: `(node_id, kerb, tactile)`.
     kerbs: Vec<(i64, &'static str, bool)>,
     /// Nodes that slow traffic: `(node_id, style)`.
@@ -248,6 +259,9 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
                         style: crossing_style(tag),
                         cycle: tag("cycleway") == Some("crossing"),
                     });
+                }
+                if on_the_ground_for_bikes(tag) {
+                    mapped.bike_paths.push(way.refs().collect());
                 }
                 if let Some(look) = painted(tag) {
                     mapped.painted.push(PaintedPath {
@@ -518,6 +532,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
                     .flat_map(|plaza| plaza.nodes.iter().copied()),
             )
             .chain(mapped.bays.iter().flatten().copied())
+            .chain(mapped.bike_paths.iter().flatten().copied())
             .chain(garages.wanted())
             .chain(
                 mapped
@@ -546,11 +561,19 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         .context("reading the extract's node positions")?;
 
     // Lane lines stop at a crosswalk, whichever way it is mapped.
-    let table = Table {
+    let mut table = Table {
         arms,
         crossing: crossed,
         sides: HashMap::new(),
+        bike_paths: HashMap::new(),
     };
+    for line in mapped
+        .bike_paths
+        .iter()
+        .filter_map(|nodes| line_of(nodes, &positions))
+    {
+        table.add_bike_path(&line);
+    }
     let crosswalks = crosswalks(&mapped, &passing, &positions);
     let junctions = junction_nodes
         .iter()
