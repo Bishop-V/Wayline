@@ -4,6 +4,7 @@ use crate::{
     Area, Crossing, Deck, Edge, Footing, Line, Named, Path, Point, SURFACE, Shape, Shapes, Street,
     Styled, Walk, Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
+    once,
     plane::{
         Cutter, Measured, cross, crossing_at, dot, intersection, length, ring_area, sub, union,
         unit,
@@ -460,6 +461,19 @@ fn turns(line: &Line) -> impl Iterator<Item = usize> {
     })
 }
 
+/// What a path's line says to the map.
+fn path_words(path: &Path) -> Vec<(&str, &str)> {
+    let mut said = style(path.footing.style());
+    if let Some(surface) = &path.surface {
+        said.push(("surface", surface));
+    }
+    if path.oneway {
+        said.push(("oneway", "yes"));
+    }
+    said.extend(looks(path.paint.as_deref()));
+    said
+}
+
 /// The shapes that fall on the tile, as a vector tile, or nothing when none do.
 pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     let mut tile = Writer::new(frame);
@@ -538,15 +552,13 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
     });
     tile.layer("path", |tile, layer| {
         for path in &shapes.path {
-            let mut said = style(path.footing.style());
-            if let Some(surface) = &path.surface {
-                said.push(("surface", surface));
-            }
-            if path.oneway {
-                said.push(("oneway", "yes"));
-            }
-            said.extend(looks(path.paint.as_deref()));
-            tile.line(layer, &path.line, &said);
+            tile.line(layer, &path.line, &path_words(path));
+        }
+    });
+    // Bike paths once more, each stretch once, for the bikes painted along them.
+    tile.layer("path_paint", |tile, layer| {
+        for path in &once(&shapes.path) {
+            tile.line(layer, &path.line, &path_words(path));
         }
     });
     tile.layer("path_treads", |tile, layer| {

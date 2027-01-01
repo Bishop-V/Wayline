@@ -517,3 +517,27 @@ fn a_bike_path_that_slants_onto_a_street_stops_at_its_edge() {
         .any(|p| p[1] > -5.0);
     assert!(!drawn_in_road);
 }
+
+#[test]
+fn a_bike_path_that_came_twice_is_painted_once_and_one_that_is_crossed_stays_whole() {
+    let path = |line: &[Point]| Path {
+        line: line.to_vec(),
+        footing: Footing::Cycle,
+        surface: None,
+        oneway: true,
+        paint: None,
+    };
+    // As two tiles of the basemap give it, both with what is near their edge.
+    let came = [
+        path(&[[0.0, 0.0], [60.0, 0.0]]),
+        path(&[[50.0, 0.0], [90.0, 0.0]]),
+        path(&[[30.0, -20.0], [30.0, 20.0]]),
+    ];
+    let painted = crate::once(&came);
+    let mut lengths: Vec<f64> = painted.iter().map(|p| line_length(&p.line)).collect();
+    lengths.sort_by(f64::total_cmp);
+    // The one across them is whole, and the other two are one line from end to end.
+    assert_eq!(lengths.len(), 2, "{lengths:?}");
+    assert!((lengths[0] - 40.0).abs() < 0.1, "{lengths:?}");
+    assert!((lengths[1] - 90.0).abs() < 0.6, "{lengths:?}");
+}
