@@ -183,6 +183,10 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
   const colors = streetMarkingColors(theme);
   const depth = (size: (width: number) => number): ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'],
     ...crossingDepth.flatMap(([zoom, width]) => [zoom, size(width)])] as ExpressionSpecification;
+  // No offset for one style, whose lines lie where they are painted.
+  const offsetUnless = (style: string, size: (width: number) => number): ExpressionSpecification =>
+    ['interpolate', ['exponential', 2], ['zoom'], ...crossingDepth.flatMap(([zoom, width]) =>
+      [zoom, ['case', ['==', ['get', 'style'], style], 0, size(width)]])] as ExpressionSpecification;
   const source = fromTiles ? { source: streetTilesSource, 'source-layer': 'crossing' } : { source: streetMarkingsSource };
   const crossings = (style: ExpressionSpecification) => ['all', ...(fromTiles ? [] : [marking('crossing')]), style] as ExpressionSpecification;
   const styles = (...names: string[]) => crossings(['in', ['get', 'style'], ['literal', names]]);
@@ -198,16 +202,6 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
     }, cap));
   return [
     layer('street_crossings_surface', styles('surface'), { 'line-color': colors.surface, 'line-width': depth((width) => width) }),
-    layer('street_crossings_cycle', styles('cycle'),
-      { 'line-color': colors.bikeLaneCrossing, 'line-width': depth((width) => width * 0.85), 'line-opacity': 0.92 }),
-    ...[-0.5, 0.5].map((side, i) => layer(`street_crossings_cycle_edge_${i + 1}`, styles('cycle'), {
-      'line-color': colors.zebra,
-      'line-width': depth((width) => width / 6),
-      'line-offset': depth((width) => side * width * 0.85),
-      // Square blocks, as the paint is.
-      'line-dasharray': [1, 1],
-      'line-opacity': 0.95,
-    })),
     layer('street_crossings', styles('zebra', 'ladder', 'marked'),
       { 'line-width': depth((width) => width), 'line-dasharray': [0.12, 0.14] }),
     ...edges('lines', ['lines', 'ladder']),
@@ -216,7 +210,7 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
     // A crossing with nothing said about its paint, as in cells built before styles, keeps a plain line, and
     // the triangles of a junction walked across both ways are drawn in white.
     layer('street_crossings_plain', crossings(['match', ['get', 'style'],
-      ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'cycle', 'none'], false, true]),
+      ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'cycle', 'turn', 'edge', 'none'], false, true]),
       { 'line-color': ['match', ['get', 'style'], 'box', colors.zebra, plain.color], 'line-width': plain.width }),
     // Much fainter than any paint, and only closer in, so the two can't be taken for each other.
     ...[-0.5, 0.5].map((side, i) => ({
@@ -226,6 +220,18 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
           'line-dasharray': [2.5, 3.5], 'line-opacity': 0.4,
         }),
       minzoom: unmarkedCrossingZoom,
+    })),
+    // Last, so no crosswalk's line is painted across a bike crossing's green.
+    layer('street_crossings_cycle', styles('cycle', 'turn'),
+      { 'line-color': colors.bikeLaneCrossing, 'line-width': depth((width) => width * 0.85), 'line-opacity': 1 }),
+    // A band that turns comes with its edges as lines of their own, drawn where they lie.
+    ...[-0.5, 0.5].map((side, i) => layer(`street_crossings_cycle_edge_${i + 1}`, styles('cycle', 'edge'), {
+      'line-color': colors.zebra,
+      'line-width': depth((width) => width / 6),
+      'line-offset': offsetUnless('edge', (width) => side * width * 0.85),
+      // Square blocks, as the paint is.
+      'line-dasharray': [1, 1],
+      'line-opacity': 0.95,
     })),
   ];
 }

@@ -12,9 +12,13 @@ const SAME: f64 = 3.0;
 const STUB: f64 = 2.5;
 /// Two bike crossings whose ends are this close are one that turns.
 const TURN: f64 = 4.5;
-/// A turn is rounded from this far before its corner, in this many steps.
-const ROUND: f64 = 3.5;
-const STEPS: u32 = 8;
+/// How far each side of a corner a bike crossing that turns there has no other point,
+const ROOM: f64 = 2.5;
+/// and half as wide as a bike crossing's band is painted, close in, in Canada and the north of
+/// the United States.
+const BAND: f64 = 0.8;
+/// One that goes on further than this past the corner is drawn on to where it leads.
+const PAST_CORNER: f64 = 1.5;
 /// A diagonal is at least this long, in metres,
 const DIAGONAL: f64 = 10.0;
 /// and half as wide as this is painted.
@@ -69,7 +73,14 @@ pub(crate) fn once(all: Vec<Crossing>) -> Vec<Crossing> {
             };
             let found = [0.15, 0.5, 0.85].map(paint);
             let hits = found.iter().flatten().count();
-            if hits == 0 {
+            // A mapped part of this step has its middle on it. One that only reaches it from
+            // further on is another crossing, and says nothing of this one's paint.
+            let part = said
+                .iter()
+                .filter(walked)
+                .find(|c| same_course(&c.line, &step, SAME))
+                .map(|c| c.style.clone());
+            if hits < 3 && part.is_none() {
                 match runs.last_mut() {
                     Some(run) if on => run.push(step[1]),
                     _ => runs.push(step),
@@ -78,7 +89,7 @@ pub(crate) fn once(all: Vec<Crossing>) -> Vec<Crossing> {
                 continue;
             }
             on = false;
-            if let Some(style) = found.into_iter().flatten().next().filter(|_| hits < 3) {
+            if let Some(style) = part.filter(|_| hits < 3) {
                 whole.push(Crossing { line: step, style });
             }
         }
@@ -101,23 +112,23 @@ fn met(a: Point, d: Point, b: Point, e: Point) -> Option<Point> {
     (turn.abs() > 0.3).then(|| along(a, d, cross(sub(b, a), e) / turn))
 }
 
-/// `a` and `b` as one line, where an end of each comes to a corner or they run on.
-fn turned(a: &Line, b: &Line) -> Option<Line> {
-    for (mut a, mut b) in [false, true]
+/// A bike crossing that goes on past a corner: the corner, and which way it goes on.
+type Past = (Point, Point, Line);
+
+/// `a` and `b` as one line, where an end of each comes to a corner or they run on, and what of
+/// each goes on past that corner, to the path it leads to.
+fn turned(a: &Line, b: &Line) -> Option<(Line, Vec<Past>)> {
+    let ways = [false, true]
         .into_iter()
-        .flat_map(|x| [false, true].map(|y| (x, y)))
-        .map(|(x, y)| {
-            let mut a = a.clone();
-            let mut b = b.clone();
-            if x {
-                a.reverse();
-            }
-            if y {
-                b.reverse();
-            }
-            (a, b)
-        })
-    {
+        .flat_map(|x| [false, true].map(|y| (x, y)));
+    for (x, y) in ways {
+        let (mut a, mut b) = (a.clone(), b.clone());
+        if x {
+            a.reverse();
+        }
+        if y {
+            b.reverse();
+        }
         // `a` ends where `b` begins.
         let (n, end, start) = (a.len(), *a.last()?, b[0]);
         if length(sub(end, start)) > TURN {
@@ -126,58 +137,138 @@ fn turned(a: &Line, b: &Line) -> Option<Line> {
         let out = unit(sub(end, a[n - 2]))?;
         let on = unit(sub(b[1], start))?;
         if let Some(corner) = met(end, out, start, on) {
-            if length(sub(corner, end)) > TURN || length(sub(corner, start)) > TURN {
-                continue;
+            if length(sub(corner, end)) <= TURN && length(sub(corner, start)) <= TURN {
+                return Some(cornered(a, b, corner, [out, on]));
             }
-            // Rounded, or the blocks painted along its edges smear at the corner.
-            let round = (-dot(sub(a[0], corner), out))
-                .min(dot(sub(*b.last()?, corner), on))
-                .clamp(0.5, ROUND);
-            while a.len() > 1 && dot(sub(a[a.len() - 1], corner), out) > -round {
-                a.pop();
-            }
-            while b.len() > 1 && dot(sub(b[0], corner), on) < round {
-                b.remove(0);
-            }
-            let (from, to) = (along(corner, out, -round), along(corner, on, round));
-            a.extend((0..=STEPS).map(|step| {
-                let t = f64::from(step) / f64::from(STEPS);
-                let near = along(from, sub(corner, from), t);
-                let far = along(corner, sub(to, corner), t);
-                along(near, sub(far, near), t)
-            }));
-        } else if dot(out, on) < 0.9 || cross(out, sub(start, end)).abs() > 1.0 {
-            continue;
+        } else if dot(out, on) >= 0.9 && cross(out, sub(start, end)).abs() <= 1.0 {
+            a.extend(b);
+            return Some((a, Vec::new()));
         }
-        a.extend(b);
-        return Some(a);
     }
     None
 }
 
-/// The bike crossings, those that meet made one.
+/// `a`, which heads `out` into `corner`, and `b`, which heads `on` out of it, as one line with a
+/// square turn there.
+fn cornered(mut a: Line, mut b: Line, corner: Point, [out, on]: [Point; 2]) -> (Line, Vec<Past>) {
+    let mut past = Vec::new();
+    if let Some(&end) = a.last()
+        && dot(sub(end, corner), out) > PAST_CORNER
+    {
+        past.push((corner, out, vec![along(corner, out, BAND), end]));
+    }
+    if dot(sub(b[0], corner), on) < -PAST_CORNER {
+        let back = [-on[0], -on[1]];
+        past.push((corner, back, vec![along(corner, back, BAND), b[0]]));
+    }
+    // No point near the corner, which would double back on itself at the turn.
+    while a.len() > 1 && dot(sub(a[a.len() - 1], corner), out) > -ROOM {
+        a.pop();
+    }
+    while b.len() > 1 && dot(sub(b[0], corner), on) < ROOM {
+        b.remove(0);
+    }
+    a.push(corner);
+    a.extend(b);
+    (a, past)
+}
+
+/// The edges of a band that turns, [`BAND`] to each side of `line`, as lines of their own that
+/// stop at each corner: a dashed line set off from its band, or turning with it, smears there.
+/// None runs across the mouth of the band going on past a corner.
+fn edges(line: &Line, past: &[Past]) -> Vec<Line> {
+    let ways: Vec<Point> = line
+        .windows(2)
+        .filter_map(|step| unit(sub(step[1], step[0])))
+        .collect();
+    if ways.len() + 1 != line.len() {
+        return Vec::new();
+    }
+    let left = |way: Point| [-way[1], way[0]];
+    let mut out = Vec::new();
+    for side in [BAND, -BAND] {
+        let mut edge: Line = vec![along(line[0], left(ways[0]), side)];
+        for at in 1..ways.len() {
+            let (before, after) = (ways[at - 1], ways[at]);
+            let (m, n) = (left(before), left(after));
+            let reach = side / (1.0 + dot(m, n)).max(0.5);
+            let mitre = along(line[at], [m[0] + n[0], m[1] + n[1]], reach);
+            // The outside of the turn, where the band going on has its mouth.
+            let outside = cross(before, after) * side < 0.0;
+            let on = past
+                .iter()
+                .filter(|(corner, ..)| outside && length(sub(*corner, line[at])) < 0.1)
+                .map(|(_, way, _)| *way);
+            let [mut ends, mut starts] = [mitre, mitre];
+            for way in on {
+                if dot(way, before) > 0.9 {
+                    starts = along(starts, after, BAND * 2.0);
+                } else {
+                    ends = along(ends, before, -BAND * 2.0);
+                }
+            }
+            edge.push(ends);
+            if dot(before, after) < 0.7 || length(sub(starts, ends)) > 0.01 {
+                out.push(std::mem::replace(&mut edge, vec![starts]));
+            }
+        }
+        edge.push(along(
+            line[line.len() - 1],
+            left(ways[ways.len() - 1]),
+            side,
+        ));
+        out.push(edge);
+    }
+    out
+}
+
+/// Whether a line turns more than half a right angle at any of its points.
+fn turns(line: &Line) -> bool {
+    line.windows(3).any(
+        |at| match (unit(sub(at[1], at[0])), unit(sub(at[2], at[1]))) {
+            (Some(before), Some(after)) => dot(before, after) < 0.7,
+            _ => false,
+        },
+    )
+}
+
+/// The bike crossings, those that meet made one. A band that turns is drawn as it is, with its
+/// edges as lines of their own.
 fn bike_corners(all: &mut Vec<Crossing>) {
     let cycle = |c: &Crossing| c.style.as_deref() == Some("cycle") && c.line.len() >= 2;
+    let mut past: Vec<Past> = Vec::new();
     let mut at = 0;
     while at < all.len() {
         let found = cycle(&all[at])
             .then(|| {
                 (at + 1..all.len()).find_map(|other| {
-                    let line = cycle(&all[other])
+                    let joined = cycle(&all[other])
                         .then(|| turned(&all[at].line, &all[other].line))
                         .flatten()?;
-                    Some((other, line))
+                    Some((other, joined))
                 })
             })
             .flatten();
         match found {
-            Some((other, line)) => {
+            Some((other, (line, on))) => {
                 all[at].line = line;
                 all.remove(other);
+                past.extend(on);
             }
             None => at += 1,
         }
     }
+    let painted = |line: Line, style: &str| Crossing {
+        line,
+        style: Some(style.to_owned()),
+    };
+    let mut round = Vec::new();
+    for band in all.iter_mut().filter(|c| cycle(c) && turns(&c.line)) {
+        band.style = Some("turn".to_owned());
+        round.extend(edges(&band.line, &past));
+    }
+    all.extend(round.into_iter().map(|line| painted(line, "edge")));
+    all.extend(past.into_iter().map(|(.., line)| painted(line, "cycle")));
 }
 
 /// Where two long crosswalks cross each other near their middles, and that point.
@@ -273,17 +364,40 @@ mod tests {
     }
 
     #[test]
-    fn bike_crossings_that_meet_at_a_corner_are_one_line_round_it() {
+    fn bike_crossings_that_meet_at_a_corner_are_one_line_with_a_square_turn() {
         let drawn = painted(vec![
             crossing(&[[0.0, 8.0], [10.0, 8.0]], Some("cycle")),
             crossing(&[[11.0, -8.0], [11.0, 6.0]], Some("cycle")),
         ]);
-        assert_eq!(drawn.len(), 1);
+        // The band, and each of its edges in two, up to the corner and on from it.
+        assert_eq!(drawn.len(), 5);
+        assert_eq!(drawn[0].style.as_deref(), Some("turn"));
+        let outer = [11.0 + BAND, 8.0 + BAND];
+        assert!(drawn[1..].iter().any(|edge| {
+            edge.style.as_deref() == Some("edge")
+                && edge.line.iter().any(|p| length(sub(*p, outer)) < 0.01)
+        }));
         let corner = drawn[0]
             .line
             .iter()
-            .any(|p| length(sub(*p, [11.0, 8.0])) < 1.5);
+            .any(|p| length(sub(*p, [11.0, 8.0])) < 0.01);
         assert!(corner, "{:?}", drawn[0].line);
+    }
+
+    #[test]
+    fn a_bike_crossing_goes_on_past_its_corner_to_the_path_it_leads_to() {
+        let drawn = painted(vec![
+            crossing(&[[0.0, 8.0], [14.0, 8.0]], Some("cycle")),
+            crossing(&[[11.0, -8.0], [11.0, 6.0]], Some("cycle")),
+        ]);
+        // The band, its two edges in two each, and the way on.
+        assert_eq!(drawn.len(), 6);
+        assert_eq!(drawn[5].line, vec![[11.0 + BAND, 8.0], [14.0, 8.0]]);
+        assert!(
+            drawn[1..5]
+                .iter()
+                .any(|edge| length(sub(edge.line[0], [11.0 + BAND, 8.0 - BAND])) < 0.01),
+        );
     }
 
     #[test]
@@ -348,6 +462,16 @@ mod tests {
         assert_eq!(drawn.len(), 1);
         assert_eq!(drawn[0].style.as_deref(), Some("lines"));
         assert_eq!(drawn[0].line, vec![[0.0, -9.0], [0.0, 9.0]]);
+    }
+
+    #[test]
+    fn a_crossing_that_carries_on_from_a_mapped_one_keeps_its_own_paint() {
+        let drawn = once(vec![
+            crossing(&[[0.0, 0.0], [0.0, 9.0]], Some("lines")),
+            crossing(&[[0.0, -12.0], [0.0, -1.0]], None),
+        ]);
+        assert_eq!(drawn.len(), 2);
+        assert_eq!(drawn[1].style, None);
     }
 
     #[test]
