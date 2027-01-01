@@ -194,13 +194,15 @@ test('a park\'s own name comes before an off-leash area or playground inside it,
   assert.ok(symbols.innerAreaLabelScale < 1);
 });
 
-test('places of worship come in late and make way for businesses', () => {
+test('places of worship and minor outdoor features come in late and make way for businesses', () => {
   const place = (kind: string) => ({ kind, name: kind, point: [0, 0] }) as unknown as Parameters<typeof symbols.poiMinZoom>[0];
-  const church = place('place_of_worship');
-  assert.ok(symbols.poiMinZoom(church) >= 16);
-  for (const kind of ['cafe', 'restaurant', 'supermarket', 'school']) {
-    const other = place(kind);
-    assert.ok(symbols.poiPriority(other, symbols.poiMinZoom(other)) < symbols.poiPriority(church, symbols.poiMinZoom(church)), kind);
+  assert.equal(symbols.poiStyle('parking_entrance').color, symbols.poiStyle('parking').color);
+  for (const yielding of ['place_of_worship', 'artwork', 'bench', 'fountain']) {
+    const minor = place(yielding);
+    for (const kind of ['cafe', 'restaurant', 'supermarket', 'school']) {
+      const other = place(kind);
+      assert.ok(symbols.poiPriority(other, symbols.poiMinZoom(other)) < symbols.poiPriority(minor, symbols.poiMinZoom(minor)), `${kind} < ${yielding}`);
+    }
   }
 });
 

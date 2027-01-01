@@ -10,6 +10,8 @@ import { streetTilesSource, streetTilesZoom } from './street-tiles';
 export const spotSignLayer = 'parking_spot_signs';
 export const accessibleSpotImage = 'wayline-accessible-spot';
 export const garageSignImage = 'wayline-garage-entrance';
+export const bikeLaneImage = 'wayline-bike-lane';
+export const bikeLaneArrowImage = 'wayline-bike-lane-one-way';
 const garageSignSize = 20;
 const pavingImage = (surface: PavedSurface | '') => 'wayline-paving-' + surface;
 
@@ -145,6 +147,34 @@ function drawGarageSign(context: CanvasRenderingContext2D, theme: Theme) {
 }
 
 /** The images those layers use, drawn at the map's pixel density. */
+/** The bicycle painted on a lane, seen from above, with an arrow ahead of it where the lane goes one way. */
+function drawBikeLaneMark(context: CanvasRenderingContext2D, color: string, arrow: boolean) {
+  context.strokeStyle = color;
+  context.lineWidth = 2;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.beginPath();
+  // Two wheels, then the frame, the saddle and the handlebars.
+  for (const x of [4.5, 13.5]) {
+    context.moveTo(x + 3.5, 23);
+    context.arc(x, 23, 3.5, 0, Math.PI * 2);
+  }
+  context.moveTo(4.5, 23);
+  for (const [x, y] of [[7.5, 18], [12, 18], [9, 23], [7.5, 18], [7, 16.5]]) context.lineTo(x!, y!);
+  context.moveTo(13.5, 23);
+  for (const [x, y] of [[11.5, 16], [13.5, 16]]) context.lineTo(x!, y!);
+  context.moveTo(5.8, 16.5);
+  context.lineTo(8.6, 16.5);
+  if (arrow) {
+    context.moveTo(9, 11);
+    context.lineTo(9, 2);
+    context.moveTo(5.5, 5.5);
+    context.lineTo(9, 2);
+    context.lineTo(12.5, 5.5);
+  }
+  context.stroke();
+}
+
 export function groundAreaImages(theme: Theme, pixelRatio: number) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -160,6 +190,8 @@ export function groundAreaImages(theme: Theme, pixelRatio: number) {
   return [
     image(accessibleSpotImage, signSize, signSize, (context) => drawAccessibleSpot(context, theme)),
     image(garageSignImage, garageSignSize, garageSignSize, (context) => drawGarageSign(context, theme)),
+    ...[false, true].map((arrow) => image(arrow ? bikeLaneArrowImage : bikeLaneImage, 18, 30,
+      (context) => drawBikeLaneMark(context, mapPalette(theme).bikeLaneMark, arrow))),
     ...pavedSurfaces.map((surface) => image(pavingImage(surface), paving[surface].width, paving[surface].height,
       (context) => paving[surface].draw(context, surfaces[surface][1]))),
   ];

@@ -64,6 +64,21 @@ pub(super) fn spot<'a>(nodes: &[i64], tag: impl Fn(&str) -> Option<&'a str>) -> 
     })
 }
 
+/// Whether a closed way's tags make it parking beside a street on the ground, which is drawn
+/// with the street.
+pub(in crate::stages) fn is_bay<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
+    let beside =
+        tag("amenity") == Some("parking") && matches!(tag("parking"), Some("street_side" | "lane"));
+    // Parking on a bridge is not on the ground, and `area=no` says the way is only a line.
+    let elsewhere = tag("area") == Some("no") || tag("bridge").is_some_and(|value| value != "no");
+    beside && !elsewhere && !off_the_street(&tag)
+}
+
+/// The nodes of the parking beside a street that a way outlines.
+pub(super) fn bay<'a>(nodes: &[i64], tag: impl Fn(&str) -> Option<&'a str>) -> Option<Vec<i64>> {
+    (closed(nodes) && is_bay(tag)).then(|| nodes.to_vec())
+}
+
 /// The paved area a way outlines, where it says what it is made of.
 pub(super) fn plaza<'a>(nodes: &[i64], tag: impl Fn(&str) -> Option<&'a str>) -> Option<Plaza> {
     let square = matches!(tag("highway"), Some("pedestrian" | "footway"))
@@ -267,6 +282,15 @@ pub(super) fn spot_markings(spots: &[Spot], positions: &HashMap<i64, [f64; 2]>) 
         markings.extend(spot.sign());
     }
     markings
+}
+
+pub(super) fn bay_markings(bays: &[Vec<i64>], positions: &HashMap<i64, [f64; 2]>) -> Vec<Marking> {
+    bays.iter()
+        .filter_map(|nodes| {
+            let outline = outline(nodes, positions)?;
+            Some(Marking::Bay { outline })
+        })
+        .collect()
 }
 
 pub(super) fn plaza_markings(plazas: &[Plaza], positions: &HashMap<i64, [f64; 2]>) -> Vec<Marking> {

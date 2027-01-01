@@ -1,5 +1,4 @@
 import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom, vehicleSizes } from './vehicle-icons';
-import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
 import { LngLat, LngLatBounds, Map, Marker } from 'maplibre-gl';
@@ -10,10 +9,12 @@ import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatL
 import type { FeatureCollection, Point as GeoJSONPoint, MultiPolygon, Polygon } from 'geojson';
 import region from '../config/region.json';
 import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyle, neighbourhoodFilter } from './map-style';
+import { parkAreaKinds } from './map-style-layers';
 import { sideStreetsSource } from './side-streets';
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
-import { railLineColor, railLinesOnce } from './rail-lines';
+import { railLinesOnce } from './rail-lines';
+import { layoutRailLines, railLineCoverage, railLineLayer } from './rail-line-layout';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import {
@@ -34,7 +35,7 @@ import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
 import { groundAreaImages, spotSignLayer } from './ground-areas';
-import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
+import { isBasemapLabelLayer, mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
 import { attachMicroDetails } from './micro-details';
 import { streetMarkingsAround, streetMarkingsFetchZoom, streetMarkingsSource } from './street-markings';
 import { mapPinLayer } from './map-pin-layer';
@@ -44,6 +45,7 @@ import type { StartView } from './start-view';
 import { createMapOverlays } from './map-overlays';
 import { serveStreetTiles, streetTilesSource } from './street-tiles';
 import { serverPlacesArea } from './server-area';
+import { watchBasemapStatus } from './tile-loading';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
 const [west, south, east, north] = mapBounds;
@@ -205,11 +207,13 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     updateNeighbourhoodLabels();
   });
 
-  // The map's own stop names, shown outside Wayline's place list, follow the same Bus stop names switch.
+  // Stop names show in the transit view, unless its Stop names switch is off. The selected stop and search results
+  // keep theirs either way. The map's own stop names, outside Wayline's place list, follow the same rule.
+  const stopNamesShown = () => showTrains && stopNames;
   let placeNames: unknown;
   function updateStopNames() {
     if (placeNames === undefined) return;
-    const field = (stopNames ? placeNames : ['case', ['==', ['get', 'kind'], 'bus_stop'], '', placeNames]) as ExpressionSpecification;
+    const field = (stopNamesShown() ? placeNames : ['case', ['==', ['get', 'kind'], 'bus_stop'], '', placeNames]) as ExpressionSpecification;
     for (const layer of poiLayers) {
       if (map.getLayer(layer)) map.setLayoutProperty(layer, 'text-field', field);
     }
@@ -297,18 +301,12 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     if (!map.getSource('rail-lines')) {
       if (!showTrains) return;
       map.addSource('rail-lines', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      map.addLayer({
-        id: 'rail-lines', type: 'line', source: 'rail-lines', minzoom: transitLinesMinZoom,
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          // A touch wider than the map's own metro lines, to cover the ones under it.
-          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 13, 4.5, 16, 6],
-          'line-color': railLineColor(theme === 'dark'),
-        },
-        // Under the map's names, which stay readable where a line runs beneath them.
-      }, map.getStyle().layers.find((layer) => layer.type === 'symbol' && layer.source === 'basemap')?.id ?? 'active-route-outline');
+      // Under the map's names, which stay readable where a line runs beneath them.
+      map.addLayer(railLineLayer(theme === 'dark'),
+        map.getStyle().layers.find((layer) => layer.type === 'symbol' && layer.source === 'basemap')?.id ?? 'active-route-outline');
       void railLinesOnce().then((lines) => {
-        (map.getSource('rail-lines') as GeoJSONSource | undefined)?.setData(lines);
+        (map.getSource('rail-lines') as GeoJSONSource | undefined)?.setData(layoutRailLines(lines));
+        overlays.setRailCoverage(railLineCoverage(lines));
       }).catch(() => undefined);
     }
     map.setLayoutProperty('rail-lines', 'visibility', showTrains ? 'visible' : 'none');
@@ -450,9 +448,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
           added.add(id);
           if (!map.hasImage(id)) map.addImage(id, image, { pixelRatio });
         }
-        if (kind && id !== 'wayline-poi-default') matches.push(kind, id);
+        if (kind && id !== 'wayline-poi-default' && !parkAreaKinds.includes(kind)) matches.push(kind, id);
       }
-      const icon: ExpressionSpecification = ['match', ['get', 'kind'], 'park', '', ...matches, 'wayline-poi-default'];
+      const icon: ExpressionSpecification = ['match', ['get', 'kind'], parkAreaKinds, '', ...matches, 'wayline-poi-default'];
       for (const layer of poiLayers) {
         if (map.getLayer(layer)) map.setLayoutProperty(layer, 'icon-image', icon);
       }
@@ -460,7 +458,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     // The signs painted on parking spots and ground micro-details are part of the ground, not among the names and pins.
     const symbols = map.getStyle().layers.filter((layer) => layer.type === 'symbol').filter(({ id }) => id !== spotSignLayer && !id.startsWith('micro_'));
     const firstSymbol = symbols[0]?.id;
-    basemapLabels = new Set(symbols.filter((layer) => layer.layout?.['text-field'] && layer.id !== 'arrows_clear_under').map((layer) => layer.id));
+    basemapLabels = new Set(symbols.filter(isBasemapLabelLayer).map((layer) => layer.id));
     const neighbourhood = symbols.find((layer) => layer.id === neighbourhoodLayer);
     if (neighbourhood) {
       basemapLabels.add(centredNeighbourhoodLayer);
@@ -772,23 +770,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       run();
     }
   });
-  let basemapFailed = false;
-  map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
-  map.on('error', (event) => {
-    // Without the zoomed-out highways the map still works, with the basemap's own main roads, and without the side
-    // streets as it was before them. A street whose shapes didn't come is still drawn as a line.
-    if ('sourceId' in event && (event.sourceId === mainRoadsSource || event.sourceId === sideStreetsSource || event.sourceId === streetTilesSource)) return;
-    if (('sourceId' in event && event.sourceId === 'basemap') || /pmtiles|magic number|206|range.*request/i.test(event.error.message)) {
-      basemapFailed = true;
-      showMapStatus('Basemap unavailable. Run the data setup and use a host with byte-range support.');
-    }
-  });
-  map.on('sourcedata', ({ sourceId, sourceDataType, tile }) => {
-    if (basemapFailed && sourceId === 'basemap' && (sourceDataType === 'metadata' || tile?.state === 'loaded')) {
-      basemapFailed = false;
-      showMapStatus('');
-    }
-  });
+  watchBasemapStatus(map, showMapStatus, [mainRoadsSource, sideStreetsSource, streetTilesSource]);
   // Start in the unit the routing config uses, until someone clicks the bar.
   const scaleBar = createScaleBar(distanceUnits === 'miles' ? 'imperial' : 'metric', {
     read: () => (resolveDistanceUnits() === 'miles' ? 'imperial' : 'metric'),
@@ -930,11 +912,13 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     showTrains(value: boolean) {
       showTrains = value;
       poi.setTransit(value);
+      poi.setStopNames(stopNamesShown());
+      updateStopNames();
       updateTrainLayer();
     },
     showStopNames(value: boolean) {
       stopNames = value;
-      poi.setStopNames(value);
+      poi.setStopNames(stopNamesShown());
       updateStopNames();
     },
     setVehicles(data) {

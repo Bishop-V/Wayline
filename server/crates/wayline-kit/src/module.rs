@@ -41,10 +41,10 @@ pub trait Module: Send + Sync + Sized + 'static {
         Vec::new()
     }
 
-    /// A box (west, south, east, north) the module also answers for, beyond the area its
-    /// settings or the server's state, such as that of a map it reads places from.
-    fn reach(&self) -> Option<[f64; 4]> {
-        None
+    /// Boxes (west, south, east, north) the module also answers for, beyond the area its
+    /// settings or the server's state, such as those of a map it reads places from.
+    fn reach(&self) -> Vec<[f64; 4]> {
+        Vec::new()
     }
 
     /// Called when a new data release is in place, to swap indexes without a restart.

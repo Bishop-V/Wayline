@@ -1,7 +1,8 @@
 name: Street pictures
 
 # Draws the same real streets with the web app before and after a pull request, side by side, so a change to how streets
-# look is seen before it merges. The map data comes from the live demo site; the artifact `street-pictures` has them.
+# look is seen before it merges. The map data is frozen (scripts/frozen-map.md), so only the change differs; the
+# artifact `street-pictures` has them.
 on:
   pull_request:
     paths:
@@ -56,7 +57,7 @@ jobs:
           npx vite build --outDir "$RUNNER_TEMP/before"
       - run: npx playwright install --with-deps chromium
       - name: Take the pictures
-        run: node scripts/street-pictures.mjs --before "$RUNNER_TEMP/before" --after "$RUNNER_TEMP/after" --out street-pictures
+        run: node scripts/street-pictures.mjs --before "$RUNNER_TEMP/before" --after "$RUNNER_TEMP/after" --data scripts/street-pictures-data.gz --out street-pictures
       - uses: actions/upload-artifact@v7
         if: always()
         with:

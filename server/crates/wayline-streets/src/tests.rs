@@ -288,15 +288,79 @@ fn a_square_is_paved_up_to_the_sidewalk_beside_it() {
 }
 
 #[test]
-fn an_unmarked_crossing_paints_nothing() {
+fn an_unmarked_crossing_is_shown_and_nothing_is_built_for_it() {
     let mut ways = crossroads(2.0);
-    let line = vec![[20.0, -7.0], [20.0, 7.0]];
-    let before = shapes(&ways).crossing.len();
+    let before = shapes(&ways);
     ways.crossings.push(Crossing {
-        line,
+        line: vec![[20.0, -7.0], [20.0, 7.0]],
         style: Some("none".into()),
     });
-    assert_eq!(shapes(&ways).crossing.len(), before);
+    let after = shapes(&ways);
+    assert_eq!(after.crossing.len(), before.crossing.len() + 1);
+    assert_eq!(total(&after.kerb), total(&before.kerb));
+}
+
+#[test]
+fn a_corner_that_a_crosswalk_lands_on_is_paved_all_round() {
+    let mut ways = crossroads(2.0);
+    // One block's sidewalks stop well short of its corner, too far for either to be carried on.
+    ways.sidewalks[0] = walk(&[[60.0, 6.0], [20.0, 6.0]]);
+    ways.sidewalks.push(walk(&[[6.0, 60.0], [6.0, 28.0]]));
+    let corner = |ways: &Ways| {
+        let drawn = shapes(ways);
+        [(4.5, 20.0), (15.0, 4.5)].map(|(x, y)| paved(&drawn, x, y))
+    };
+    assert_eq!(corner(&ways), [false, false]);
+    ways.sidewalks.push(walk(&[[9.0, 12.0], [10.0, 13.0]]));
+    ways.crossings.push(Crossing {
+        line: vec![[-9.0, 12.0], [9.0, 12.0]],
+        style: None,
+    });
+    assert_eq!(corner(&ways), [true, true]);
+}
+
+#[test]
+fn every_crosswalk_on_a_paved_corner_has_its_ramp() {
+    let mut ways = crossroads(2.0);
+    ways.sidewalks[0] = walk(&[[60.0, 6.0], [20.0, 6.0]]);
+    ways.sidewalks.push(walk(&[[6.0, 60.0], [6.0, 29.0]]));
+    // Two crosswalks land on the corner, both further from a sidewalk than one is carried.
+    for y in [11.0, 14.0] {
+        ways.sidewalks.push(walk(&[[9.0, y], [10.0, y + 1.0]]));
+        ways.crossings.push(Crossing {
+            line: vec![[-9.0, y], [9.0, y]],
+            style: None,
+        });
+    }
+    let kerbs = Cutter::new(&shapes(&ways).kerb);
+    assert!(kerbs.holds([4.5, 11.0]) && kerbs.holds([4.5, 14.0]));
+}
+
+#[test]
+fn an_island_that_two_crosswalks_come_to_is_paved_all_over() {
+    // Four streets round an island fourteen metres square.
+    let side = 11.0;
+    let mut ways = Ways {
+        streets: vec![
+            street(&[[-side, -side], [side, -side]]),
+            street(&[[side, -side], [side, side]]),
+            street(&[[side, side], [-side, side]]),
+            street(&[[-side, side], [-side, -side]]),
+        ],
+        ..Ways::default()
+    };
+    let crosswalk = |line: [[f64; 2]; 2]| Crossing {
+        line: line.to_vec(),
+        style: None,
+    };
+    ways.crossings.push(crosswalk([[0.0, -18.0], [0.0, -7.0]]));
+    assert!(!paved(&shapes(&ways), 0.0, 0.0));
+    ways.crossings.push(crosswalk([[18.0, 0.0], [7.0, 0.0]]));
+    let drawn = shapes(&ways);
+    assert!(paved(&drawn, 0.0, 0.0));
+    // With a lowered kerb where each comes to it.
+    let kerbs = Cutter::new(&drawn.kerb);
+    assert!(kerbs.holds([0.0, -6.8]) && kerbs.holds([6.8, 0.0]));
 }
 
 #[test]
@@ -306,6 +370,44 @@ fn a_street_without_a_sidewalk_gets_none() {
     let drawn = shapes(&ways);
     assert!(walks(&drawn).is_empty() && drawn.joint.is_empty() && drawn.edge.is_empty());
     assert!(!drawn.road.is_empty());
+}
+
+#[test]
+fn a_lane_in_a_loop_is_not_cut_where_another_meets_it() {
+    let lane = |line: &[Point]| Street {
+        line: line.to_vec(),
+        width: 4.0,
+    };
+    let ring = [
+        [0.0, 0.0],
+        [30.0, 0.0],
+        [30.0, 30.0],
+        [0.0, 30.0],
+        [0.0, 5.0],
+        [0.0, 0.0],
+    ];
+    let (lanes, _) = super::ended(&Ways {
+        lanes: vec![lane(&ring), lane(&[[-30.0, 5.0], [0.0, 5.0]])],
+        ..Ways::default()
+    });
+    assert!(lanes.iter().any(|lane| lane.line.len() == ring.len()));
+}
+
+#[test]
+fn a_lane_mapped_a_little_past_the_one_it_meets_ends_there() {
+    let lane = |line: &[Point]| Street {
+        line: line.to_vec(),
+        width: 4.0,
+    };
+    let drawn = shapes(&Ways {
+        lanes: vec![
+            lane(&[[-30.0, 0.0], [0.0, 0.0], [4.0, 0.0]]),
+            lane(&[[0.0, -30.0], [0.0, 0.0], [0.0, 30.0]]),
+        ],
+        ..Ways::default()
+    });
+    let east = drawn.lane.iter().flatten().flatten().map(|p| p[0]);
+    assert!(east.fold(f64::MIN, f64::max) < 2.5);
 }
 
 #[test]
@@ -754,6 +856,35 @@ fn a_kerb_for_people_is_in_the_middle_of_the_crosswalk_it_is_for() {
 }
 
 #[test]
+fn a_lane_that_slants_over_a_wide_sidewalk_has_a_lowered_kerb_all_the_way() {
+    let wide = |line: &[[f64; 2]], width| Street {
+        line: line.to_vec(),
+        width,
+    };
+    // A side lane from one street to another, past the corner where their sidewalks meet.
+    let drawn = shapes(&Ways {
+        streets: vec![
+            wide(&[[24.5, 24.7], [-60.0, -61.0]], 12.0),
+            wide(&[[-1.4, -1.6], [33.3, -37.2]], 11.7),
+        ],
+        sidewalks: vec![
+            walk(&[[45.2, 24.7], [18.9, -2.7], [19.7, -7.0], [70.3, -59.8]]),
+            walk(&[[8.4, -3.5], [11.1, -0.8]]),
+            walk(&[[14.2, -1.8], [11.1, -0.8], [9.7, 1.0]]),
+        ],
+        lanes: vec![wide(
+            &[[14.2, -17.5], [15.0, -6.4], [18.5, 6.4], [36.2, 24.7]],
+            4.7,
+        )],
+        ..Ways::default()
+    });
+    let kerb = Cutter::new(&drawn.kerb);
+    for y in [-9.0, -6.9, -4.5] {
+        assert!(kerb.holds([15.0, y]), "{y}");
+    }
+}
+
+#[test]
 fn a_lane_under_a_building_has_no_lowered_kerb() {
     let mut ways = crossroads(2.0);
     ways.lanes.push(Street {
@@ -967,8 +1098,25 @@ fn a_lane_into_another_sticks_nothing_out_and_has_round_corners() {
     // Nothing beyond the far side of the T, and its inner corners are filled.
     assert!(!ground.holds([0.0, 2.8]));
     assert!(ground.holds([2.9, -2.9]) && ground.holds([-2.9, -2.9]));
-    // A dead end is still square, half a width past its line.
-    assert!(ground.holds([32.0, 2.0]));
+    // A dead end is round, half a width past its line.
+    assert!(ground.holds([32.0, 0.0]) && !ground.holds([32.0, 2.0]));
+}
+
+#[test]
+fn a_lane_that_stops_at_a_building_stays_square() {
+    let ways = Ways {
+        lanes: vec![lane(&[[-30.0, 0.0], [30.0, 0.0]])],
+        buildings: vec![vec![
+            [32.5, -5.0],
+            [40.0, -5.0],
+            [40.0, 5.0],
+            [32.5, 5.0],
+            [32.5, -5.0],
+        ]],
+        ..Ways::default()
+    };
+    let ground = Cutter::new(&shapes(&ways).lane);
+    assert!(ground.holds([32.0, 2.0]) && !ground.holds([-32.0, 2.0]));
 }
 
 #[test]
@@ -1028,6 +1176,8 @@ fn plaza(surface: Option<&str>) -> Ways {
         line: line.to_vec(),
         footing,
         surface: None,
+        oneway: false,
+        paint: None,
     };
     Ways {
         squares: vec![Styled {
@@ -1117,6 +1267,8 @@ fn a_path_under_a_bridge_outline_stays_and_one_over_a_square_goes() {
         line: line.to_vec(),
         footing: crate::Footing::Cycle,
         surface: None,
+        oneway: false,
+        paint: None,
     };
     ways.paths = vec![
         part([[-30.0, 8.0], [-10.0, 8.0]]),
@@ -1127,6 +1279,27 @@ fn a_path_under_a_bridge_outline_stays_and_one_over_a_square_goes() {
         panic!("one path, not {}", drawn.path.len());
     };
     assert!((kept.line[0][1] - 8.0).abs() < 1.0);
+}
+
+#[test]
+fn a_speed_bump_is_a_band_from_curb_to_curb() {
+    let bumped = |style: &str| {
+        let drawn = shapes(&Ways {
+            streets: vec![street(&[[-60.0, 0.0], [60.0, 0.0]])],
+            bumps: vec![crate::Bump {
+                at: [10.0, 1.0],
+                style: style.to_owned(),
+            }],
+            ..Ways::default()
+        });
+        (drawn.bump.len(), total(&drawn.bump))
+    };
+    let (pieces, size) = bumped("hump");
+    assert_eq!(pieces, 1);
+    assert!((size - 3.5 * WIDTH).abs() < 0.5, "{size}");
+    // Two pieces, and strips that are thin.
+    assert_eq!(bumped("cushion").0, 2);
+    assert_eq!(bumped("rumble_strip").0, 5);
 }
 
 #[test]
@@ -1154,4 +1327,87 @@ fn a_footbridge_has_railings_and_a_shadow_only_over_something() {
         ..footbridge()
     };
     assert_eq!(flags(rails), (true, true));
+}
+
+#[test]
+fn a_tunnel_that_starts_beside_a_street_takes_nothing_out_of_the_ground_between() {
+    // Two streets side by side, near enough that the ground between them is filled, and a
+    // tunnel that starts where a third ends between them.
+    let streets = vec![
+        street(&[[-60.0, 0.0], [60.0, 0.0]]),
+        street(&[[-60.0, 9.0], [60.0, 9.0]]),
+        street(&[[-60.0, 4.5], [0.0, 4.5]]),
+    ];
+    let drawn = shapes(&Ways {
+        streets,
+        tunnels: vec![street(&[[0.0, 4.5], [40.0, 4.5]])],
+        ..Ways::default()
+    });
+    let road = Cutter::new(&drawn.road);
+    assert!(
+        road.holds([3.0, 4.5]) && road.holds([20.0, 4.5]),
+        "{:?}",
+        drawn.road
+    );
+}
+
+#[test]
+fn a_whole_bridge_ends_where_its_street_comes_down() {
+    // The outline runs 4 m past each end of the deck, over the street it leads to.
+    let outline = [[-64.0, -5.0], [64.0, -5.0], [64.0, 9.0], [-64.0, 9.0]];
+    let drawn = shapes(&bridge_with_a_footpath(outline));
+    let mut ends = drawn
+        .span
+        .iter()
+        .flat_map(|span| &span.shape)
+        .flatten()
+        .flatten();
+    assert!(ends.all(|[x, _]| x.abs() < 60.1), "{:?}", drawn.span);
+}
+
+#[test]
+fn a_bike_path_crossing_a_street_draws_a_bike_crossing_beside_a_crosswalk() {
+    let cycle = || crate::Path {
+        line: vec![[0.0, -25.0], [0.0, 25.0]],
+        footing: crate::Footing::Cycle,
+        surface: None,
+        oneway: false,
+        paint: None,
+    };
+    let base = Ways {
+        streets: vec![street(&[[-40.0, 0.0], [40.0, 0.0]])],
+        paths: vec![cycle()],
+        crossings: vec![Crossing {
+            line: vec![[3.0, -10.0], [3.0, 10.0]],
+            style: Some("zebra".to_owned()),
+        }],
+        ..Ways::default()
+    };
+    let styles: Vec<_> = {
+        let mut s: Vec<_> = shapes(&base)
+            .crossing
+            .into_iter()
+            .map(|c| c.style.unwrap_or_default())
+            .collect();
+        s.sort();
+        s
+    };
+    assert_eq!(styles, ["cycle", "zebra"]);
+
+    // An explicit unmarked crossing at the same spot suppresses an implicit bike crossing.
+    let unmarked = Ways {
+        streets: vec![street(&[[-40.0, 0.0], [40.0, 0.0]])],
+        paths: vec![cycle()],
+        crossings: vec![Crossing {
+            line: vec![[0.0, -10.0], [0.0, 10.0]],
+            style: Some("none".to_owned()),
+        }],
+        ..Ways::default()
+    };
+    let styles: Vec<_> = shapes(&unmarked)
+        .crossing
+        .into_iter()
+        .map(|c| c.style.unwrap_or_default())
+        .collect();
+    assert_eq!(styles, ["none"]);
 }

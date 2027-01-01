@@ -587,6 +587,16 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     // Keep the current pins while zooming in (where pins move apart), but immediately
     // re-lay out on zoom-out or once the camera stops moving so labels never pile up while tiles load.
     if (panning && !sameZoom && !zoomedOut && moving) return;
+    const outsideBuffer = !panCoverage || westEdge > panCoverage[1][0] || eastEdge < panCoverage[0][0]
+      || southEdge > panCoverage[1][1] || northEdge < panCoverage[0][1];
+    // On initial load or after a distant jump, wait for basemap tiles before painting background POIs over blank space.
+    if (!labelsReady && !moving && outsideBuffer && !selected && !results.length) {
+      if (markers.size) {
+        markers.clear();
+        draw({ pins: [], width, height, rem, panning, resultKeys: new Set(), dotKeys: new Set(), selectedKey: undefined, emphasize: emphasizeResults, savedMarks });
+      }
+      return;
+    }
     // The renderer moves existing markers on every frame. Refill the strip
     // when a pan has consumed half of it. Explicit updates always run.
     if (panFrame && sameZoom && canReusePanBuffer && panCoverage &&

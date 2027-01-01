@@ -167,7 +167,7 @@ category(Wrench, colors.stop, 17, ['bicycle_repair_station']);
 category(Building2, colors.services, 16, ['building', 'office']);
 category(Mail, colors.services, 16, ['post_office']);
 category(Banknote, colors.services, 16, ['bank']);
-category(parkingSign, colors.parking, 17.5, ['parking']);
+category(parkingSign, colors.parking, 17.5, ['parking', 'parking_entrance', 'parking_space']);
 
 // Lucide has no lotus, the usual sign for a spa, so Wayline draws its own in the same stroke style.
 const lotus: IconNode = [
@@ -375,7 +375,7 @@ function sizeMinZoom(place: Place) {
 
 // Small outdoor spots and places of worship make way for businesses when pins compete for room,
 // as on Google Maps. Big gardens and parks still come first, because their size gives them an early zoom.
-const yieldingKinds = new Set(['garden', 'dog_park', 'playground', 'place_of_worship', 'information']);
+const yieldingKinds = new Set(['garden', 'dog_park', 'playground', 'place_of_worship', 'information', 'artwork', 'memorial', 'statue', 'fountain', 'bench']);
 
 export function poiPriority(place: Pick<Place, 'kind' | 'campus'>, minZoom: number) {
   // An off-leash area or playground is placed after the park it sits in, so the park's name wins any overlap.
