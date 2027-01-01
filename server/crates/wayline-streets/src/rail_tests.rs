@@ -147,3 +147,29 @@ fn a_track_in_a_tunnel_has_no_bed() {
     assert!(rails.bed[0].is_empty() && rails.track[0].is_empty());
     assert_eq!(rails.tunnel.len(), 1);
 }
+
+#[test]
+fn both_walls_of_a_cutting_end_together_where_it_runs_into_tracks_on_the_ground() {
+    // A cutting that leaves the tracks on the ground at a slant, and one on its own.
+    let rails = drawn(vec![
+        track("ground", &[[-100.0, 0.0], [100.0, 0.0]]),
+        track("cutting", &[[0.0, 0.0], [-100.0, 20.0]]),
+    ])
+    .rails;
+    let reaches = |north: bool| {
+        rails.bank[0]
+            .iter()
+            .flatten()
+            .flatten()
+            // Each wall by the side of the slanting line it is on.
+            .filter(|p| (p[1] > -0.2 * p[0]) == north)
+            .map(|p| p[0])
+            .fold(f64::MIN, f64::max)
+    };
+    let (north, south) = (reaches(true), reaches(false));
+    assert!((north - south).abs() < 3.0, "{north} {south}");
+    assert!((-45.0..-20.0).contains(&north), "{north}");
+    let alone = drawn(vec![track("cutting", &[[0.0, 0.0], [-100.0, 20.0]])]).rails;
+    let end = alone.bank[0].iter().flatten().flatten().map(|p| p[0]);
+    assert!(end.fold(f64::MIN, f64::max) > -2.0);
+}
