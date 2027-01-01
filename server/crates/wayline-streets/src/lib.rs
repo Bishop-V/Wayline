@@ -17,6 +17,8 @@
 
 mod bends;
 mod bike;
+#[cfg(test)]
+mod bike_tests;
 mod bumps;
 #[cfg(test)]
 mod corner_tests;
