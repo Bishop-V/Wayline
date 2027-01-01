@@ -1,5 +1,4 @@
 import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom, vehicleSizes } from './vehicle-icons';
-import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
 import { LngLat, LngLatBounds, Map, Marker } from 'maplibre-gl';
@@ -14,8 +13,8 @@ import { parkAreaKinds } from './map-style-layers';
 import { sideStreetsSource } from './side-streets';
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
-import { railLineColor, railLinesOnce } from './rail-lines';
-import { layoutRailLines, railLineCoverage } from './rail-line-layout';
+import { railLinesOnce } from './rail-lines';
+import { layoutRailLines, railLineCoverage, railLineLayer } from './rail-line-layout';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import {
@@ -302,16 +301,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     if (!map.getSource('rail-lines')) {
       if (!showTrains) return;
       map.addSource('rail-lines', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      map.addLayer({
-        id: 'rail-lines', type: 'line', source: 'rail-lines', minzoom: transitLinesMinZoom,
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 13, 4.5, 16, 6],
-          'line-offset': ['*', ['coalesce', ['get', 'offset'], 0], ['interpolate', ['linear'], ['zoom'], 10, 2.5, 13, 4.5, 16, 6]],
-          'line-color': railLineColor(theme === 'dark'),
-        },
-        // Under the map's names, which stay readable where a line runs beneath them.
-      }, map.getStyle().layers.find((layer) => layer.type === 'symbol' && layer.source === 'basemap')?.id ?? 'active-route-outline');
+      // Under the map's names, which stay readable where a line runs beneath them.
+      map.addLayer(railLineLayer(theme === 'dark'),
+        map.getStyle().layers.find((layer) => layer.type === 'symbol' && layer.source === 'basemap')?.id ?? 'active-route-outline');
       void railLinesOnce().then((lines) => {
         (map.getSource('rail-lines') as GeoJSONSource | undefined)?.setData(layoutRailLines(lines));
         overlays.setRailCoverage(railLineCoverage(lines));
