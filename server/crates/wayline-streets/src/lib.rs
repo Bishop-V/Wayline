@@ -31,6 +31,7 @@ mod garage;
 #[cfg(test)]
 mod garage_tests;
 mod joint;
+mod junction;
 mod kerb;
 pub mod markings;
 mod mend;
@@ -190,6 +191,8 @@ pub struct Garage {
 /// What the map has around one place, in metres. Lines may be cut anywhere and may come twice.
 #[derive(Debug, Clone, Default)]
 pub struct Ways {
+    /// Where the place is, in degrees north.
+    pub latitude: f64,
     /// Streets on the ground, without service roads.
     pub streets: Vec<Street>,
     /// Lanes, driveways and other service roads on the ground.
@@ -1142,6 +1145,10 @@ fn ended(ways: &Ways) -> (Vec<Street>, Vec<Shape>) {
     let mut walls = Near::default();
     for ring in &ways.buildings {
         walls.add_line(ring, 0);
+        // A ring off a tile doesn't repeat its first point.
+        if let (Some(&first), Some(&last)) = (ring.first(), ring.last()) {
+            walls.add_line(&[last, first], 0);
+        }
     }
     let mut near = Near::default();
     // Into a tunnel or onto a bridge too: a lane goes on there.
@@ -1415,7 +1422,10 @@ pub fn shapes(ways: &Ways) -> Shapes {
         path,
         path_end,
         path_over,
-        crossing: crossing.into_iter().chain(other_crossings).collect(),
+        crossing: junction::painted(
+            crossing.into_iter().chain(other_crossings).collect(),
+            ways.latitude,
+        ),
         kerb: lowered.kerb,
         slope: lowered.slope,
         tactile: lowered.tactile,

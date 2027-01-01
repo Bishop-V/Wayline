@@ -77,7 +77,53 @@ impl Finding {
     }
 }
 
-pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode {
+/// Options for `wayline doctor`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct DoctorArgs {
+    /// Print the findings as JSON, for scripts and monitoring.
+    #[arg(long)]
+    json: bool,
+    /// Exit with 1 on warnings too, not only on problems.
+    #[arg(long)]
+    strict: bool,
+}
+
+impl Level {
+    fn name(self) -> &'static str {
+        match self {
+            Level::Ok => "ok",
+            Level::Warning => "warning",
+            Level::Problem => "problem",
+        }
+    }
+}
+
+impl DoctorArgs {
+    /// Whether the findings are wanted as JSON.
+    pub(crate) fn json(&self) -> bool {
+        self.json
+    }
+}
+
+fn show_json(ok: bool, findings: &[Finding]) {
+    let items: Vec<_> = findings
+        .iter()
+        .map(|finding| serde_json::json!({"level": finding.level.name(), "message": finding.message}))
+        .collect();
+    let out = serde_json::json!({"ok": ok, "findings": items});
+    show(&format!("{out}\n"));
+}
+
+/// `doctor --json`'s answer when the settings don't load, with nothing else to look at.
+pub(crate) fn show_not_loaded(message: &str) {
+    show_json(false, &[Finding::new(Level::Problem, message)]);
+}
+
+pub(crate) async fn run(
+    mut settings: Settings,
+    path: Option<&Path>,
+    args: &DoctorArgs,
+) -> ExitCode {
     let spinner = super::ui::Spinner::start("Checking settings");
     let mut findings = vec![match path {
         Some(path) => Finding::new(
@@ -113,6 +159,20 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
     spinner.set_label("Checking for newer release");
     findings.push(newer_release().await);
     spinner.clear();
+
+    let failed = |findings: &[Finding]| {
+        findings.iter().any(|finding| {
+            finding.level == Level::Problem || (args.strict && finding.level == Level::Warning)
+        })
+    };
+    if args.json {
+        show_json(!failed(&findings), &findings);
+        return if failed(&findings) {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        };
+    }
 
     let style = super::ui::Style::stdout();
     let mut text = String::new();
@@ -181,7 +241,7 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
         }
     }
     show(&text);
-    if problem_count > 0 {
+    if failed(&findings) {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
