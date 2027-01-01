@@ -445,6 +445,12 @@ pub enum Marking {
         segregated: bool,
         /// The colour it is painted, when the map says.
         colour: Option<&'static str>,
+        /// Whether people on foot use it too.
+        shared: bool,
+        /// What it is made of, when the map says.
+        surface: Option<&'static str>,
+        /// Whether lane lines are painted on it.
+        lines: bool,
         /// The way.
         line: Vec<[f64; 2]>,
     },
@@ -617,15 +623,21 @@ impl Marking {
             Self::BikePath {
                 segregated,
                 colour,
+                shared,
+                surface,
+                lines,
                 line,
             } => format!(
-                r#"{{"type":"Feature","properties":{{"marking":"bike_path"{}{}}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                r#"{{"type":"Feature","properties":{{"marking":"bike_path"{}{}{}{}{}}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
                 if *segregated {
                     r#","segregated":true"#
                 } else {
                     ""
                 },
                 colour_json(*colour),
+                if *shared { r#","shared":true"# } else { "" },
+                surface.map_or_else(String::new, |made| format!(r#","surface":"{made}""#)),
+                if *lines { r#","lines":true"# } else { "" },
                 points_json(line)
             ),
             Self::Junction { point: [x, y] } => format!(
@@ -1154,7 +1166,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        14
+        15
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

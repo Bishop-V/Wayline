@@ -1,7 +1,12 @@
-//! Bike paths beside streets: where they cross, and the curb that keeps them apart from traffic.
+//! Bike paths: which of them are lanes of a street, the lines down their middles, and the curbs
+//! that keep those beside a street apart from its traffic.
 
 use crate::plane::{Cutter, Near, along, dot, length, line_length, stroke, sub, union, unit};
-use crate::{Line, Path, Point, Shape, Street, Ways};
+use crate::walkway::Walkway;
+use crate::{
+    Footing, Line, PATCH, Path, Point, SURFACE, Shape, Street, Ways, cut_by, middles, run_on,
+    running_along,
+};
 
 /// Half of the width a bike path is drawn at, and the curb beside it, in metres.
 const CURB_OUT: f64 = 1.3;
@@ -15,6 +20,159 @@ const STEP: f64 = 2.0;
 const SHORTEST: f64 = 3.0;
 /// How much room a crosswalk and a driveway take out of a curb, on top of their own width.
 const OPENING: f64 = 3.0;
+
+/// How long a stretch of a bike path has to be to be drawn unlike the rest of it.
+const STRETCH: f64 = 12.0;
+
+/// Whether the words of a bike path hold this one.
+fn says(words: Option<&str>, word: &str) -> bool {
+    words.is_some_and(|words| words.split(' ').any(|said| said == word))
+}
+
+/// Whether the words of a bike path say that something is painted on it which only a bike path has.
+pub(crate) fn painted(words: &str) -> bool {
+    words
+        .split(' ')
+        .any(|word| !matches!(word, "shared" | "lines") && !word.starts_with(SURFACE))
+}
+
+/// Whether a bike path can be a lane of a street by what is said of it: it isn't shared with people
+/// on foot, and isn't made of something a street isn't.
+fn may_be_lane(words: Option<&str>) -> bool {
+    let shared = says(words, "split") || says(words, "shared");
+    let made = words
+        .into_iter()
+        .flat_map(|words| words.split(' '))
+        .find_map(|word| word.strip_prefix(SURFACE));
+    !shared && made.is_none_or(|made| made == "asphalt")
+}
+
+/// The words with `lane` among them.
+fn as_lane(words: Option<&str>) -> String {
+    words.map_or_else(|| "lane".to_owned(), |words| format!("{words} lane"))
+}
+
+/// Streets, found by where they run.
+struct Alongside<'a> {
+    streets: &'a [Street],
+    near: Near,
+}
+
+impl<'a> Alongside<'a> {
+    fn new(streets: &'a [Street]) -> Self {
+        let mut near = Near::default();
+        for (at, street) in streets.iter().enumerate() {
+            near.add_line(&street.line, at);
+        }
+        Self { streets, near }
+    }
+
+    /// The parts of a line, each with whether a street runs beside it.
+    fn cut(&self, line: &[Point]) -> Vec<(Line, Option<String>)> {
+        cut_by(line, STRETCH, |at, way| {
+            let beside = self.near.around(at, 20.0).any(|(a, b, street)| {
+                let level = unit(sub(*b, *a)).is_some_and(|dir| dot(dir, way).abs() > 0.9);
+                let reach = self.streets[*street].width / 2.0 + BESIDE;
+                level && crate::plane::nearest(at, *a, *b).1 <= reach
+            });
+            beside.then_some("lane")
+        })
+    }
+}
+
+/// The paths, with each bike path cut where it leaves the side of a street: only beside one is it a
+/// lane.
+pub(crate) fn laned(paths: Vec<Path>, streets: &[Street]) -> Vec<Path> {
+    let streets = Alongside::new(streets);
+    let lanes = |path: Path| {
+        if path.footing != Footing::Cycle || !may_be_lane(path.paint.as_deref()) {
+            return vec![path];
+        }
+        let part = |(line, lane): (Line, Option<String>)| Path {
+            line,
+            paint: match lane {
+                Some(_) => Some(as_lane(path.paint.as_deref())),
+                None => path.paint.clone(),
+            },
+            ..path.clone()
+        };
+        streets.cut(&path.line).into_iter().map(part).collect()
+    };
+    paths.into_iter().flat_map(lanes).collect()
+}
+
+/// What is said along most of a line that was cut into parts.
+fn mostly(parts: Vec<(Line, Option<String>)>) -> Option<String> {
+    parts
+        .into_iter()
+        .max_by(|a, b| line_length(&a.0).total_cmp(&line_length(&b.0)))
+        .and_then(|(_, words)| words)
+}
+
+/// Says of each bike path on a bridge how it looks, as `laned` and the paint do on the ground.
+pub(crate) fn dressed(walkway: &mut [Walkway], ways: &Ways) {
+    let mut near = Near::default();
+    for (at, path) in ways.painted_paths.iter().enumerate() {
+        near.add_line(&path.of, at);
+    }
+    let decks: Vec<Street> = ways.decks.iter().map(|deck| deck.street.clone()).collect();
+    let decks = Alongside::new(&decks);
+    for path in walkway.iter_mut().filter(|path| path.is_cycleway()) {
+        let words = mostly(cut_by(&path.line, PATCH, |at, way| {
+            running_along(at, way, &near, &ways.painted_paths)
+        }));
+        let lane = may_be_lane(words.as_deref()) && mostly(decks.cut(&path.line)).is_some();
+        path.paint = if lane {
+            Some(as_lane(words.as_deref()))
+        } else {
+            words
+        };
+    }
+}
+
+/// The lines down the middle of bike paths, on the ground and on bridges, over and under.
+pub(crate) struct Middles {
+    /// On the ground.
+    pub(crate) ground: Vec<Line>,
+    /// On bridges, and under them.
+    pub(crate) bridge: [Vec<Line>; 2],
+}
+
+/// The line down the middle of a two-way bike path: a lane has one, and another path only where
+/// the map says lines are painted on it and not a split.
+pub(crate) fn dashes(paths: &[Path], walkway: &[Walkway]) -> Middles {
+    let lined = |words: Option<&str>| {
+        says(words, "lane") || (says(words, "lines") && !says(words, "split"))
+    };
+    middle_lines(paths, walkway, |words, oneway| !oneway && lined(words))
+}
+
+/// The painted line that splits a path into a side for walking and a side for bikes.
+pub(crate) fn splits(paths: &[Path], walkway: &[Walkway]) -> Middles {
+    middle_lines(paths, walkway, |words, _| says(words, "split"))
+}
+
+/// One line along the middle of the bike paths that `wanted` picks.
+fn middle_lines(
+    paths: &[Path],
+    walkway: &[Walkway],
+    wanted: impl Fn(Option<&str>, bool) -> bool,
+) -> Middles {
+    let on_ground = paths
+        .iter()
+        .filter(|path| path.footing == Footing::Cycle)
+        .filter(|path| wanted(path.paint.as_deref(), path.oneway));
+    let ground = middles(&run_on(on_ground.map(|path| path.line.clone())));
+    // One line all the way where a path goes from one bridge to another, so its dashes run on.
+    let bridge = [false, true].map(|covered| {
+        let paths = walkway
+            .iter()
+            .filter(|path| path.covered == covered && path.is_cycleway())
+            .filter(|path| wanted(path.paint.as_deref(), false));
+        middles(&run_on(paths.map(|path| path.line.clone())))
+    });
+    Middles { ground, bridge }
+}
 
 /// The curbs between bike paths and the streets they run beside, broken where a street or a
 /// driveway crosses the path, and at crosswalks.

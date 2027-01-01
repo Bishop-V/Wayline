@@ -74,6 +74,21 @@ export const trailShare = 0.62;
 interface PathKinds { cycle: string[]; trail: string[]; steps: string[]; sidewalk?: string[] }
 
 /**
+ * A bike path's colour: asphalt where it is a lane of a street, and otherwise a paler path by what it is made of.
+ * Paint that the map says it has comes before both.
+ */
+function bikeBand(palette: Palette): ExpressionSpecification {
+  const { green, red, blue } = palette.bikePaint;
+  const made = Object.entries(palette.surfaces).filter(([name]) => name !== 'concrete' && name !== 'asphalt')
+    .flatMap(([name, [fill]]) => [name, fill]);
+  return ['case', ['has', 'colour'], ['match', ['get', 'colour'], 'green', green, 'red', red, 'blue', blue, palette.bikeLaneBand],
+    ['has', 'lane'], palette.bikeLaneBand,
+    ['match', ['get', 'surface'], 'asphalt', palette.bikePath.asphalt, ...made, palette.bikePath.concrete]] as unknown as ExpressionSpecification;
+}
+
+const bikeEdge = (palette: Palette): ExpressionSpecification => ['case', ['has', 'lane'], palette.bikeLaneEdge, palette.sidewalkEdge];
+
+/**
  * Paths of every kind: the sidewalks' pale band with its thin edge, all edges first, so paths that meet or run side by
  * side are one surface. Only the mark inside tells them apart: dots on a footpath, treads on steps, and a line on a
  * bike path (`cycleLineLayer`). A trail is slimmer.
@@ -97,14 +112,14 @@ export function pathLayers(
     // An edge has no end, so none shows across a path that goes on in another line.
     line(`${id}_edge`, layer, {
       'line-color': bridge
-        ? ['case', railed, palette.footbridgeRail, is(cycle), palette.bikeLaneEdge, palette.sidewalkEdge]
-        : ['case', is(cycle), palette.bikeLaneEdge, palette.sidewalkEdge],
+        ? ['case', railed, palette.footbridgeRail, is(cycle), bikeEdge(palette), palette.sidewalkEdge]
+        : ['case', is(cycle), bikeEdge(palette), palette.sidewalkEdge],
       'line-width': bridge ? pathWidth((value) => ['+', ['case', is(trail), value * trailShare, value], ['case', railed, 3, 1.2]] as unknown as number)
         : width((value) => value + 1.2),
     }, all('butt')),
-    line(id, layer, { 'line-color': ['case', is(cycle), palette.bikeLaneBand, palette.footpathBand], 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', flat]] : of)),
+    line(id, layer, { 'line-color': ['case', is(cycle), bikeBand(palette), palette.footpathBand], 'line-width': width((value) => value) }, all('round', bridge ? ['all', of, ['!', flat]] : of)),
     // A footbridge's ends where the bridge does, with no round tip past its railings onto the path it leads to.
-    ...(bridge ? [line(`${id}_flat`, layer, { 'line-color': ['case', is(cycle), palette.bikeLaneBand, palette.footpathBand], 'line-width': width((value) => value) }, all('butt', ['all', of, flat]))] : []),
+    ...(bridge ? [line(`${id}_flat`, layer, { 'line-color': ['case', is(cycle), bikeBand(palette), palette.footpathBand], 'line-width': width((value) => value) }, all('butt', ['all', of, flat]))] : []),
     line(`${id}_dots`, layer, { 'line-color': palette.sidewalkDot, 'line-width': width((value) => value / 6.5), 'line-dasharray': [0, 2.5] },
       { ...all('round', ['all', of, ['!', is([...cycle, ...steps, ...sidewalk])]]), minzoom: 17.5 }),
     // Each flight on its own, so none turns a corner.
@@ -139,18 +154,17 @@ function lowPathLayers(palette: Palette): LayerSpecification[] {
   return [
     ...pathLayers('low_paths', 'walkway', palette, ['==', ['get', 'level'], 'low'], bridgePathKinds),
     cycleLineLayer('low_cycle_line', palette, 'low'),
+    streetCycleSplitLayer('low_cycle_split', palette, 'split_low'),
   ];
 }
 
-/** Ground-level separated bike lanes, drawn above streets and sidewalks so fixed road widths never hide them. */
+/** Bike paths on the ground, drawn above streets and sidewalks so fixed road widths never hide them. */
 export function streetCyclePathLayers(palette: Palette): LayerSpecification[] {
-  const surface: ExpressionSpecification = ['match', ['get', 'colour'],
-    'green', palette.bikePaint.green, 'red', palette.bikePaint.red, 'blue', palette.bikePaint.blue, palette.bikeLaneBand];
   const cycle: ExpressionSpecification = ['==', ['get', 'style'], 'cycle'];
   const layout = { 'line-join': 'round', 'line-cap': 'butt' } as const;
   return [
-    line('street_cycle_paths_edge', 'path', { 'line-color': palette.bikeLaneEdge, 'line-width': pathWidth((value) => value + 1.4) }, { layout, filter: cycle }),
-    line('street_cycle_paths', 'path', { 'line-color': surface, 'line-width': pathWidth((value) => value) }, { layout, filter: cycle }),
+    line('street_cycle_paths_edge', 'path', { 'line-color': bikeEdge(palette), 'line-width': pathWidth((value) => value + 1.4) }, { layout, filter: cycle }),
+    line('street_cycle_paths', 'path', { 'line-color': bikeBand(palette), 'line-width': pathWidth((value) => value) }, { layout, filter: cycle }),
     // The curb or painted buffer that keeps a path apart from the street it runs beside.
     line('street_cycle_curbs', 'cycle', {
       'line-color': palette.bikeCurb, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 1.2, 18, 2.4, 20, 9],
@@ -159,10 +173,10 @@ export function streetCyclePathLayers(palette: Palette): LayerSpecification[] {
 }
 
 /** The painted line that splits a path into a side for walking and a side for bikes, over any line down its middle. */
-export function streetCycleSplitLayer(palette: Palette): LayerSpecification {
-  return line('street_cycle_split', 'path', {
+export function streetCycleSplitLayer(id: string, palette: Palette, on: 'split' | 'split_bridge' | 'split_low'): LayerSpecification {
+  return line(id, 'cycle', {
     'line-color': palette.bikeLaneMark, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 1.3, 18, 2, 20, 5.5],
-  }, { filter: ['has', 'split'] });
+  }, { filter: ['==', ['get', 'style'], on] });
 }
 
 /** The bike symbol painted along a path, with an arrow where it is ridden one way. */

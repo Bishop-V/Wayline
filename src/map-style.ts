@@ -548,7 +548,7 @@ function farPathLayers(id: string, palette: ReturnType<typeof mapPalette>, place
 
 /** Bike paths over the streets and sidewalks, under crosswalks and lane lines. */
 function bikeLaneLayers(palette: ReturnType<typeof mapPalette>, closeTiles: boolean): LayerSpecification[] {
-  if (closeTiles) return [...streetCyclePathLayers(palette), cycleLineLayer('street_cycle_line', palette, 'ground'), streetCycleSplitLayer(palette), streetCycleMarkLayer()];
+  if (closeTiles) return [...streetCyclePathLayers(palette), cycleLineLayer('street_cycle_line', palette, 'ground'), streetCycleSplitLayer('street_cycle_split', palette, 'split'), streetCycleMarkLayer()];
   return [{
     id: 'roads_other_cycleway', type: 'line', source: 'basemap', 'source-layer': 'roads',
     minzoom: roadBands.trail.zoom,
@@ -574,6 +574,7 @@ function closeBridgePathLayers(palette: ReturnType<typeof mapPalette>): LayerSpe
       filter: ['all', onDeck, ['==', kind, 'sidewalk'], ['!', ['has', 'rail']]] }, palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' }),
     ...pathLayers('bridge_paths', 'walkway', palette, ['all', onDeck, ['any', ['!=', kind, 'sidewalk'], ['has', 'rail']]], bridgePathKinds),
     cycleLineLayer('bridge_cycle_line', palette, 'bridge'),
+    streetCycleSplitLayer('bridge_cycle_split', palette, 'split_bridge'),
   ];
 }
 

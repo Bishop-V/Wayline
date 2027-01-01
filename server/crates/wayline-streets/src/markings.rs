@@ -9,7 +9,9 @@ use std::path::Path;
 use anyhow::Context as _;
 use serde_json::Value;
 
-use crate::{Bump, Crossing, Garage, Kerb, Line, Point, Styled, Track, Walk, Ways, tile::Frame};
+use crate::{
+    Bump, Crossing, Garage, Kerb, Line, Point, SURFACE, Styled, Track, Walk, Ways, tile::Frame,
+};
 
 /// One marking, its places in fractions of the world.
 #[derive(Debug)]
@@ -59,8 +61,16 @@ fn marking(feature: &Value) -> Option<Marking> {
             style: surface,
         }),
         "bike_path" => {
-            let split = (feature["properties"]["segregated"] == true).then_some("split");
-            let paint: Vec<&str> = split.into_iter().chain(said("colour")).collect();
+            let flag = |key: &str, word| (feature["properties"][key] == true).then_some(word);
+            let made = said("surface").map(|made| format!("{SURFACE}{made}"));
+            let words = [
+                flag("segregated", "split"),
+                said("colour"),
+                flag("shared", "shared"),
+                flag("lines", "lines"),
+                made.as_deref(),
+            ];
+            let paint: Vec<&str> = words.into_iter().flatten().collect();
             Marking::BikePath(Styled {
                 of: line()?,
                 style: (!paint.is_empty()).then(|| paint.join(" ")),
