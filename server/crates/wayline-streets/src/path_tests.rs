@@ -9,7 +9,7 @@ fn a_bike_path_mapped_in_parts_has_one_line_but_for_where_three_meet() {
         footing: Footing::Cycle,
         surface: None,
         oneway: false,
-        paint: None,
+        paint: Some("lines".to_owned()),
     };
     let mut ways = Ways {
         // The second part runs the other way.
@@ -31,7 +31,7 @@ fn bike_paths_side_by_side_have_one_line_and_those_that_cross_keep_theirs() {
         footing: Footing::Cycle,
         surface: None,
         oneway: false,
-        paint: None,
+        paint: Some("lines".to_owned()),
     };
     let drawn = shapes(&Ways {
         paths: vec![

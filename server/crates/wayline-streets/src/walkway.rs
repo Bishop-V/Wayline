@@ -31,6 +31,8 @@ pub struct Walkway {
     pub shade: Line,
     /// Whether it ends square: a footbridge with no other path on it beside an end.
     pub flat: bool,
+    /// How a bike path looks, as a path on the ground says in its `paint`.
+    pub paint: Option<String>,
 }
 impl Walkway {
     /// Whether it is for bikes.
@@ -55,6 +57,7 @@ pub(crate) fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, 
                 over: false,
                 shade: Line::new(),
                 flat: false,
+                paint: None,
             });
         };
         if below.clip(&path.of, true).is_empty() {

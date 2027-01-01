@@ -1,8 +1,8 @@
 //! Reads the streets out of the basemap's vector tiles and writes the shapes as one.
 
 use crate::{
-    Area, Crossing, Deck, Edge, Footing, Line, Named, Path, Point, Shape, Shapes, Street, Styled,
-    Walk, Ways,
+    Area, Crossing, Deck, Edge, Footing, Line, Named, Path, Point, SURFACE, Shape, Shapes, Street,
+    Styled, Walk, Ways,
     mvt::{FeatureIn, LayerOut, Said, Units, layers},
     plane::{
         Cutter, Measured, cross, crossing_at, dot, intersection, length, ring_area, sub, union,
@@ -196,6 +196,9 @@ fn class(feature: &FeatureIn<'_>) -> Option<(&'static str, u8)> {
 fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
     let (bridge, tunnel) = (feature.has("is_bridge"), feature.has("is_tunnel"));
     if let Some((class, rank)) = class(feature) {
+        if feature.has("name") {
+            ways.street_names.push(feature.text("name").to_owned());
+        }
         let width = frame.pixels(class);
         let street = Street { line, width };
         let lane = class == "service";
@@ -273,6 +276,23 @@ fn file(ways: &mut Ways, frame: Frame, feature: &FeatureIn<'_>, line: Line) {
             });
         }
     }
+}
+
+/// What a bike path's words say to the map, as properties of its line.
+fn looks(words: Option<&str>) -> impl Iterator<Item = (&str, &str)> {
+    let said = |word| match word {
+        "split" => Some(("split", "yes")),
+        "lane" => Some(("lane", "yes")),
+        "shared" | "lines" => None,
+        word => Some(match word.strip_prefix(SURFACE) {
+            Some(made) => ("surface", made),
+            None => ("colour", word),
+        }),
+    };
+    words
+        .into_iter()
+        .flat_map(|words| words.split(' '))
+        .filter_map(said)
 }
 
 /// Writes one tile, a layer at a time.
@@ -525,13 +545,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             if path.oneway {
                 said.push(("oneway", "yes"));
             }
-            for paint in path.paint.iter().flat_map(|paint| paint.split(' ')) {
-                said.push(if paint == "split" {
-                    ("split", "yes")
-                } else {
-                    ("colour", paint)
-                });
-            }
+            said.extend(looks(path.paint.as_deref()));
             tile.line(layer, &path.line, &said);
         }
     });
@@ -556,6 +570,10 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
         of(&shapes.cycle_curb, Some("curb"));
         of(bridge, Some("bridge"));
         of(low, Some("low"));
+        let [split, split_bridge, split_low] = &shapes.splits;
+        of(split, Some("split"));
+        of(split_bridge, Some("split_bridge"));
+        of(split_low, Some("split_low"));
     });
     // Whole, so a crosswalk's stripes start from its curb in every tile that holds it.
     tile.layer("crossing", |tile, layer| {
@@ -586,6 +604,7 @@ pub fn write(shapes: &Shapes, frame: Frame) -> Vec<u8> {
             said.extend(path.low.then_some(("level", "low")));
             said.extend(path.railed.then_some(("rail", "1")));
             said.extend(path.flat.then_some(("flat", "1")));
+            said.extend(looks(path.paint.as_deref()));
             tile.line(layer, &path.line, &said);
         }
     });

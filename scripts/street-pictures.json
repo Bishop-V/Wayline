@@ -46,6 +46,7 @@
   { "name": "calgary-3rd-ave-parking", "map": "19.2/51.05582/-114.08525" },
   { "name": "calgary-10th-st-planters", "map": "19.8/51.05451/-114.08572" },
   { "name": "calgary-red-line-embankment", "map": "17.8/51.05290/-114.08440" },
+  { "name": "burnaby-willingdon-trench", "map": "18.6/49.26208/-123.00244" },
   {"name":"calgary-princes-island-footbridge","map":"18.6/51.05590/-114.07027"},
   { "name": "vancouver-stanley-park-footbridge", "map": "18.6/49.29695/-123.13535" },
   { "name": "vancouver-stanley-park-footbridge-dark", "map": "18.6/49.29695/-123.13535", "dark": true },
@@ -78,9 +79,11 @@
   { "name": "vancouver-cambie-expo", "map": "19.3/49.27480/-123.11890" },
   { "name": "calgary-14th-st-6th-ave-island", "map": "19.8/51.05757/-114.09474" },
   { "name": "calgary-14th-st-5th-ave-island", "map": "19.8/51.05726/-114.09465" },
+  { "name": "calgary-11th-st-park-lane", "map": "19.8/51.05760/-114.08888" },
   { "name": "vancouver-beatty-georgia", "map": "18.8/49.27850/-123.11207" },
   { "name": "vancouver-beatty-georgia-dark", "map": "18.8/49.27850/-123.11207", "dark": true },
   { "name": "vancouver-hornby-smithe", "map": "19.4/49.28156/-123.12332" },
   { "name": "vancouver-hornby-smithe-dark", "map": "19.4/49.28156/-123.12332", "dark": true },
-  { "name": "vancouver-english-bay-bike-lane", "map": "19/49.28620/-123.14250" }
+  { "name": "vancouver-english-bay-bike-lane", "map": "19/49.28620/-123.14250" },
+  { "name": "vancouver-coopers-park-greenway", "map": "18/49.27250/-123.11620" }
 ]
