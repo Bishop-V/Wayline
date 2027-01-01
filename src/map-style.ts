@@ -8,16 +8,17 @@ import { sideStreetsLayer, sideStreetsSource } from './side-streets';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import {
-  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetTilesSource,
+  bridgePathKinds, cycleLineLayer, pathLayers, streetBridgeLayers, streetCycleMarkLayer, streetCycleSplitLayer, streetCyclePathLayers, streetGroundLayers, narrowUnderStreetTiles, streetPassageLayers, streetPathLayers, streetPathSurfaces, streetRailBedLayers, streetRailBridgeLayers, streetRailLayers, streetTilesSource,
   streetTilesSpec, streetTilesZoom, trailShare,
 } from './street-tiles';
 import { mapLabelLanguage } from './language';
-import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
-import { microDetailGroundLayers, microDetailsSourceEntry, microDetailSymbolLayers } from './micro-details';
+import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer, onewayArrowImage } from './map-details';
+import { microBumpLayers, microDetailGroundLayers, microDetailsSourceEntry, microDetailSymbolLayers } from './micro-details';
 import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
 import { farLotLayers, lotLayers, spotSignLayer, squareLayers } from './ground-areas';
 import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
+import { railFilter, stylePlaceLayer, stylePoiLayer, styleShieldLayer } from './map-style-layers';
 import type { Theme } from './map-palette';
 
 export type { Theme };
@@ -65,6 +66,7 @@ const sidewalk: LegacyFilterSpecification = ['all', ['==', 'kind', 'path'], ['in
 
 /** From this zoom the minor ways in tunnels are left out. */
 const closeStreetTunnels = 16;
+const faintTunnel = 0.45;
 /** Nothing belonging to a road in a tunnel or under a building is written or pointed over what covers it. */
 const notTunnel: LegacyFilterSpecification = ['!has', 'is_tunnel'];
 /** A bike path mapped beside a street under the street's own name, which the street's label already says. */
@@ -109,12 +111,16 @@ function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPal
       filter: ['all', base, membership] } as LayerSpecification;
   }
   if (id === 'roads_oneway') {
-    const oneway: LegacyFilterSpecification = ['all', ['==', 'oneway', 'yes'], notTunnel];
-    return [
-      band('', 16, ['in', 'kind', ...mainRoadKinds], oneway),
-      band('_local', roadBands.local.arrowZoom, localRoad, oneway),
-      band('_access', roadBands.access.arrowZoom, accessRoad, oneway),
-    ];
+    // The ground's arrows are drawn under the bridges and a bridge's own over them, so none shows through a deck.
+    const arrows = (suffix: string, bridge: LegacyFilterSpecification) => {
+      const oneway: LegacyFilterSpecification = ['all', ['==', 'oneway', 'yes'], notTunnel, bridge];
+      return [
+        band(suffix, 16, ['in', 'kind', ...mainRoadKinds], oneway),
+        band('_local' + suffix, roadBands.local.arrowZoom, localRoad, oneway),
+        band('_access' + suffix, roadBands.access.arrowZoom, accessRoad, oneway),
+      ];
+    };
+    return [...arrows('', ['!has', 'is_bridge']), ...arrows('_bridge', ['has', 'is_bridge'])];
   }
   // Paths and trails keep their own name colours; streets and lanes turn white close in.
   const street = (named: LayerSpecification) => closeLabel(named, palette);
@@ -184,8 +190,8 @@ function roadLayers(layer: LayerSpecification, palette: ReturnType<typeof mapPal
 }
 
 const symbolPriority: Record<string, number> = {
-  places_country: labelPriority.locality,
-  places_region: labelPriority.locality,
+  places_country: labelPriority.country,
+  places_region: labelPriority.region,
   places_locality: labelPriority.locality,
   roads_shields: labelPriority.highway,
   roads_labels_major_highway: labelPriority.highway,
@@ -198,10 +204,14 @@ const symbolPriority: Record<string, number> = {
   roads_labels_minor_access: labelPriority.access,
   address_label: labelPriority.address,
   arrows_clear_junctions: labelPriority.arrowClear,
-  arrows_clear_crossings: labelPriority.arrowClear,
+  arrows_clear_crossings: labelPriority.crosswalkClear,
+  arrows_clear_under: labelPriority.arrowClear,
   roads_oneway: labelPriority.arrow,
   roads_oneway_local: labelPriority.arrow,
   roads_oneway_access: labelPriority.arrow,
+  roads_oneway_bridge: labelPriority.arrow,
+  roads_oneway_local_bridge: labelPriority.arrow,
+  roads_oneway_access_bridge: labelPriority.arrow,
   // The signs painted on parking spots are part of the ground, so everything else goes over them.
   [spotSignLayer]: labelPriority.arrow + 1,
   // A ferry route's name gives way to every other.
@@ -218,6 +228,33 @@ const symbolPriority: Record<string, number> = {
   micro_speed_bumps: labelPriority.micro,
 };
 
+/**
+ * What is placed otherwise close in, where the map has the streets' own tiles and holds names off the ground that
+ * bridges hide: the bridges' names and arrows (5.4, 5.45), then those boxes (5.5), then the names of the ground's main
+ * roads (5.6, 5.7). The numbers fall between `labelPriority.landmark` and `localStreet`, so places and pins come before
+ * them all and the boxes never move one.
+ */
+const closePriority: Record<string, number> = {
+  names_clear_under: 5.5,
+  roads_oneway_bridge: 5.45,
+  roads_oneway_local_bridge: 5.45,
+  roads_oneway_access_bridge: 5.45,
+  roads_labels_major_highway_bridge: labelPriority.highway,
+  roads_labels_major_bridge: labelPriority.arterial,
+  roads_labels_minor_bridge: 5.4,
+  roads_labels_minor_access_bridge: 5.4,
+  roads_labels_minor_trail_bridge: 5.4,
+  roads_labels_minor_trail_close_bridge: 5.4,
+  roads_shields_bridge: labelPriority.highway,
+  roads_shields_close: 5.55,
+  roads_labels_major_highway_close: 5.6,
+  roads_labels_major_close: 5.7,
+};
+
+/** The one-way arrows of the streets on the ground, which keep their place under the bridges. */
+const groundArrowLayers = new Set(['roads_oneway', 'roads_oneway_local', 'roads_oneway_access']);
+/** Symbols that are paint on the ground: they keep their place in the stack instead of going on top with the labels. */
+const isGroundPaint = (id: string) => groundArrowLayers.has(id) || id === 'street_cycle_marks';
 
 const featureZoom: Record<string, number> = {
   roads_rail: mapDetail.rail,
@@ -275,8 +312,8 @@ const isNumberedRoute: ExpressionSpecification = ['any', isTrunk, ['all', isPrim
  * Trunk roads are tagged major_road but draw as wide as motorways, as they read as highways. Primary roads keep a
  * thin line at overview zooms. The other main roads have a width for their class. The curves share their stops.
  */
-const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roadWidth.tertiary, ...roadWidth.highway]
-  .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.major[0][0]))].sort((a, b) => a - b);
+const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roadWidth.tertiary, ...roadWidth.trunk]
+  .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.trunk[0][0]))].sort((a, b) => a - b);
 /** Close in, a slip road or ramp is as wide as a side street, so no wide end sits on the narrower street it joins. */
 const linkStops = 17;
 function asLink(zoom: number, width: number | ExpressionSpecification): number | ExpressionSpecification {
@@ -287,21 +324,20 @@ function asLink(zoom: number, width: number | ExpressionSpecification): number |
 }
 const majorWidth = ['interpolate', widthGrowth, ['zoom'], ...majorStops.flatMap((zoom) => {
   const width = widthAt(roadWidth.major, zoom);
-  const highway = Math.max(width, widthAt(roadWidth.highway, zoom));
-  return [zoom, asLink(zoom, ['case', isTrunk, highway,
+  const trunk = Math.max(width, widthAt(roadWidth.trunk, zoom));
+  return [zoom, asLink(zoom, ['case', isTrunk, trunk,
     ['any', isPrimary, isPrimaryStreet], Math.max(width, widthAt(roadWidth.primary, zoom)),
     isTertiary, widthAt(roadWidth.tertiary, zoom), width])];
 })] as ExpressionSpecification;
 /**
- * Road edges at overview zooms. Motorways and trunk roads get the same edge from zoom 5, so a highway keeps one look
- * where its class changes; primary roads get half of it from zoom 7, where they first appear, so they show on the land
- * without filling a city. Primary roads with no route number have none.
- * Other main roads keep the basemap's edge from zoom 9.
+ * Road edges at overview zooms. Motorways keep a crisp outline from zoom 5 while trunk and primary roads use lighter
+ * edges so continental networks do not crowd borders and state/province labels, and trunk transitions stay smooth.
  */
 const overviewCasing = {
-  highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.75, overviewHighwayZoom, 0.75, 10, 1] as ExpressionSpecification,
-  major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.75, 0],
-    7, ['case', isTrunk, 0.75, isPrimary, 0.4, 0], overviewHighwayZoom, ['case', isTrunk, 0.75, isPrimary, 0.4, 0], 10, 1] as ExpressionSpecification,
+  highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.45, 7, 0.65, overviewHighwayZoom, 0.75, 10, 1] as ExpressionSpecification,
+  major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.25, 0],
+    7, ['case', isTrunk, 0.45, isPrimary, 0.25, 0], overviewHighwayZoom, ['case', isTrunk, 0.7, isPrimary, 0.4, 0],
+    10, ['case', isTrunk, 0.8, isPrimary, 0.7, 1], 13, 1] as ExpressionSpecification,
 };
 const highwayWidth = ['interpolate', widthGrowth, ['zoom'],
   ...roadWidth.highway.flatMap(([zoom, width]) => [zoom, asLink(zoom, width)])] as ExpressionSpecification;
@@ -334,6 +370,8 @@ function toCloseColor(color: unknown, palette: ReturnType<typeof mapPalette>): E
   }
   return ['step', ['zoom'], color, closeColorZooms[1], close] as ExpressionSpecification;
 }
+/** The basemap's lines of a bridge: its edges, shadows and deck. */
+const givesWayToDecks = (id: string) => /^roads_bridges_\w+_(?:casing|shadow)$/.test(id) || closeBridgeFills.test(id);
 /** Ambient elevation drop shadow drawn beneath bridge parapet casings and decks. */
 function bridgeShadowLayer(casing: LineLayerSpecification, palette: ReturnType<typeof mapPalette>): LineLayerSpecification {
   return {
@@ -377,9 +415,15 @@ const mainFill = /^roads_(?:(?:tunnels|bridges)_)?major$/;
 const mainCasing = /^roads_major_casing(?:_early|_late)?$/;
 /** Cross ticks on railway track: their length, thickness and spacing in CSS pixels. */
 const railTicks = { length: 8, thickness: 1.5, every: 27, zoom: 13.5 };
-const isMainlineRail: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'rail'];
 const raisedCasings = ['roads_major_casing_early', 'roads_highway_casing_early'];
 const stackedRoad = /^roads_(?:bridges|tunnels)_/;
+
+/** What footpaths are made of. Phones have no street tiles, so theirs is a line of its own from the street markings. */
+function pathSurfaces(palette: ReturnType<typeof mapPalette>, web: boolean): LayerSpecification[] {
+  if (web) return streetPathSurfaces(palette);
+  return surfaceLayers({ id: 'path_surface', type: 'line', source: streetMarkingsSource, minzoom: streetTilesZoom,
+    filter: ['all', ['==', ['get', 'marking'], 'path'], ['==', ['get', 'path'], 'footpath']] }, palette, 'footpath');
+}
 
 /**
  * `webPins` is false for the native apps, which draw the basemap's own sprite icons for places.
@@ -406,7 +450,7 @@ function worldLook(layer: LayerSpecification, palette: ReturnType<typeof mapPale
     'line-dasharray': ['step', ['zoom'], ['literal', [1, 0]], far, ['literal', [2, 1]]],
   };
   if (layer.type === 'line' && layer.id === 'boundaries') layer.paint = {
-    'line-color': fade(palette.region_border, palette.boundaries), 'line-width': fade(0.6, 0.4),
+    'line-color': fade(palette.region_border, palette.boundaries), 'line-width': fade(0.9, 0.75),
     'line-dasharray': [3, 2],
   };
   if (layer.type !== 'symbol' || !layer.layout) return;
@@ -507,7 +551,7 @@ function farPathLayers(id: string, palette: ReturnType<typeof mapPalette>, place
 
 /** Bike paths over the streets and sidewalks, under crosswalks and lane lines. */
 function bikeLaneLayers(palette: ReturnType<typeof mapPalette>, closeTiles: boolean): LayerSpecification[] {
-  if (closeTiles) return [cycleLineLayer('street_cycle_line', palette, 'ground')];
+  if (closeTiles) return [...streetCyclePathLayers(palette), cycleLineLayer('street_cycle_line', palette, 'ground'), streetCycleSplitLayer('street_cycle_split', palette, 'split'), streetCycleMarkLayer()];
   return [{
     id: 'roads_other_cycleway', type: 'line', source: 'basemap', 'source-layer': 'roads',
     minzoom: roadBands.trail.zoom,
@@ -530,9 +574,10 @@ function closeBridgePathLayers(palette: ReturnType<typeof mapPalette>): LayerSpe
   return [
     ...farPathLayers('far_bridge_paths', palette, 'bridge'),
     ...sidewalkLayers({ id: 'bridge_sidewalk', type: 'line', source: streetTilesSource, 'source-layer': 'walkway', minzoom: streetTilesZoom,
-      filter: ['all', onDeck, ['==', kind, 'sidewalk']] }, palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' }),
-    ...pathLayers('bridge_paths', 'walkway', palette, ['all', onDeck, ['!=', kind, 'sidewalk']], bridgePathKinds),
+      filter: ['all', onDeck, ['==', kind, 'sidewalk'], ['!', ['has', 'rail']]] }, palette, 'bridge_sidewalk', { omitJoints: true, cap: 'butt' }),
+    ...pathLayers('bridge_paths', 'walkway', palette, ['all', onDeck, ['any', ['!=', kind, 'sidewalk'], ['has', 'rail']]], bridgePathKinds),
     cycleLineLayer('bridge_cycle_line', palette, 'bridge'),
+    streetCycleSplitLayer('bridge_cycle_split', palette, 'split_bridge'),
   ];
 }
 
@@ -594,6 +639,43 @@ function namesOffSquares(layers: LayerSpecification[], closeTiles: boolean) {
     { ...far, id: `${far.id}_close`, source: streetTilesSource, 'source-layer': 'path_name', minzoom: streetTilesZoom });
 }
 
+/** Beside the streets' own ground, a street below it is only faint: at full strength it looks like a block on an island. */
+function faintBelowGround(layer: LayerSpecification, closeTiles: boolean) {
+  if (!closeTiles) return;
+  if (layer.type !== 'line' || !closeTunnels.test(layer.id)) return;
+  layer.paint = { ...layer.paint, 'line-opacity': ['step', ['zoom'], 1, streetTilesZoom, faintTunnel] };
+}
+
+/**
+ * Close in, where the map holds names off the ground that bridges hide, the names and route shields on the bridges are
+ * layers of their own, placed before that. The ground's main roads and shields are placed after it close in, and as
+ * before further out.
+ */
+function namesOnBridges(layers: LayerSpecification[], closeTiles: boolean) {
+  if (!closeTiles) return;
+  for (let at = layers.length - 1; at >= 0; at--) {
+    const layer = layers[at] as SymbolLayerSpecification;
+    if (!/^roads_(shields|labels_(major|major_highway|minor|minor_access|minor_trail|minor_trail_close))$/.test(layer.id)) continue;
+    const filter = layer.filter as LegacyFilterSpecification;
+    // The shields' filter is an expression and the names' are not, and MapLibre takes no mix of the two.
+    const has = ['has', 'is_bridge'];
+    const not = layer.id === 'roads_shields' ? ['!', has] : ['!has', 'is_bridge'];
+    const ground = { ...layer, filter: ['all', filter, not] } as unknown as SymbolLayerSpecification;
+    const main = /major|shields/.test(layer.id);
+    layers.splice(at, 1,
+      ...(main ? [{ ...ground, maxzoom: streetTilesZoom }, { ...ground, id: `${layer.id}_close`, minzoom: streetTilesZoom }] : [ground]),
+      { ...layer, id: `${layer.id}_bridge`, filter: ['all', filter, has] } as unknown as SymbolLayerSpecification);
+  }
+}
+
+/** The symbols but the ground's arrows, in stack order: MapLibre places them from the top of the style stack first. */
+function inPlacementOrder(layers: LayerSpecification[], closeTiles: boolean): LayerSpecification[] {
+  const priorities = closeTiles ? { ...symbolPriority, ...closePriority } : symbolPriority;
+  const priority = (id: string) => priorities[id] ?? labelPriority.water;
+  return layers.filter((layer) => layer.type === 'symbol' && !isGroundPaint(layer.id))
+    .sort((a, b) => priority(b.id) - priority(a.id));
+}
+
 /** The layers when they are wanted, or none. */
 function onlyIf(wanted: boolean, wantedLayers: LayerSpecification[]): LayerSpecification[] {
   return wanted ? wantedLayers : [];
@@ -603,6 +685,21 @@ function onlyIf(wanted: boolean, wantedLayers: LayerSpecification[]): LayerSpeci
 function takeLayer(styled: LayerSpecification[], id: string): LayerSpecification[] {
   const at = styled.findIndex((layer) => layer.id === id);
   return at >= 0 ? styled.splice(at, 1) : [];
+}
+
+/** Puts the basemap's lines for tracks under the gravel beds, which hide them where the tracks' tags are prepared.
+ *  Trams have no bed, so theirs stay over the streets they run in. So do all of them further out, where there is no
+ *  bed and the roads would cover them. */
+function bedOverOldTracks(styled: LayerSpecification[]) {
+  const tram: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'tram'];
+  for (const id of ['roads_rail', 'roads_rail_ticks']) {
+    const at = styled.findIndex((layer) => layer.id === id);
+    if (at < 0) continue;
+    const layer = styled[at] as LineLayerSpecification;
+    const only = (which: ExpressionSpecification) => ['all', layer.filter as ExpressionSpecification, which] as ExpressionSpecification;
+    styled.splice(at, 1, { ...layer, id: id + '_tram', filter: only(['step', ['zoom'], true, streetTilesZoom, tram]) });
+    styled.splice(styled.findIndex((other) => other.id === 'street_rail_bank'), 0, { ...layer, filter: only(['!', tram]) });
+  }
 }
 
 export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage } = {}): StyleSpecification {
@@ -639,14 +736,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     }
     // Each track is its own pale hairline, so a rail yard reads as texture, not as a dark block.
     if (layer.id === 'roads_rail' && layer.type === 'line') {
-      // Yards and sidings, where the basemap says so, wait until close in, and none draws in a tunnel. Nor does a subway's
-      // tunnel, as its track would lie on top of the streets above it. A main line goes on through its tunnels until
-      // buildings and wide streets show, so a railway under a station or a street isn't cut in two.
-      const inTunnel: ExpressionSpecification = ['has', 'is_tunnel'];
-      const mainLine: ExpressionSpecification = ['!', ['has', 'service']];
-      layer.filter = ['all', ['==', ['get', 'kind'], 'rail'], ['step', ['zoom'],
-        ['all', mainLine, ['any', ['!', inTunnel], isMainlineRail]], 14,
-        ['any', ['!', inTunnel], ['all', mainLine, isMainlineRail]], closeStreetTunnels, ['!', inTunnel]]];
+      layer.filter = railFilter();
       layer.layout = { ...layer.layout, 'line-join': 'round', 'line-cap': 'round' };
       layer.paint = { 'line-color': palette.railway, 'line-width': 1 };
     }
@@ -706,28 +796,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       layer.paint = { ...layer.paint, 'text-halo-width': water ? labelGlow.water : labelGlow.width,
         ...(water ? {} : { 'text-halo-blur': labelGlow.blur }) };
     }
-    if (layer.id === 'pois') {
-      if (layer.filter) layer.filter = ['all', layer.filter as ExpressionSpecification, ['!=', ['get', 'kind'], 'building'],
-        // A park can hold dozens of benches, so only the ones with a name get an icon.
-        ['any', ['has', 'name'], ['!=', ['get', 'kind'], 'bench']]];
-      layer.layout['symbol-sort-key'] = ['number', ['get', 'min_zoom'], 24];
-    }
-    // The web renderer installs Wayline's pin images before assigning them to the layer.
-    // The native apps have no such step, so they keep the basemap sprite icons.
-    if (layer.id === 'pois' && webPins) {
-      delete layer.layout['icon-image'];
-      layer.layout['icon-anchor'] = 'bottom';
-      // The size of Wayline's own pin names (labelSize in map-pin-layer.ts), as these pins stand beside them.
-      layer.layout['text-size'] = 13;
-      delete layer.layout['text-offset'];
-      delete layer.layout['text-variable-anchor'];
-      layer.layout['text-variable-anchor-offset'] = ['case', ['==', ['get', 'kind'], 'park'],
-        ['literal', ['center', [0, 0]]],
-        ['literal', ['left', [1.5, -1.45], 'right', [-1.5, -1.45], 'top', [0, 0.3]]]];
-    }
-    if (layer.id === 'roads_shields') layer.layout['symbol-spacing'] = [
-      'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.shield.overview, 14, roadLabelSpacing.shield.detail,
-    ];
+    if (layer.id === 'pois') stylePoiLayer(layer, palette, webPins);
+    if (layer.id === 'roads_shields') styleShieldLayer(layer);
     if (layer.id === 'roads_labels_minor' || layer.id === 'roads_labels_major') {
       layer.layout['text-field'] = withShortStreetNames(layer.layout['text-field'], language) as ExpressionSpecification;
     }
@@ -740,30 +810,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     if (layer.id === 'roads_labels_major') layer.layout['symbol-spacing'] = [
       'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.major.overview, 14, roadLabelSpacing.major.detail,
     ];
-    if (layer.id === 'places_locality' || layer.id === 'places_subplace') {
-      const labelColor = layer.id === 'places_locality' ? palette.city_label : palette.subplace_label;
-      layer.paint = {
-        ...layer.paint,
-        'text-color': ['case', ['boolean', ['feature-state', 'hover'], false], areaLabelHoverColor(theme), labelColor],
-      };
-    }
-    if (layer.id === 'places_locality') {
-      // City and town names stand alone, centred on the place, with no dot under or beside them, as on Google Maps.
-      delete layer.layout['icon-image'];
-      delete layer.layout['icon-size'];
-      delete layer.layout['icon-padding'];
-      delete layer.layout['text-radial-offset'];
-      layer.layout['text-variable-anchor'] = ['center'];
-    }
-    if (layer.id === 'places_subplace') {
-      layer.filter = neighbourhoodFilter;
-      layer.layout['text-field'] = ['get', 'name'];
-      layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 10, 13, 12, 15, 13, 18, 14];
-      layer.layout['text-letter-spacing'] = 0.04;
-      layer.layout['text-max-width'] = 16;
-      // Extra room around district names keeps them sparse, so streets and places stay readable.
-      layer.layout['text-padding'] = 12;
-    }
+    stylePlaceLayer(layer, theme, palette, neighbourhoodFilter);
   }
   basemapLayers.forEach((layer) => closeColor(layer, palette));
   basemapLayers.forEach((layer) => worldLook(layer, palette));
@@ -787,17 +834,30 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // Crosswalks draw over the road they cross, with the lane lines and turn arrows, above every road at ground level.
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
+  // A row of planters mapped across a bike lane has its gap for bikes there, so the lane goes over it.
+  const micro = microDetailGroundLayers(theme, lazyDetails);
+  const planterRows = micro.filter(({ id }) => id.startsWith('micro_planters_line'));
   const surfaceMarkings = [
-    ...(lazyDetails ? streetGroundLayers(palette, lotLayers(theme)) : []),
+    ...(lazyDetails ? [...streetGroundLayers(palette, lotLayers(theme)), ...streetRailLayers(palette)] : []),
+    ...microBumpLayers(theme, lazyDetails),
+    ...planterRows,
     ...bikeLaneLayers(palette, lazyDetails),
     ...(lazyDetails ? [] : [surfaceCrossing(crossing)]),
     ...streetMarkingLayers(theme, crossing, lazyDetails),
-    ...microDetailGroundLayers(theme, lazyDetails),
+    ...micro.filter((layer) => !planterRows.includes(layer)),
+    ...(lazyDetails ? streetRailBridgeLayers(palette) : []),
   ];
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
   }).concat(trafficSignalLayer(), restroomLayer(webPins), ...microDetailSymbolLayers(theme, lazyDetails), ferryNames);
+  // The web map draws its own one-way arrows, as the basemap's pale ones are lost on a parking lot. The native apps
+  // keep those.
+  for (const layer of webPins ? styled : []) {
+    if (layer.type === 'symbol' && layer.id.startsWith('roads_oneway')) {
+      layer.layout = { ...layer.layout, 'icon-image': onewayArrowImage };
+    }
+  }
   // Sidewalks and footpaths lie under the buildings as well as the roads, so neither is ever covered by them.
   const sidewalkIndex = styled.findIndex((layer) => layer.id === 'roads_other_sidewalk');
   const [sidewalkLine] = styled.splice(sidewalkIndex, 1);
@@ -811,7 +871,6 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     minzoom: roadBands.sidewalk.zoom, filter: ['==', ['get', 'marking'], 'sidewalk'] };
   const ground = (id: string, source: string, minzoom: number, ...filter: ExpressionSpecification[]): LineLayerSpecification =>
     ({ id, type: 'line', source, minzoom, filter: ['all', ...filter] });
-  const isPath = (path: string): ExpressionSpecification => ['==', ['get', 'path'], path];
   const basemapFootpaths = lazyDetails ? [] : footpathLayers({ ...mapped, filter: mappedFootpaths }, palette, 'footpath', {
     flatFilter: ['all', mappedFootpaths, ['!=', 'kind_detail', 'steps']] as unknown as ExpressionSpecification,
     stepsFilter: ['all', mappedFootpaths, ['==', 'kind_detail', 'steps']] as unknown as ExpressionSpecification,
@@ -824,11 +883,11 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const footpathFills = basemapFootpaths.filter((layer) => !isEdge(layer));
   const sidewalkFills = [...mappedSidewalks, ...taggedSidewalks].filter((layer) => !isEdge(layer));
   styled.splice(styled.findIndex((layer) => layer.id === 'buildings'), 0,
-    ...(lazyDetails ? [...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
+    // Track beds lie under every path on the ground, so none is painted over.
+    ...(lazyDetails ? [...streetRailBedLayers(palette), ...farPathLayers('far_paths', palette, 'ground'), ...streetPathLayers(palette)] : parkTrails),
     ...pedestrianEdges,
     ...footpathFills,
-    ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetTilesZoom,
-      ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette, 'footpath'),
+    ...pathSurfaces(palette, lazyDetails),
     ...onlyIf(lazyDetails, squareLayers(theme)),
     // What a square has laid into it in something else.
     ...onlyIf(lazyDetails, surfaceLayers(ground('square_paths', streetTilesSource, streetTilesZoom, ['has', 'surface']), palette, 'footpath')
@@ -836,8 +895,10 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     ...sidewalkFills,
     ...onlyIf(!lazyDetails, surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetTilesZoom }, palette)),
   );
+  if (lazyDetails) bedOverOldTracks(styled);
   pavedOverFarPaths(styled, lazyDetails);
   namesOffSquares(styled, lazyDetails);
+  namesOnBridges(styled, lazyDetails);
   // Keep service roads below all real streets by moving roads_link right before roads_minor.
   const linkIndex = styled.findIndex((layer) => layer.id === 'roads_link');
   const minorIndex = styled.findIndex((layer) => layer.id === 'roads_minor');
@@ -866,8 +927,10 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       if (lazyDetails) {
         const { 'line-gap-width': _, ...side } = shadow.paint!;
         styled.splice(styled.findIndex(({ id }) => id === 'roads_bridges_highway') + 1, 0, ...streetBridgeLayers(palette, side));
-        // The lines of the bridges keep their decks, for a view whose tiles haven't come yet.
-        for (const layer of styled) if (/^roads_bridges_\w+_(?:casing|shadow)$/.test(layer.id)) layer.maxzoom = streetTilesZoom;
+        // The basemap's bridges give way to the tiles' decks. Left under them, they stick out where a deck is narrower
+        // than the line, or slants into the one beside it, as pale squares with no edge. MapLibre keeps showing the
+        // tiles of the zoom before while new ones come.
+        for (const layer of styled) if (givesWayToDecks(layer.id)) layer.maxzoom = streetTilesZoom;
       }
     }
   }
@@ -876,14 +939,21 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const isBuilding = ({ id }: LayerSpecification) => id === 'buildings' || id === 'building_parts';
   const buildings = styled.filter(isBuilding);
   const uncovered = styled.filter((layer) => !isBuilding(layer));
-  uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0, ...buildings, ...streetPassageLayers(palette, lazyDetails));
+  const groundArrows = uncovered.filter(({ id }) => groundArrowLayers.has(id));
+  for (const layer of groundArrows) takeLayer(uncovered, layer.id);
+  uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0,
+    ...groundArrows, ...buildings, ...streetPassageLayers(palette, lazyDetails));
+  // The bike symbols are paint on the ground too, so a bridge of any kind hides those under it.
+  const marks = takeLayer(uncovered, 'street_cycle_marks');
+  uncovered.splice(uncovered.findIndex(({ id }) => id === 'street_rail_bridge_edge'), 0, ...marks);
   styled.splice(0, styled.length, ...uncovered);
-  styled.push(...arrowClearLayers());
+  styled.push(...arrowClearLayers(lazyDetails));
   // Routes run over the water and under every bridge, pier, road and name.
   styled.splice(styled.findIndex(({ id }) => id === 'water_river') + 1, 0, ferries);
   function styleLayer(layer: LayerSpecification): LayerSpecification[] {
     // Close in, a tunnel's service roads and paths are left out: their dashes and stubs only clutter its mouth.
     if (layer.id.startsWith('roads_tunnels_other')) layer.maxzoom = closeStreetTunnels;
+    faintBelowGround(layer, lazyDetails);
     // Main-road bridges draw from the zoom main roads hand over to the basemap, like highway bridges, not from 12,
     // which left a gap in every highway at each river crossing in between.
     if (layer.id === 'roads_bridges_major') layer.minzoom = overviewHighwayZoom;
@@ -933,10 +1003,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
     layers: [
-      ...styled.filter(layer => layer.type !== 'symbol'),
-      // MapLibre places symbols from the top of the style stack first.
-      ...styled.filter(layer => layer.type === 'symbol').sort((a, b) =>
-        (symbolPriority[b.id] ?? labelPriority.water) - (symbolPriority[a.id] ?? labelPriority.water)),
+      ...styled.filter(layer => layer.type !== 'symbol' || isGroundPaint(layer.id)),
+      ...inPlacementOrder(styled, lazyDetails),
     ],
   };
 }

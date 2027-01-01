@@ -17,7 +17,7 @@ The one place for Wayline's code and contributor rules. Claude Code reads it dir
 - **No Google names, assets or map data.** Don't use Google product names for Wayline features ("Street photos", not "Street View"). Match behaviour and placement, never Google's text, icons, fonts, colours or images; icons come from Lucide or are drawn in the same style. Never copy facts from Google Maps into OpenStreetMap: screenshots are only for style and behaviour.
 - **Map labels must never overlap.**
 - **Server steps.** A change that a live server needs more than a pull and a build for adds its steps to [docs/migration.md](docs/migration.md), and a dated line under **Unreleased**, **Upgrade steps** in [server/CHANGELOG.md](server/CHANGELOG.md), in the same pull request ([how to write it](docs/backend/releases.md#the-changelog)). Servers on `unstable` get it before a release does.
-- **Public references only.** Commit messages, pull requests, branch names, comments and docs may refer only to public GitHub issues and pull requests (`#123`), never to ids or links from private trackers, chats or notes.
+- **Public references only.** Commit messages, pull requests, branch names, comments and docs may refer only to public GitHub issues and pull requests (`#123`), never to ids or links from private trackers, chats or notes. The one exception is a branch name, which may keep the Linear issue number that Linear puts in the names it makes.
 - **Keep the README short.** [README.md](README.md) is the front page for people. Feature detail, setup and server steps go in `docs/`, and rules go here.
 - **Web files.** A new file in `src/` gets a place in [docs/web-files.md](docs/web-files.md). `npm test` checks it.
 
@@ -32,7 +32,7 @@ Wayline follows Google Maps for where things are and how they behave, in its own
 
 ## Branches, commits and merging
 
-- **One branch, one change.** Branch from `main`, name the branch after the change (`fix-search-order`), and open the pull request against `main`. A check fails on a private tracker's issue number in the name.
+- **One branch, one change.** Branch from `main`, name the branch after the change (`fix-search-order`), and open the pull request against `main`. A branch name that Linear made, with its `way-` number, is fine; a check fails on any other tracker's number in the name.
 - **Don't stack.** Never merge one working branch into another. When a change needs an open pull request, wait for it to merge, then branch from `main`.
 - **Squash merges only.** The branch is deleted when it merges; don't push to it again.
 - **Never push to `stable` or `unstable`.** They move by themselves. Merging a release pull request (`Release wayline X.Y.Z`) publishes that version ([releases](docs/backend/releases.md#making-a-release)).

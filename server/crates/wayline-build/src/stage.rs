@@ -116,13 +116,15 @@ pub fn run_all(
 
     let mut outcomes = Vec::new();
     let mut costs = Vec::new();
-    for stage in stages {
+    let total = stages.len();
+    for (idx, stage) in stages.iter().enumerate() {
+        let index = idx + 1;
         stage
             .prepare(context)
             .with_context(|| format!("stage {}", stage.name()))?;
         let mut inputs = BTreeMap::new();
         for input in stage.inputs(context) {
-            let digest = cached_hash(&mut state.hashes, &input)
+            let digest = cached_hash(&mut state.hashes, &input, stage.name())
                 .with_context(|| format!("{}: reading {}", stage.name(), input.display()))?;
             inputs.insert(input.display().to_string(), digest);
         }
@@ -133,6 +135,11 @@ pub fn run_all(
         let outputs_exist = stage.outputs(context).iter().all(|output| output.exists());
         if !force && outputs_exist && state.stages.get(stage.name()) == Some(&record) {
             tracing::info!(stage = stage.name(), "up to date");
+            crate::progress::emit(crate::progress::Event::StageSkip {
+                index,
+                total,
+                name: stage.name(),
+            });
             outcomes.push((stage.name(), Outcome::Skipped));
             continue;
         }
@@ -140,17 +147,36 @@ pub fn run_all(
         let started = Instant::now();
         reset_peak_memory();
         tracing::info!(stage = stage.name(), "running");
+        crate::progress::emit(crate::progress::Event::StageStart {
+            index,
+            total,
+            name: stage.name(),
+        });
         // Forget the old record first, so a failed run is never taken as finished.
         state.stages.remove(stage.name());
         write_state(&state_path, &state)?;
-        stage
-            .run(context)
-            .with_context(|| format!("stage {}", stage.name()))?;
+        if let Err(error) = stage.run(context) {
+            let seconds = started.elapsed().as_secs_f64();
+            crate::progress::emit(crate::progress::Event::StageFail {
+                index,
+                total,
+                name: stage.name(),
+                seconds,
+            });
+            return Err(error).with_context(|| format!("stage {}", stage.name()));
+        }
         state.stages.insert(stage.name().to_owned(), record);
         write_state(&state_path, &state)?;
         let seconds = started.elapsed().as_secs_f64();
         let peak_mb = peak_memory().map(|bytes| bytes / (1 << 20));
         tracing::info!(stage = stage.name(), seconds, peak_mb, "finished");
+        crate::progress::emit(crate::progress::Event::StageDone {
+            index,
+            total,
+            name: stage.name(),
+            seconds,
+            peak_mb,
+        });
         costs.push((stage.name(), seconds, peak_mb));
         outcomes.push((stage.name(), Outcome::Ran));
     }
@@ -232,7 +258,11 @@ fn write_state(path: &Path, state: &State) -> anyhow::Result<()> {
 }
 
 /// The input's hash, read again only when its size or change time differs from last time.
-fn cached_hash(hashes: &mut BTreeMap<String, Hashed>, path: &Path) -> anyhow::Result<String> {
+fn cached_hash(
+    hashes: &mut BTreeMap<String, Hashed>,
+    path: &Path,
+    stage_name: &str,
+) -> anyhow::Result<String> {
     let metadata = fs::metadata(path)?;
     let size = metadata.len();
     let modified_ns = metadata
@@ -248,6 +278,11 @@ fn cached_hash(hashes: &mut BTreeMap<String, Hashed>, path: &Path) -> anyhow::Re
     }
     let started = Instant::now();
     tracing::info!(file = %path.display(), bytes = size, "hashing");
+    crate::progress::emit(crate::progress::Event::StageHash {
+        name: stage_name,
+        file: &key,
+        bytes: size,
+    });
     let sha256 = hash_file(path)?;
     tracing::info!(
         file = %path.display(),

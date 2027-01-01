@@ -1,11 +1,11 @@
 // Lane lines, lane arrows and crosswalks for the closest zooms, built from OpenStreetMap lane and crossing tags by
 // scripts/prepare-street-markings.mjs, in small grid cells and as one regional file.
-import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification, SymbolLayerSpecification } from 'maplibre-gl';
 import type { Theme } from './map-palette';
 import { asset } from './region';
-import { roadWidth, widthAt, widthGrowth } from './map-detail';
+import { onStreetBikeLaneWidth, roadWidth, widthAt, widthGrowth } from './map-detail';
 import { cellLoader } from './map-cells';
-import { streetTilesSource } from './street-tiles';
+import { streetTilesSource, streetTilesZoom } from './street-tiles';
 
 export const streetMarkingsSource = 'street-markings';
 export const streetMarkingsFile = 'street-markings.geojson';
@@ -13,6 +13,8 @@ export const streetMarkingsFile = 'street-markings.geojson';
 // MapLibre zoom levels. Google shows lane lines, turn arrows and crosswalks one step later on its scale, from about its
 // zoom 18 when a junction fills the screen, so they come in here over the half step before 17.5 and 18.
 export const streetMarkingZoom = { crossing: 17, lanes: 17.5, arrows: 18 };
+/** Where crossings with no paint show, faintly. */
+const unmarkedCrossingZoom = 18;
 /** The web map fetches markings once the view nears the first zoom that shows them. */
 export const streetMarkingsFetchZoom = streetMarkingZoom.crossing - 0.5;
 /** The most lanes a road can have and still get a line between each, as scripts/prepare-street-markings.mjs keeps. */
@@ -21,12 +23,18 @@ export const maxMarkedLanes = 8;
 function streetMarkingColors(theme: Theme) {
   // A shade off each road's own fill, so the markings read without competing with names and routes.
   return theme === 'dark'
-    ? { zebra: '#8b97a8', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac' }
-    : { zebra: '#e4ebf2', surface: '#bfccd9', lane: '#cfd9e4', localLane: '#c6d1dd', highwayLane: '#c4d0e0', arrow: '#6f8096', highwayArrow: '#c4d0e0' };
+    ? {
+      zebra: '#8b97a8', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac',
+      bikeLaneEdge: '#66738a', bikeLaneCrossing: '#2f6b4c', bikeRed: '#6e4541', bikeBlue: '#3b5379',
+    }
+    : {
+      zebra: '#e4ebf2', surface: '#bfccd9', lane: '#cfd9e4', localLane: '#c6d1dd', highwayLane: '#c4d0e0', arrow: '#6f8096', highwayArrow: '#c4d0e0',
+      bikeLaneEdge: '#eaeff5', bikeLaneCrossing: '#93d5b2', bikeRed: '#dba49b', bikeBlue: '#9cb8e2',
+    };
 }
 
 /** Markings around a view. Each one is in every grid cell it touches, so the loader needs no margin. */
-export const streetMarkingsAround = cellLoader<{ marking: string; lanes?: number; road?: string; style?: string }>({
+export const streetMarkingsAround = cellLoader<{ marking: string; lanes?: number; road?: string; style?: string; side?: string }>({
   directory: 'street-markings', regionalFile: streetMarkingsFile, maxCells: 16, firstPointCells: false,
 });
 
@@ -40,6 +48,45 @@ const byRoad = (highway: string | number, local: string | number, major: string 
   ['match', ['get', 'road'], 'highway', highway, 'local', local, major] as ExpressionSpecification;
 // The road widths that the lines are spread across, at the zooms where the road width curves have their stops.
 const laneStops = [17, 18, 20];
+
+/**
+ * On-street bike lanes (`cycleway=*` / `cycleway:left=*` / `cycleway:right=*` / `cycleway:both=*`), painted on the road
+ * as they are on the street: the road's own asphalt, set off from traffic by a solid line, from zoom 17.
+ */
+function bikeLaneMarkingLayers(theme: Theme): LayerSpecification[] {
+  const colors = streetMarkingColors(theme);
+  const sideSign: ExpressionSpecification = ['match', ['get', 'side'], 'left', -1, 1];
+  // In from the middle of the road, as a number of lane widths in from the road's edge.
+  const offset = (lanes: number): ExpressionSpecification => ['interpolate', widthGrowth, ['zoom'], ...laneStops.flatMap((zoom) => {
+    const lane = widthAt(onStreetBikeLaneWidth, zoom) * lanes;
+    return [zoom, ['*', sideSign, byRoad(
+      widthAt(roadWidth.highway, zoom) / 2 - lane,
+      widthAt(roadWidth.local, zoom) / 2 - lane,
+      widthAt(roadWidth.major, zoom) / 2 - lane,
+    )]];
+  })] as ExpressionSpecification;
+  const layer = (id: string, has: string | undefined, paint: Record<string, unknown>): LayerSpecification => ({
+    id,
+    type: 'line',
+    source: streetMarkingsSource,
+    minzoom: streetTilesZoom,
+    filter: has ? ['all', marking('bike_lane'), ['has', has]] : marking('bike_lane'),
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint,
+  }) as LayerSpecification;
+  const line = { 'line-color': colors.bikeLaneEdge, 'line-width': ['interpolate', widthGrowth, ['zoom'], 17, 0.9, 18, 1.5, 20, 5] };
+  return [
+    // Only a lane that the map says is painted all along has a colour of its own.
+    layer('street_bike_lanes_colour', 'colour', {
+      'line-color': ['match', ['get', 'colour'], 'red', colors.bikeRed, 'blue', colors.bikeBlue, colors.bikeLaneCrossing],
+      'line-width': ['interpolate', widthGrowth, ['zoom'], ...onStreetBikeLaneWidth.flat()],
+      'line-offset': offset(0.5),
+    }),
+    layer('street_bike_lanes', undefined, { ...line, 'line-offset': offset(1) }),
+    // The second line of a painted buffer, out in the traffic's side of the lane's own.
+    layer('street_bike_lanes_buffer', 'buffered', { ...line, 'line-offset': offset(1.35) }),
+  ];
+}
 
 /**
  * One layer for each line between lanes: the kth line sits k lane widths in from the road's left edge, as a share of
@@ -78,6 +125,7 @@ export function streetMarkingLayers(
 ): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
   return [
+    ...bikeLaneMarkingLayers(theme),
     ...laneLines(theme),
     {
       id: 'street_arrows', type: 'fill', source: streetMarkingsSource, minzoom: streetMarkingZoom.arrows, filter: marking('arrow'),
@@ -91,11 +139,10 @@ export function streetMarkingLayers(
 }
 
 /**
- * Keeps one-way arrows out of junctions and off crosswalks: an unseen letter about as wide as a side street at each,
- * which takes its space in the label placement before the arrows do. Names and pins are placed before it, and keep the
- * arrows off that space themselves where they take it.
+ * Keeps street names off painted crosswalks and one-way arrows out of junctions: an unseen letter about as wide as a
+ * side street at each, which takes its space in the label placement before the labels that must avoid it.
  */
-export function arrowClearLayers(): LayerSpecification[] {
+export function arrowClearLayers(closeTiles = false): LayerSpecification[] {
   const layer = (id: string, marked: string, placement: 'point' | 'line-center') => ({
     id, type: 'symbol', source: streetMarkingsSource, minzoom: streetMarkingsFetchZoom, filter: marking(marked),
     layout: {
@@ -106,8 +153,23 @@ export function arrowClearLayers(): LayerSpecification[] {
       'text-padding': 0,
     },
     paint: { 'text-opacity': 0 },
-  }) as LayerSpecification;
-  return [layer('arrows_clear_junctions', 'junction', 'point'), layer('arrows_clear_crossings', 'crossing', 'line-center')];
+  }) as SymbolLayerSpecification;
+  const crossings = layer('arrows_clear_crossings', 'crossing', 'line-center');
+  const clearCrossings: SymbolLayerSpecification = {
+    ...crossings,
+    minzoom: streetMarkingZoom.crossing,
+    ...(closeTiles ? { source: streetTilesSource, 'source-layer': 'crossing', filter: ['!=', ['get', 'style'], 'none'] } : {}),
+    layout: { ...crossings.layout, 'text-allow-overlap': true },
+  };
+  const marked: LayerSpecification[] = [layer('arrows_clear_junctions', 'junction', 'point'), clearCrossings];
+  if (!closeTiles) return marked;
+  // Over a building or a bridge that the arrow's road runs under. These are close together, so each is kept.
+  const under = layer('arrows_clear_under', 'junction', 'point');
+  delete under.filter;
+  const tiles = { source: streetTilesSource, 'source-layer': 'arrow_clear', minzoom: streetTilesZoom };
+  const held = { ...under, ...tiles, layout: { ...under.layout, 'text-allow-overlap': true } };
+  // And where a bridge hides the ground: names of what is under it go elsewhere along their way, or nowhere.
+  return [...marked, held, { ...held, id: 'names_clear_under', 'source-layer': 'name_clear' }];
 }
 
 /** How far a crosswalk reaches along the road, doubling in pixels with each zoom as the ground does. */
@@ -115,7 +177,7 @@ const crossingDepth: [number, number][] = [[17, 5.5], [18, 10], [20, 38]];
 
 /**
  * Crosswalks as they are painted. Each feature is a line from curb to curb, so dashes along it are bars that run the
- * way the traffic does. Nothing is painted on an unmarked crossing, which has no layer here.
+ * way the traffic does. Nothing is painted on an unmarked crossing: two faint broken lines only say where it is.
  */
 function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionSpecification }, fromTiles: boolean): LayerSpecification[] {
   const colors = streetMarkingColors(theme);
@@ -136,6 +198,16 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
     }, cap));
   return [
     layer('street_crossings_surface', styles('surface'), { 'line-color': colors.surface, 'line-width': depth((width) => width) }),
+    layer('street_crossings_cycle', styles('cycle'),
+      { 'line-color': colors.bikeLaneCrossing, 'line-width': depth((width) => width * 0.85), 'line-opacity': 0.92 }),
+    ...[-0.5, 0.5].map((side, i) => layer(`street_crossings_cycle_edge_${i + 1}`, styles('cycle'), {
+      'line-color': colors.zebra,
+      'line-width': depth((width) => width / 6),
+      'line-offset': depth((width) => side * width * 0.85),
+      // Square blocks, as the paint is.
+      'line-dasharray': [1, 1],
+      'line-opacity': 0.95,
+    })),
     layer('street_crossings', styles('zebra', 'ladder', 'marked'),
       { 'line-width': depth((width) => width), 'line-dasharray': [0.12, 0.14] }),
     ...edges('lines', ['lines', 'ladder']),
@@ -143,7 +215,16 @@ function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionS
     ...edges('dots', ['dots'], [0, 2.2], 'round'),
     // A crossing with nothing said about its paint, as in cells built before styles, keeps a plain line.
     layer('street_crossings_plain', crossings(['match', ['get', 'style'],
-      ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'none'], false, true]),
+      ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'cycle', 'none'], false, true]),
       { 'line-color': plain.color, 'line-width': plain.width }),
+    // Much fainter than any paint, and only closer in, so the two can't be taken for each other.
+    ...[-0.5, 0.5].map((side, i) => ({
+      ...layer(`street_crossings_unmarked_${i + 1}`,
+        fromTiles ? styles('none') : marking('crossing_unmarked'), {
+          'line-width': depth((width) => width / 14), 'line-offset': depth((width) => side * width),
+          'line-dasharray': [2.5, 3.5], 'line-opacity': 0.4,
+        }),
+      minzoom: unmarkedCrossingZoom,
+    })),
   ];
 }

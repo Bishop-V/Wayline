@@ -10,7 +10,8 @@ export const cafe = { lat: 0.0006, lon: 0.001 };
 
 /** Opens the map over the town, with everything outside this server answered here, so no check needs the internet. */
 export async function openTown(page: Page, view = `17/${cafe.lat}/${cafe.lon}`, query = '') {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  // Only Chromium knows these permissions; the other engines refuse the names.
+  if (page.context().browser()?.browserType().name() === 'chromium') await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/photos(\?|$)/, (route) => route.fulfill({
     json: {
       source: { server: 'demo.wayline.test', name: 'Wayline demo' },

@@ -23,6 +23,16 @@ pub struct Walkway {
     pub low: bool,
     /// Whether it is out of sight, with another bridge over it.
     pub covered: bool,
+    /// Whether it is on a footbridge that the map gives no outline, so it has railings of its own.
+    pub railed: bool,
+    /// Whether that footbridge passes over a road, rails or water, and so has a shadow.
+    pub over: bool,
+    /// Where along it that shadow is: the stretch over what it passes.
+    pub shade: Line,
+    /// Whether it ends square: a footbridge with no other path on it beside an end.
+    pub flat: bool,
+    /// How a bike path looks, as a path on the ground says in its `paint`.
+    pub paint: Option<String>,
 }
 impl Walkway {
     /// Whether it is for bikes.
@@ -43,6 +53,11 @@ pub(crate) fn paths(ways: &Ways, low: &[Shape], high: &[Shape]) -> (Vec<Shape>, 
                 kind: path.style.clone(),
                 low,
                 covered,
+                railed: false,
+                over: false,
+                shade: Line::new(),
+                flat: false,
+                paint: None,
             });
         };
         if below.clip(&path.of, true).is_empty() {

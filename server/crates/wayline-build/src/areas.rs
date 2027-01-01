@@ -61,11 +61,16 @@ fn mib(bytes: u64) -> u64 {
 
 /// Stops when `folder`'s disk can't hold what a sync of `wanted` needs.
 fn check_space(wanted: &[Wanted], folder: &Path) -> anyhow::Result<()> {
+    crate::progress::emit(crate::progress::Event::StepStart {
+        label: "Checking extract sizes and disk space",
+        detail: None,
+    });
     let mut sizes = BTreeMap::new();
     for area in wanted {
         if sizes.contains_key(&area.path) {
             continue;
         }
+        crate::progress::emit(crate::progress::Event::StepUpdate { detail: &area.name });
         let url = format!("{SOURCE}/{}-latest.osm.pbf", area.path);
         let size = content_length(&url).unwrap_or_else(|error| {
             // A copy on disk may do; without one the download says what's wrong.
@@ -86,6 +91,15 @@ fn check_space(wanted: &[Wanted], folder: &Path) -> anyhow::Result<()> {
         free_mib = mib(free),
         "the areas' downloads"
     );
+    let summary = format!(
+        "{} MiB to download, {} MiB free",
+        mib(room.download),
+        mib(free)
+    );
+    crate::progress::emit(crate::progress::Event::StepDone {
+        label: "Checked extract sizes and disk space",
+        detail: Some(&summary),
+    });
     anyhow::ensure!(
         room.total <= free,
         "not enough room in {}: the areas need at least {} MiB ({} MiB of it to download) and {} MiB \
@@ -267,12 +281,20 @@ pub fn assemble(wanted: &[Wanted], folder: &Path) -> anyhow::Result<PathBuf> {
         keep.extend([".osm.pbf", ".rings.json", ".from"].map(|end| format!("{name}{end}")));
         if !files.is_current() {
             tracing::info!(city = area.name, "cutting the city out of its province");
+            crate::progress::emit(crate::progress::Event::StepStart {
+                label: "Cutting city extract",
+                detail: Some(&area.name),
+            });
             let found = cut_city(&files.province, city, &files.extract)
                 .with_context(|| format!("cutting out {}", area.name))?;
             write_atomically(&files.rings, |part| {
                 Ok(fs::write(part, serde_json::to_vec(&found)?)?)
             })?;
             fs::write(&files.from, stamp(std::slice::from_ref(&files.province))?)?;
+            crate::progress::emit(crate::progress::Event::StepDone {
+                label: "Cut city extract",
+                detail: Some(&area.name),
+            });
         }
         outline.extend(serde_json::from_slice::<Vec<Vec<Point>>>(&fs::read(
             &files.rings,
@@ -289,8 +311,17 @@ pub fn assemble(wanted: &[Wanted], folder: &Path) -> anyhow::Result<PathBuf> {
             keep.extend([JOINED_FILE.to_owned(), format!("{JOINED_FILE}.from")]);
             if !join_is_current(folder, several) {
                 tracing::info!(parts = several.len(), "joining the areas");
+                let detail = format!("{} parts", several.len());
+                crate::progress::emit(crate::progress::Event::StepStart {
+                    label: "Joining area extracts",
+                    detail: Some(&detail),
+                });
                 join(several, &joined)?;
                 fs::write(&stamped, stamp(several)?)?;
+                crate::progress::emit(crate::progress::Event::StepDone {
+                    label: "Joined area extracts",
+                    detail: Some(&detail),
+                });
             }
             joined
         }

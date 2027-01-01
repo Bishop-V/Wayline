@@ -1,9 +1,12 @@
 // Takes pictures of real streets with one or two builds of the web app, so a change to how streets draw can be looked at
 // before it merges. A small local server hands out the build, and fetches the map data it lacks from a running Wayline
 // site, so the pictures show what that site would draw after an update. Only GET requests go to the site.
+// With --data, the map data comes from a frozen file instead, so only the build differs from one run to the next.
+// --record writes that file (see scripts/frozen-map.md).
 //
 //   WAYLINE_DATA=server WAYLINE_BASEMAP=north-america npx vite build --outDir /tmp/after
 //   node scripts/street-pictures.mjs --after /tmp/after [--before /tmp/before] [--site https://…/wayline/] [--out folder]
+//     [--data file | --record file]
 //
 // Needs Playwright's Chromium (`npx playwright install chromium`), or CHROMIUM_PATH. With both builds, each picture has
 // the build before on the left and the one after on the right.
@@ -13,28 +16,49 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
+import { load, save } from './street-pictures-data.mjs';
 
 const { values: options } = parseArgs({ options: {
   before: { type: 'string' }, after: { type: 'string' }, out: { type: 'string', default: 'street-pictures' },
   site: { type: 'string', default: process.env.WAYLINE_URL ?? 'https://phobos-station.uk/wayline/' },
   places: { type: 'string', default: join(import.meta.dirname, 'street-pictures.json') },
+  data: { type: 'string' }, record: { type: 'string' },
 } });
 if (!options.after) throw new Error('Name the build to look at with --after.');
 const site = new URL(options.site);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm', '.pbf': 'application/x-protobuf' };
 
-/** Answers with what the site has at this address. */
+const frozen = options.data ? await load(options.data) : undefined;
+const recorded = new Map();
+const missing = new Set();
+/** Whether the place being drawn has its data frozen. One added since it was recorded is drawn from the site. */
+let offline = false;
+
+/** Answers with what the frozen data, or else the site, has at this address. */
 async function passOn(request, url, response) {
+  const { range } = request.headers;
+  const key = `${url.pathname}${url.search} ${range ?? ''}`;
+  if (offline) {
+    const kept = frozen.answers.get(key);
+    if (!kept) missing.add(key);
+    response.writeHead(kept?.status ?? 404, kept?.headers).end(kept?.body);
+    return;
+  }
   try {
     // Set part by part, so no path can lead to another host.
     const target = new URL(site);
     target.pathname = url.pathname;
     target.search = url.search;
-    const { range } = request.headers;
     const answer = await fetch(target, { headers: range ? { range } : {}, signal: AbortSignal.timeout(30_000) });
     const headers = Object.fromEntries(['content-type', 'content-range', 'accept-ranges', 'etag'].flatMap((name) =>
       (answer.headers.has(name) ? [[name, answer.headers.get(name)]] : [])));
+    if (options.record) {
+      const body = Buffer.from(await answer.arrayBuffer());
+      recorded.set(key, { status: answer.status, headers, body });
+      response.writeHead(answer.status, headers).end(body);
+      return;
+    }
     response.writeHead(answer.status, headers);
     if (answer.body) Readable.fromWeb(answer.body).on('error', () => response.destroy()).pipe(response); else response.end();
   } catch { response.headersSent ? response.destroy() : response.writeHead(502).end(); }
@@ -88,6 +112,8 @@ for (const [name, folder] of [['before', options.before], ['after', options.afte
 try {
   for (const { name, map, dark } of places) {
     const pictures = [];
+    offline = frozen?.places.has(map) ?? false;
+    if (frozen && !offline) console.warn(`${name} is not in the frozen data, so it is drawn from the site.`);
     for (const { address } of builds) {
       // A new page each time, so nothing carries over from the last place.
       const page = await browser.newPage({ viewport: size, colorScheme: dark ? 'dark' : 'light', serviceWorkers: 'block' });
@@ -109,3 +135,5 @@ try {
     server.close();
   }
 }
+if (options.record) await save(options.record, recorded, places);
+if (missing.size) console.warn(`The frozen data lacks ${missing.size} of what was asked for, such as ${[...missing][0]}. Record it again.`);

@@ -38,6 +38,8 @@ pub(crate) struct Lowered {
     pub(crate) seams: Vec<Line>,
     /// Where the slopes meet the curb.
     pub(crate) sides: Vec<Point>,
+    /// Where a lane's kerb goes, paved or not.
+    across: Vec<Shape>,
 }
 
 /// The three corners of a slope, whichever way round they came.
@@ -63,11 +65,42 @@ fn through(part: &Line, curbs: &Curbs) -> Option<(Point, Point)> {
     let long = line_length(part);
     let at_curb = from_first.min(from_last) <= 0.3 && from_first.max(from_last) >= SIDEWALK * 0.8;
     let behind_lawn = from_first.min(from_last) > SIDEWALK && long >= SIDEWALK * 0.8;
-    ((at_curb || behind_lawn) && long <= SIDEWALK * 2.2).then_some(if from_first < from_last {
-        (first, last)
-    } else {
-        (last, first)
-    })
+    // A lane that crosses at a slant has further to go over the same sidewalk, so it may be
+    // longer when its far end is nearly that far from the curb.
+    let slanted = long <= (from_first.max(from_last) * 1.45).min(SIDEWALK * 3.0);
+    let short = long <= SIDEWALK * 2.2;
+    ((at_curb && (short || slanted)) || (behind_lawn && short)).then_some(
+        if from_first < from_last {
+            (first, last)
+        } else {
+            (last, first)
+        },
+    )
+}
+
+/// The lane's own ground from the curb to `back`, its end cut along the curb. Two sidewalks that
+/// meet over a slanted lane can leave a notch of road there, which its kerb covers too.
+fn footprint(width: f64, (curb, back): (Point, Point), curbs: &Curbs) -> Option<Shape> {
+    let inward = unit(sub(back, curb))?;
+    // A short crossing is all sidewalk, and on a rounded corner its end would poke into the road.
+    if length(sub(back, curb)) < SIDEWALK * 1.7 {
+        return None;
+    }
+    let (_, _, (p, q, _)) = curbs.near.nearest(curb, 1.0)?;
+    let tangent = unit(sub(*q, *p))?;
+    let slant = dot(tangent, [-inward[1], inward[0]]);
+    // Along the curb, to half the lane's width out from its middle.
+    let side = (slant.abs() > 0.5).then(|| width / 2.0 / slant)?;
+    let mut ring = vec![
+        along(curb, tangent, -side),
+        along(curb, tangent, side),
+        along(back, tangent, side),
+        along(back, tangent, -side),
+    ];
+    if ring_area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    Some(vec![ring])
 }
 
 /// Lowers the kerb where a lane crosses the sidewalk from `curb` to `back`.
@@ -81,6 +114,7 @@ fn lower_for_lane(out: &mut Lowered, width: f64, ends: (Point, Point), at: (&Cut
     // Straight on both ways, so the kerb's sides carry on the lane's own at any angle.
     let middle = vec![along(curb, inward, -half), along(back, inward, half)];
     out.kerb.extend(stroke(&middle, width));
+    out.across.extend(footprint(width, (curb, back), curbs));
     for side in [-1.0, 1.0] {
         let line: Line = middle
             .iter()
@@ -214,7 +248,9 @@ pub(crate) fn lowered(
         lower_for_people(&mut out, *kerb, &lanes, (curbs, &landings));
     }
     out.cut = out.kerb.iter().chain(&out.slope).cloned().collect();
-    out.kerb = intersection(&union(&out.kerb), paved);
+    let mut under = paved.clone();
+    under.extend(std::mem::take(&mut out.across));
+    out.kerb = intersection(&union(&out.kerb), &union(&under));
     out.slope = difference(&intersection(&union(&out.slope), paved), &out.kerb);
     out.tactile = intersection(&union(&out.tactile), &out.kerb);
     let seams = std::mem::take(&mut out.seams);
