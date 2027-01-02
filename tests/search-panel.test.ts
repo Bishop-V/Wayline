@@ -49,6 +49,7 @@ function setup(options: {
   framed?: Point[][];
   view?: [Point, Point];
   firstPhoneNumber?: (value: string) => string | undefined;
+  drafting?: boolean;
 } = {}) {
   win.document.body.innerHTML = `<div id="search-dock">
     <input id="search-input" value="">
@@ -108,7 +109,7 @@ function setup(options: {
     isExploreView: () => true,
     isPanelCollapsed: () => false,
     hasFullResults: () => true,
-    draftingSearch: () => false,
+    draftingSearch: () => options.drafting ?? false,
     submittedSearch: () => submittedSearch,
     setSubmittedSearch: (query) => { submittedSearch = query; },
     searchBeforePlace: () => undefined,
@@ -392,4 +393,26 @@ test('directions placeholder uses compact sizing and browse results footer eleva
   const searchCss = readFileSync(new URL('../src/styles/search.css', import.meta.url), 'utf8');
   assert.match(searchCss, /\.search-results-controls\s*\{[^}]*box-shadow:/);
   assert.match(searchCss, /& #place-list\s*\{[^}]*scroll-padding-bottom:/);
+});
+
+test('suggestions that arrive again leave each unchanged row in place, so a tap on it isn’t lost', async () => {
+  let found = [place('1', 'Bean One'), place('2', 'Bean Two')];
+  const { searchPanel, liveSearchMatches, searchInput } = setup({ drafting: true, searchPlaces: async () => found });
+  searchInput.value = 'bean';
+  const rows = () => [...liveSearchMatches.children];
+  await searchPanel.loadSuggestions('bean');
+  const first = rows();
+  assert.equal(first.length, 2);
+  await searchPanel.loadSuggestions('bean');
+  assert.ok(rows().every((row, index) => row === first[index]));
+
+  found = [found[0], place('3', 'Bean Three')];
+  await searchPanel.loadSuggestions('bean');
+  assert.equal(rows()[0], first[0]);
+  assert.notEqual(rows()[1], first[1]);
+  assert.match(rows()[1].textContent!, /Bean Three/);
+
+  found = [found[0]];
+  await searchPanel.loadSuggestions('bean');
+  assert.equal(rows().length, 1);
 });
