@@ -73,3 +73,12 @@ test('watchBasemapStatus skips fast pans, shows loading on slow jumps, and prese
   fake.emit('sourcedata', { sourceId: 'basemap', tile: { state: 'loaded' } });
   assert.equal(shown.at(-1), '');
 });
+
+test('a main roads archive from before it had shields raises no notice', () => {
+  const fake = fakeMap();
+  const shown: string[] = [];
+  watchBasemapStatus(fake.map as never, (text) => shown.push(text), ['main-roads'], 25);
+  // MapLibre's words for a layer that the archive's list of layers lacks. Its error names no source.
+  fake.emit('error', { error: { message: 'Source layer "shields" does not exist on source "main-roads" as specified by style layer "roads_shields_province".' } });
+  assert.deepEqual(shown, []);
+});

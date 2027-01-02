@@ -9,7 +9,7 @@ use wayline_build::{
     stage::{Context, Stage as _},
     stages::{
         MAIN_ROADS_FILE, MainRoads,
-        main_roads::{encode_roads, join_ways, shield, shield_layers, tiles_at_zoom},
+        main_roads::{Route, encode_roads, join_ways, shield, shield_layers, tiles_at_zoom},
     },
     tiles::tile_id,
 };
@@ -83,12 +83,16 @@ fn a_shield_shows_the_number_of_the_first_route() {
 
 #[test]
 fn numbered_highways_get_a_shields_layer_of_their_own() {
-    let route = join_ways(&[vec![-113.5, 51.0, -113.4, 51.02]]);
-    let layers = shield_layers(&[("201".to_owned(), route)]);
+    let route = Route {
+        class: 0,
+        number: "201".to_owned(),
+        lines: join_ways(&[vec![-113.5, 51.0, -113.4, 51.02]]),
+    };
+    let layers = shield_layers(&[route]);
     assert_eq!(layers.len(), 1);
     let layer = layers.into_values().next().expect("a tile");
     let text = String::from_utf8_lossy(&layer);
-    for word in ["shields", "shield_text", "201"] {
+    for word in ["shields", "shield_text", "201", "kind", "highway"] {
         assert!(text.contains(word), "{word}");
     }
 }

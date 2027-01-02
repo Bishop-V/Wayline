@@ -194,7 +194,8 @@ const symbolPriority: Record<string, number> = {
   places_region: labelPriority.region,
   places_locality: labelPriority.locality,
   roads_shields: labelPriority.highway,
-  roads_shields_province: labelPriority.highway,
+  // So far out, a shield gives way to every name, an island's or a lake's too.
+  roads_shields_province: labelPriority.water + 0.5,
   roads_labels_major_highway: labelPriority.highway,
   places_subplace: labelPriority.neighbourhood,
   roads_labels_major: labelPriority.arterial,

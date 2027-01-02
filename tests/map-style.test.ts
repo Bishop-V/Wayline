@@ -931,6 +931,13 @@ test('at zoom 6, where the basemap numbers no road, shields come from the main r
   const { filter } = featureFilter(shields.filter as never, 'layers.roads_shields_province.filter');
   const shows = (properties: Record<string, unknown>) => filter({ zoom: 6 } as never, { type: 2, properties } as never);
   assert.deepEqual([shows({ shield_text: '1A' }), shows({})], [true, false]);
+  // Where they compete, a motorway's number goes first however high it is.
+  const key = createExpression((shields.layout as Record<string, unknown>)['symbol-sort-key'] as never, { type: 'number' } as never);
+  assert.equal(key.result, 'success');
+  const order = (kind: string, shield_text: string) =>
+    (key.value as { evaluate: (...args: unknown[]) => number }).evaluate({ zoom: 6 }, { type: 2, properties: { kind, shield_text } });
+  assert.ok(order('highway', '95') < order('major_road', '1'));
+  assert.ok(order('highway', '1') < order('highway', '95') && order('major_road', '1') < order('major_road', '9'));
 });
 
 test('overview highways tier motorways above trunks, place regions ahead of cities, and show clean numeric shields from zoom 6', () => {

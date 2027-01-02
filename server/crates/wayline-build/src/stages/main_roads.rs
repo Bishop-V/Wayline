@@ -5,7 +5,8 @@
 //! It follows the previous Node implementation: motorways and trunk roads
 //! from zoom 3, primary roads from 7, up to zoom 8, in a `roads` layer with the basemap's
 //! `kind` and `kind_detail`. The basemap numbers no road below zoom 7, so the zoom 6 tiles also
-//! hold a `shields` layer: the numbered motorways and trunk roads with their `shield_text`. Ways of one class that share an end are joined first, so a highway
+//! hold a `shields` layer: the numbered motorways and trunk roads with their `shield_text` and
+//! `kind`. Ways of one class that share an end are joined first, so a highway
 //! split into hundreds of ways simplifies as a few long lines. It reads the extract itself, so
 //! no outside program is needed.
 
@@ -160,9 +161,13 @@ impl Stage for MainRoads {
             return Ok(());
         }
         let (ways, numbered) = read_ways(&input)?;
-        let routes: Vec<(String, Vec<Vec<f64>>)> = numbered
+        let routes: Vec<Route> = numbered
             .iter()
-            .map(|(number, ways)| (number.clone(), join_ways(ways)))
+            .map(|((class, number), ways)| Route {
+                class: *class,
+                number: number.clone(),
+                lines: join_ways(ways),
+            })
             .collect();
         let mut lines = Vec::new();
         for (index, (name, _)) in MAIN_ROAD_CLASSES.iter().enumerate() {
@@ -223,8 +228,8 @@ pub fn shield(reference: &str) -> Option<&str> {
     (number.len() <= 4 && number.starts_with(|c: char| c.is_ascii_digit())).then_some(number)
 }
 
-/// The motorway and trunk ways of each route number.
-type Numbered = BTreeMap<String, Vec<PackedLine>>;
+/// The motorway and trunk ways of each class and route number.
+type Numbered = BTreeMap<(usize, String), Vec<PackedLine>>;
 
 /// The ways of each class, in `MAIN_ROAD_CLASSES` order, as the Node script's Osmium export
 /// gave them: closed ways included, `area=yes` left out, repeated points dropped, and ways with
@@ -307,7 +312,10 @@ fn read_ways(extract: &std::path::Path) -> anyhow::Result<([Vec<PackedLine>; 4],
                 .flat_map(|(lon, lat)| [*lon as f32, *lat as f32])
                 .collect();
             if let Some(number) = number {
-                numbered.entry(number).or_default().push(packed.clone());
+                numbered
+                    .entry((class, number))
+                    .or_default()
+                    .push(packed.clone());
             }
             classes[class].push(packed);
         }
@@ -487,6 +495,15 @@ pub fn tiles_at_zoom(lines: &[Vec<Vec<f64>>], zoom: u8) -> HashMap<(u32, u32), T
     tiles
 }
 
+/// The `kind` the basemap gives a class.
+fn kind_of(class: usize) -> &'static str {
+    if MAIN_ROAD_CLASSES[class].0 == "motorway" {
+        "highway"
+    } else {
+        "major_road"
+    }
+}
+
 /// One tile's `roads` layer: a multi-line feature per class.
 pub fn encode_roads(classes: &[(usize, TileLines)]) -> Vec<u8> {
     let mut classes: Vec<&(usize, TileLines)> = classes.iter().collect();
@@ -496,13 +513,8 @@ pub fn encode_roads(classes: &[(usize, TileLines)]) -> Vec<u8> {
         .iter()
         .map(|(class, lines)| {
             let name = MAIN_ROAD_CLASSES[*class].0;
-            let kind = if name == "motorway" {
-                "highway"
-            } else {
-                "major_road"
-            };
             LineFeature {
-                values: vec![kind.to_owned(), name.to_owned()],
+                values: vec![kind_of(*class).to_owned(), name.to_owned()],
                 lines: lines.clone(),
             }
         })
@@ -510,18 +522,27 @@ pub fn encode_roads(classes: &[(usize, TileLines)]) -> Vec<u8> {
     encode_line_tile("roads", &["kind", "kind_detail"], &features)
 }
 
-/// Each tile's `shields` layer at `SHIELD_ZOOM`: a multi-line feature per route number.
+/// The projected lines of one route number on roads of one class.
+#[derive(Debug)]
+pub struct Route {
+    /// The class's index in `MAIN_ROAD_CLASSES`.
+    pub class: usize,
+    pub number: String,
+    pub lines: Vec<Vec<f64>>,
+}
+
+/// Each tile's `shields` layer at `SHIELD_ZOOM`: a multi-line feature per route.
 #[must_use]
-pub fn shield_layers(routes: &[(String, Vec<Vec<f64>>)]) -> HashMap<(u32, u32), Vec<u8>> {
+pub fn shield_layers(routes: &[Route]) -> HashMap<(u32, u32), Vec<u8>> {
     let mut features: HashMap<(u32, u32), Vec<LineFeature>> = HashMap::new();
-    for (number, lines) in routes {
-        // As motorways, which every zoom of the archive holds.
-        for (key, classes) in tiles_at_zoom(std::slice::from_ref(lines), SHIELD_ZOOM) {
+    for route in routes {
+        // Tiled as motorways are, which every zoom of the archive holds.
+        for (key, classes) in tiles_at_zoom(std::slice::from_ref(&route.lines), SHIELD_ZOOM) {
             features
                 .entry(key)
                 .or_default()
                 .extend(classes.into_iter().map(|(_, lines)| LineFeature {
-                    values: vec![number.clone()],
+                    values: vec![route.number.clone(), kind_of(route.class).to_owned()],
                     lines,
                 }));
         }
@@ -529,7 +550,7 @@ pub fn shield_layers(routes: &[(String, Vec<Vec<f64>>)]) -> HashMap<(u32, u32), 
     features
         .into_iter()
         .map(|(key, features)| {
-            let layer = encode_line_tile("shields", &["shield_text"], &features);
+            let layer = encode_line_tile("shields", &["shield_text", "kind"], &features);
             (key, layer)
         })
         .collect()
@@ -539,7 +560,7 @@ pub fn shield_layers(routes: &[(String, Vec<Vec<f64>>)]) -> HashMap<(u32, u32), 
 /// the archive's size.
 pub fn write_main_roads(
     lines: &[Vec<Vec<f64>>],
-    routes: &[(String, Vec<Vec<f64>>)],
+    routes: &[Route],
     output: &std::path::Path,
 ) -> anyhow::Result<(usize, u64)> {
     let (mut west, mut east, mut north, mut south) = (1.0_f64, 0.0_f64, 1.0_f64, 0.0_f64);
@@ -592,7 +613,7 @@ pub fn write_main_roads(
                     "id": "shields",
                     "minzoom": SHIELD_ZOOM,
                     "maxzoom": SHIELD_ZOOM,
-                    "fields": { "shield_text": "String" },
+                    "fields": { "shield_text": "String", "kind": "String" },
                 }],
             }),
         },

@@ -104,14 +104,16 @@ export function styleShieldLayer(layer: SymbolLayerSpecification): void {
 }
 
 /**
- * The basemap numbers no road below zoom 7, so at province zoom the shields come from the main roads archive, lowest
- * numbers first. An archive built before it carried route numbers has none.
+ * The basemap numbers no road below zoom 7, so at province zoom the shields come from the main roads archive:
+ * motorways before trunk roads, as closer in, and then the lowest numbers. An archive built before it carried route
+ * numbers has none.
  */
 export function provinceShieldLayer(shields: SymbolLayerSpecification, source: string): SymbolLayerSpecification {
   return {
     ...shields, id: 'roads_shields_province', source, 'source-layer': 'shields', minzoom: 6, maxzoom: 7,
     filter: ['all', ['has', 'shield_text'], hasDigit],
-    layout: { ...shields.layout, 'symbol-sort-key': ['to-number', ['get', 'shield_text'], 1000] },
+    layout: { ...shields.layout, 'symbol-sort-key': ['+', ['case', ['==', ['get', 'kind'], 'highway'], 0, 10000],
+      ['to-number', ['get', 'shield_text'], 9999]] },
   };
 }
 

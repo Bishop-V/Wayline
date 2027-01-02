@@ -83,3 +83,13 @@ test('the map reads the main roads archive up to the zoom the server stage write
   assert.ok(maxZoom);
   assert.equal(withArchive.mainRoadsMaxZoom, Number(maxZoom[1]));
 });
+
+test('at zoom 6 a shield gives way to every name, an island or a lake included', () => {
+  // MapLibre places from the top of the stack first, so the layer under a name's layer yields to it.
+  const stack = withArchive.mapStyle('light').layers.map((layer) => layer.id);
+  assert.ok(stack.includes('roads_shields_province'));
+  for (const name of ['earth_label_islands', 'water_label_lakes', 'places_locality', 'places_region']) {
+    assert.ok(stack.indexOf('roads_shields_province') < stack.indexOf(name), name);
+  }
+  assert.ok(!without.mapStyle('light').layers.some((layer) => layer.id === 'roads_shields_province'));
+});
