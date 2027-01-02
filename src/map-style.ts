@@ -18,7 +18,7 @@ import { arrowClearLayers, streetMarkingLayers, streetMarkingsSource, streetMark
 import { farLotLayers, lotLayers, spotSignLayer, squareLayers } from './ground-areas';
 import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
-import { railFilter, stylePlaceLayer, stylePoiLayer, styleShieldLayer } from './map-style-layers';
+import { provinceShieldLayer, railFilter, stylePlaceLayer, stylePoiLayer, styleShieldLayer } from './map-style-layers';
 import type { Theme } from './map-palette';
 
 export type { Theme };
@@ -194,6 +194,8 @@ const symbolPriority: Record<string, number> = {
   places_region: labelPriority.region,
   places_locality: labelPriority.locality,
   roads_shields: labelPriority.highway,
+  // So far out, a shield gives way to every name, an island's or a lake's too.
+  roads_shields_province: labelPriority.water + 0.5,
   roads_labels_major_highway: labelPriority.highway,
   places_subplace: labelPriority.neighbourhood,
   roads_labels_major: labelPriority.arterial,
@@ -957,6 +959,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     // Main-road bridges draw from the zoom main roads hand over to the basemap, like highway bridges, not from 12,
     // which left a gap in every highway at each river crossing in between.
     if (layer.id === 'roads_bridges_major') layer.minzoom = overviewHighwayZoom;
+    if (mainRoadsArchive && layer.id === 'roads_shields' && layer.type === 'symbol') {
+      return [provinceShieldLayer(layer, mainRoadsSource), layer];
+    }
     if (mainRoadsArchive && replacedByMainRoads.test(layer.id) && layer.type === 'line') {
       const basemap = { ...layer, minzoom: Math.max(layer.minzoom ?? 0, overviewHighwayZoom) };
       if (!mainRoadLayers.has(layer.id)) return [basemap];

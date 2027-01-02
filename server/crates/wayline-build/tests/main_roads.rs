@@ -9,7 +9,7 @@ use wayline_build::{
     stage::{Context, Stage as _},
     stages::{
         MAIN_ROADS_FILE, MainRoads,
-        main_roads::{encode_roads, join_ways, tiles_at_zoom},
+        main_roads::{Route, encode_roads, join_ways, shield, shield_layers, tiles_at_zoom},
     },
     tiles::tile_id,
 };
@@ -68,6 +68,33 @@ fn primary_roads_start_at_zoom_seven_and_lines_cross_the_antimeridian() {
     let tiles = tiles_at_zoom(&[Vec::new(), across, Vec::new()], 5);
     let columns: Vec<u32> = tiles.keys().map(|(x, _)| *x).collect();
     assert!(columns.contains(&0) && columns.contains(&31), "{columns:?}");
+}
+
+#[test]
+fn a_shield_shows_the_number_of_the_first_route() {
+    assert_eq!(shield("2;201"), Some("2"));
+    assert_eq!(shield("I 95"), Some("95"));
+    assert_eq!(shield("I-495"), Some("495"));
+    assert_eq!(shield("1A"), Some("1A"));
+    assert_eq!(shield("HR"), None);
+    assert_eq!(shield("M"), None);
+    assert_eq!(shield(""), None);
+}
+
+#[test]
+fn numbered_highways_get_a_shields_layer_of_their_own() {
+    let route = Route {
+        class: 0,
+        number: "201".to_owned(),
+        lines: join_ways(&[vec![-113.5, 51.0, -113.4, 51.02]]),
+    };
+    let layers = shield_layers(&[route]);
+    assert_eq!(layers.len(), 1);
+    let layer = layers.into_values().next().expect("a tile");
+    let text = String::from_utf8_lossy(&layer);
+    for word in ["shields", "shield_text", "201", "kind", "highway"] {
+        assert!(text.contains(word), "{word}");
+    }
 }
 
 #[test]

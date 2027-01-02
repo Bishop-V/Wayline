@@ -595,3 +595,10 @@ The `street-markings` stage keeps each lane arrow in its own lane and clear of a
 
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `16` and reruns automatically.
 2. **Check:** reload the site and zoom in to zoom 17+ on a street with `turn:lanes` and a protected bike lane beside them.
+
+## Route numbers at zoom 6
+
+The basemap numbers no road below zoom 7, so `wayline data sync` now writes the route numbers of motorways and trunk roads into the zoom 6 tiles of `main-roads.pmtiles`, and the map shows them as shields. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `main-roads` stage version bumped to `3` and reruns automatically.
+2. **Check:** reload the site and look at a province or state at zoom 6: numbered highways carry shields.

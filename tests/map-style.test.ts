@@ -923,6 +923,23 @@ test('national parks show in green, major parks outrank minor interior POIs, and
   assert.equal(style.layers.find((layer) => layer.id === 'places_locality')?.maxzoom, 13.5);
 });
 
+test('at zoom 6, where the basemap numbers no road, shields come from the main roads archive', async () => {
+  const { provinceShieldLayer } = await server.ssrLoadModule('/src/map-style-layers.ts') as typeof import('../src/map-style-layers');
+  const basemap = mapStyle('light').layers.find((layer) => layer.id === 'roads_shields') as Parameters<typeof provinceShieldLayer>[0];
+  const shields = provinceShieldLayer(basemap, 'main-roads');
+  assert.deepEqual([shields.source, shields['source-layer'], shields.minzoom, shields.maxzoom], ['main-roads', 'shields', 6, 7]);
+  const { filter } = featureFilter(shields.filter as never, 'layers.roads_shields_province.filter');
+  const shows = (properties: Record<string, unknown>) => filter({ zoom: 6 } as never, { type: 2, properties } as never);
+  assert.deepEqual([shows({ shield_text: '1A' }), shows({})], [true, false]);
+  // Where they compete, a motorway's number goes first however high it is.
+  const key = createExpression((shields.layout as Record<string, unknown>)['symbol-sort-key'] as never, { type: 'number' } as never);
+  assert.equal(key.result, 'success');
+  const order = (kind: string, shield_text: string) =>
+    (key.value as { evaluate: (...args: unknown[]) => number }).evaluate({ zoom: 6 }, { type: 2, properties: { kind, shield_text } });
+  assert.ok(order('highway', '95') < order('major_road', '1'));
+  assert.ok(order('highway', '1') < order('highway', '95') && order('major_road', '1') < order('major_road', '9'));
+});
+
 test('overview highways tier motorways above trunks, place regions ahead of cities, and show clean numeric shields from zoom 6', () => {
   const style = mapStyle('light');
   const index = (id: string) => style.layers.findIndex((layer) => layer.id === id);
