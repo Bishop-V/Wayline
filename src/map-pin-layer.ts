@@ -172,7 +172,26 @@ export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[]
   return [layer(pinLayerId, false), layer(topPinLayerId, true)];
 }
 
+let scratchCanvas: HTMLCanvasElement | undefined;
+let scratchContext: CanvasRenderingContext2D | undefined;
+let cachedSelectedPinPath: Path2D | undefined;
+let cachedPinOutlinePath: Path2D | undefined;
+let cachedBadgePath: Path2D | undefined;
+const glyphPathCache = new WeakMap<IconNode, Path2D>();
+
+function getScratchCanvas(width: number, height: number) {
+  if (!scratchCanvas || !scratchContext) {
+    scratchCanvas = document.createElement('canvas');
+    scratchContext = scratchCanvas.getContext('2d', readBack)!;
+  }
+  scratchCanvas.width = width;
+  scratchCanvas.height = height;
+  return { canvas: scratchCanvas, context: scratchContext };
+}
+
 function glyphPath(icon: IconNode) {
+  const cached = glyphPathCache.get(icon);
+  if (cached) return cached;
   const path = new Path2D();
   for (const [tag, attributes] of icon) {
     const value = (name: string) => Number(attributes[name] ?? 0);
@@ -198,6 +217,7 @@ function glyphPath(icon: IconNode) {
       if (tag === 'polygon') path.closePath();
     }
   }
+  glyphPathCache.set(icon, path);
   return path;
 }
 
@@ -210,9 +230,8 @@ function drawPin({ glyph, theme, selected, dot, red, mark, small }: PinImage, pi
   const shape = pinShape(glyph, selected, dot, red, mark);
   if (shape === 'round') {
     // The same badge as an information desk inside a building.
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = Math.ceil(facilityBadgeSize * pixelRatio);
-    const context = canvas.getContext('2d', readBack)!;
+    const side = Math.ceil(facilityBadgeSize * pixelRatio);
+    const { canvas, context } = getScratchCanvas(side, side);
     context.scale(pixelRatio, pixelRatio);
     drawFacility(context, 'information', theme);
     return context.getImageData(0, 0, canvas.width, canvas.height);
@@ -224,10 +243,7 @@ function drawPin({ glyph, theme, selected, dot, red, mark, small }: PinImage, pi
   const stacked = shape === 'selected' && isBadgeKind(glyph.kind);
   const badgeSize = small ? smallBadge : 1;
   const lift = stacked ? pinTip - (badgeMiddle - (badgeMiddle - badgeTop) * badgeSize) : 0;
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(30 * scale);
-  canvas.height = Math.ceil((36 + lift) * scale);
-  const context = canvas.getContext('2d', readBack)!;
+  const { canvas, context } = getScratchCanvas(Math.ceil(30 * scale), Math.ceil((36 + lift) * scale));
   context.scale(scale, scale);
   context.lineJoin = 'round';
   if (shape === 'pin' || shape === 'result-pin' || shape === 'selected') {
@@ -246,7 +262,7 @@ function drawPin({ glyph, theme, selected, dot, red, mark, small }: PinImage, pi
   }
   if (shape === 'selected') {
     // A red map pin with a dark red dot and no icon, as Google Maps marks the place you picked.
-    const marker = new Path2D(selectedPinPath);
+    const marker = (cachedSelectedPinPath ??= new Path2D(selectedPinPath));
     context.fillStyle = selectedPinColors.fill;
     context.fill(marker);
     context.strokeStyle = selectedPinColors.edge;
@@ -284,7 +300,7 @@ function drawPin({ glyph, theme, selected, dot, red, mark, small }: PinImage, pi
   }
   if (shape === 'pin' || shape === 'result-pin') {
     // A result's pin is Wayline's pin in red, keeping its category's icon, as Google Maps shows search results.
-    const outline = new Path2D(pinOutlinePath);
+    const outline = (cachedPinOutlinePath ??= new Path2D(pinOutlinePath));
     context.fillStyle = color;
     context.fill(outline);
     context.strokeStyle = shape === 'result-pin' ? resultPinColors.edge : '#ffffff';
@@ -341,9 +357,12 @@ function drawBadge(context: CanvasRenderingContext2D, color: string, symbol: Ret
   context.save();
   context.translate(15 * (1 - size), badgeMiddle * (1 - size));
   context.scale(size, size);
-  const badge = new Path2D();
-  if (badge.roundRect) badge.roundRect(2.5, badgeTop, 25, 25, 6);
-  else badge.rect(2.5, badgeTop, 25, 25);
+  const badge = (cachedBadgePath ??= (() => {
+    const path = new Path2D();
+    if (path.roundRect) path.roundRect(2.5, badgeTop, 25, 25, 6);
+    else path.rect(2.5, badgeTop, 25, 25);
+    return path;
+  })());
   context.save();
   context.shadowColor = `rgba(0, 0, 0, ${themeColors[theme].shadow})`;
   context.shadowBlur = 2 * scale;
@@ -390,7 +409,14 @@ export function mapPinLayer(
   const keys = document.createElement('div');
   keys.className = 'map-pin-keys';
   map.getCanvasContainer().after(keys);
-  const buttons = new Map<number, { button: HTMLButtonElement; pin: PlacedPoi }>();
+  const buttons = new Map<number, {
+    button: HTMLButtonElement;
+    pin: PlacedPoi;
+    transform?: string;
+    width?: string;
+    height?: string;
+    ariaCurrent?: boolean;
+  }>();
   let wantedNow = new Set<number>();
 
   // The map can't scale one pin smoothly without laying out every pin again, so the selected pin's grow and shrink
@@ -457,8 +483,8 @@ export function mapPinLayer(
     highlighted = source ? next : undefined;
   }
 
-  function pinRect({ id, place, label }: PlacedPoi, selected: boolean) {
-    const { x, y } = map.project(place.point);
+  function pinRect({ id, place, label }: PlacedPoi, selected: boolean, projected?: { x: number; y: number }) {
+    const { x, y } = projected ?? map.project(place.point);
     if (!selected && frame?.dotKeys.has(id)) {
       // A small dot is centred on the place; keep its target big enough to point at.
       const half = Math.max(resultDot.r + resultDot.edge, 8);
@@ -474,11 +500,30 @@ export function mapPinLayer(
     return { left: x - poiMarkerSize / 2, top: y - poiMarkerHeight, width: poiMarkerSize, height: poiMarkerHeight };
   }
 
-  function placeButton(button: HTMLButtonElement, pin: PlacedPoi) {
-    const { left, top, width, height } = pinRect(pin, pin.id === frame?.selectedKey);
-    button.style.transform = `translate(${left}px, ${top}px)`;
-    button.style.width = width + 'px';
-    button.style.height = height + 'px';
+  function placeButton(entry: {
+    button: HTMLButtonElement;
+    pin: PlacedPoi;
+    transform?: string;
+    width?: string;
+    height?: string;
+  }, projected?: { x: number; y: number }) {
+    const { button, pin } = entry;
+    const { left, top, width, height } = pinRect(pin, pin.id === frame?.selectedKey, projected);
+    const transform = `translate(${left}px, ${top}px)`;
+    const widthPx = width + 'px';
+    const heightPx = height + 'px';
+    if (entry.transform !== transform) {
+      entry.transform = transform;
+      button.style.transform = transform;
+    }
+    if (entry.width !== widthPx) {
+      entry.width = widthPx;
+      button.style.width = widthPx;
+    }
+    if (entry.height !== heightPx) {
+      entry.height = heightPx;
+      button.style.height = heightPx;
+    }
   }
 
   function updateKeys({ pins, width, height, selectedKey }: PinFrame) {
@@ -522,9 +567,13 @@ export function mapPinLayer(
       entry.pin = pin;
       const { button } = entry;
       if (button.getAttribute('aria-label') !== pin.place.name) button.setAttribute('aria-label', pin.place.name);
-      if (pin.id === selectedKey) button.setAttribute('aria-current', 'true');
-      else button.removeAttribute('aria-current');
-      placeButton(button, pin);
+      const current = pin.id === selectedKey;
+      if (entry.ariaCurrent !== current) {
+        entry.ariaCurrent = current;
+        if (current) button.setAttribute('aria-current', 'true');
+        else button.removeAttribute('aria-current');
+      }
+      placeButton(entry, pin);
       // Keep Tab order top to bottom, left to right, without moving the focused button.
       const slot = keys.children[index];
       if (slot !== button && button !== document.activeElement) keys.insertBefore(button, slot ?? null);
@@ -538,6 +587,28 @@ export function mapPinLayer(
     images.set(id, spec);
     const pixelRatio = map.getPixelRatio();
     map.addImage(id, drawPin(spec, pixelRatio), { pixelRatio });
+  }
+
+  function frameSignature(next: PinFrame, small: boolean) {
+    const lines = new Array<string>(next.pins.length);
+    for (let i = 0; i < next.pins.length; i++) {
+      const { id, place, label } = next.pins[i];
+      const selected = id === next.selectedKey;
+      const result = next.resultKeys.has(id);
+      const dot = next.dotKeys.has(id) && !selected;
+      const red = isResultPin(id, next);
+      const mark = selected || dot || red ? undefined : next.savedMarks.get(id);
+      const title = label.side === 'center' && !selected;
+      const icon = title && !mark ? '' : pinImageId(place, theme, selected, dot, red, mark, small);
+      const name = label.side ? label.text : '';
+      const detail = label.side && label.detail ? label.detail : '';
+      const scale = title ? label.scale ?? 1 : 1;
+      const anchor = label.side === 'center' && selected ? 'right' : label.side;
+      const dim = next.emphasize && !result && !selected;
+      const top = result || selected;
+      lines[i] = `${featureId(id)}|${icon}|${name}|${detail}|${anchor}|${scale}|${dim}|${top}|${selected}`;
+    }
+    return theme + next.rem + small + '\n' + lines.join('\n');
   }
 
   function draw(next: PinFrame, force = false) {
@@ -557,19 +628,22 @@ export function mapPinLayer(
         map.setLayoutProperty(layer.id, 'text-line-height', layer.layout!['text-line-height']);
       }
     }
-    const data = pinFeatures(next, theme, featureId, !transit);
-    // Panning re-runs the layout often; only send new data to the map when something visible changed.
-    const signature = theme + next.rem + data.features.map(({ id, properties: { icon, name, anchor, dim, top } }) =>
-      `${id}|${icon}|${name}|${anchor}|${dim}|${top}`).join('\n');
+    const small = !transit;
+    // Panning re-runs the layout often; only build and send new GeoJSON when something visible changed.
+    const signature = frameSignature(next, small);
     if (!force && signature === drawn) return;
     drawn = signature;
+    const data = pinFeatures(next, theme, featureId, small);
     placesById = new Map(next.pins.map((pin) => [featureId(pin.id), pin]));
-    for (const { id, place } of next.pins) {
+    for (let i = 0; i < next.pins.length; i++) {
+      const { id, place } = next.pins[i];
+      const icon = data.features[i].properties.icon;
+      if (!icon) continue;
       const selected = id === next.selectedKey;
       const dot = next.dotKeys.has(id) && !selected;
       const red = isResultPin(id, next);
       const mark = selected || dot || red ? undefined : next.savedMarks.get(id);
-      ensureImage(pinImageId(place, theme, selected, dot, red, mark, !transit), { glyph: place, theme, selected, dot, red, mark, small: !transit });
+      ensureImage(icon, { glyph: place, theme, selected, dot, red, mark, small });
     }
     source.setData(data);
   }
@@ -589,7 +663,7 @@ export function mapPinLayer(
   });
   map.on('move', () => {
     const entry = focused === undefined ? undefined : buttons.get(focused);
-    if (entry) placeButton(entry.button, entry.pin);
+    if (entry) placeButton(entry);
     for (const pin of moving) placeMoving(pin);
   });
 
@@ -629,7 +703,9 @@ export function mapPinLayer(
     /** Where a place's pin is on the page, when it is drawn and in view. */
     pinAnchor(place: Place) {
       const key = poiPlaceKey(place);
-      const pin = frame?.pins.find(({ id }) => id === key);
+      const id = ids.get(key);
+      const pin = (id !== undefined ? placesById.get(id) : undefined)
+        ?? (placesById.size === 0 ? frame?.pins.find((candidate) => candidate.id === key) : undefined);
       if (!pin) return;
       const rect = pinRect(pin, pin.id === frame?.selectedKey);
       const canvas = map.getCanvas().getBoundingClientRect();

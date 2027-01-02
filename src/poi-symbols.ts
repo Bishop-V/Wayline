@@ -581,11 +581,32 @@ export function tilePoiSvg(kind: string, pixelRatio = 2) {
 }
 
 export async function tilePoiImages(pixelRatio: number) {
-  const kinds = new Set([...styles.keys(), ...tileOnlySymbols.keys(), '']);
-  return Promise.all([...kinds].filter((kind) => kind !== 'park').map(async (kind) => {
-    const image = new Image(Math.round(poiTileSize.width * pixelRatio), Math.round(poiTileSize.height * pixelRatio));
-    image.src = 'data:image/svg+xml,' + encodeURIComponent(tilePoiSvg(kind, pixelRatio));
-    await image.decode();
-    return { kind, id: 'wayline-poi-' + (kind || 'default'), image };
+  const kinds = ['', ...new Set([...styles.keys(), ...tileOnlySymbols.keys()])].filter((kind, index, all) =>
+    kind !== 'park' && all.indexOf(kind) === index);
+  const glyphIds = new Map<unknown, number>();
+  const byLook = new Map<string, Promise<{ id: string; image: HTMLImageElement }>>();
+  const width = Math.round(poiTileSize.width * pixelRatio);
+  const height = Math.round(poiTileSize.height * pixelRatio);
+  return Promise.all(kinds.map(async (kind) => {
+    const { glyph, color } = poiSymbol(kind);
+    let glyphId = glyphIds.get(glyph);
+    if (glyphId === undefined) {
+      glyphId = glyphIds.size;
+      glyphIds.set(glyph, glyphId);
+    }
+    const look = `${glyphId}:${color}`;
+    let entry = byLook.get(look);
+    if (!entry) {
+      const id = 'wayline-poi-' + (kind || 'default');
+      entry = (async () => {
+        const image = new Image(width, height);
+        image.src = 'data:image/svg+xml,' + encodeURIComponent(tilePoiSvg(kind, pixelRatio));
+        await image.decode();
+        return { id, image };
+      })();
+      byLook.set(look, entry);
+    }
+    const { id, image } = await entry;
+    return { kind, id, image };
   }));
 }

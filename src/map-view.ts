@@ -442,9 +442,13 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     void poiImages.then((images) => {
       if (map.style !== style) return;
       const matches: string[] = [];
+      const added = new Set<string>();
       for (const { kind, id, image } of images) {
-        map.addImage(id, image, { pixelRatio });
-        if (kind && !parkAreaKinds.includes(kind)) matches.push(kind, id);
+        if (!added.has(id)) {
+          added.add(id);
+          if (!map.hasImage(id)) map.addImage(id, image, { pixelRatio });
+        }
+        if (kind && id !== 'wayline-poi-default' && !parkAreaKinds.includes(kind)) matches.push(kind, id);
       }
       const icon: ExpressionSpecification = ['match', ['get', 'kind'], parkAreaKinds, '', ...matches, 'wayline-poi-default'];
       for (const layer of poiLayers) {
