@@ -16008,8 +16008,8 @@
    "paint": {
     "text-color": "#a7b0bc",
     "text-halo-color": "#1d2229",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {
@@ -18254,8 +18254,8 @@
      16.5,
      "#222a35"
     ],
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {
@@ -18301,8 +18301,8 @@
    "paint": {
     "text-color": "#93c7d8",
     "text-halo-color": "#123b4b",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {
@@ -20556,8 +20556,8 @@
    "paint": {
     "text-color": "#9ba2ac",
     "text-halo-color": "#1d2229",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {
@@ -22794,8 +22794,8 @@
      16.5,
      "#222a35"
     ],
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {
@@ -24071,8 +24071,8 @@
      "#1d2229"
     ],
     "text-halo-color": "#1d2229",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {
@@ -26878,8 +26878,8 @@
    "paint": {
     "text-color": "#a3a9b2",
     "text-halo-color": "#1d2229",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {
@@ -29862,8 +29862,8 @@
      16.5,
      "#222a35"
     ],
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {
@@ -29986,8 +29986,8 @@
    "paint": {
     "text-color": "#a3a9b2",
     "text-halo-color": "#1d2229",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    },
    "minzoom": 11
   },
@@ -32366,8 +32366,8 @@
      16.5,
      "#222a35"
     ],
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {
@@ -33463,8 +33463,8 @@
    "paint": {
     "text-color": "#e4e6ea",
     "text-halo-color": "#1d2229",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    },
    "maxzoom": 13.5,
    "minzoom": 3
@@ -34396,8 +34396,8 @@
    "paint": {
     "text-color": "#9ba2ac",
     "text-halo-color": "#1d2229",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    },
    "maxzoom": 8
   },
@@ -34484,8 +34484,8 @@
    "paint": {
     "text-color": "#e8eaed",
     "text-halo-color": "#1d2229",
-    "text-halo-width": 2,
-    "text-halo-blur": 1.5
+    "text-halo-width": 1,
+    "text-halo-blur": 0.4
    }
   },
   {

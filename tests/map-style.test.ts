@@ -188,8 +188,9 @@ for (const theme of ['light', 'dark'] as const) {
           assert.ok(contrast(paint['text-color'], palette.water) >= 4.5, `${layer.id} ${paint['text-color']} on ${palette.water}`);
         }
       } else {
-        assert.ok(Number(paint['text-halo-width']) >= 1.5, layer.id);
+        assert.ok(Number(paint['text-halo-width']) >= 1, layer.id);
         assert.ok(Number(paint['text-halo-blur']) > 0, layer.id);
+        assert.ok(Number(paint['text-halo-width']) + 1.19 * Number(paint['text-halo-blur']) <= 1.5, layer.id);
       }
     }
   });

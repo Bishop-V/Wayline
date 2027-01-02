@@ -276,7 +276,9 @@ export const areaLabelHoverColor = (theme: Theme) => theme === 'dark' ? '#77d0dc
 
 /**
  * Map names sit on a soft glow in the land colour rather than a hard outline, as on Google Maps: the halo is
- * solid next to the letters and fades out over `blur` pixels. Water names have none (`water` width 0), so they
- * read as part of the river or lake they name. The halo colours above stay, so names keep WCAG AA contrast.
+ * solid next to the letters and fades out over `blur` pixels. MapLibre's 24px SDF glyphs carry 3 SDF px of
+ * padding (1.5 CSS px at `text-size: 12`), so `width + 1.19 * blur` stays under 1.5 to avoid rectangular
+ * clipping behind each letter. Water names have none (`water` width 0), so they read as part of the river or
+ * lake they name. The halo colours above stay, so names keep WCAG AA contrast.
  */
-export const labelGlow = { width: 2, blur: 1.5, water: 0 } as const;
+export const labelGlow = { width: 1, blur: 0.4, water: 0 } as const;
