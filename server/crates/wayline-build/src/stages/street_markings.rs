@@ -787,6 +787,53 @@ pub trait Lookups {
     fn crossing(&self, id: i64) -> bool;
     /// Whether people drive on the left at the point.
     fn drives_left(&mut self, point: [f64; 2]) -> bool;
+    /// The steps of the bike paths of their own near the point, among others further off.
+    fn bike_paths(&self, point: [f64; 2]) -> &[[[f64; 2]; 2]];
+}
+
+/// Half of what a bike path takes of a road, in metres,
+const BIKE_HALF: f64 = 1.2;
+/// and the narrowest part of a lane an arrow is still painted in.
+const NARROWEST: f64 = 2.0;
+
+/// What is left of a lane, `from` to `to` towards `right`, beside the bike paths mapped in it
+/// along the `length` metres from `base` towards `travel`. `None` when too little is left. In metres.
+fn clear_of_paths(
+    base: [f64; 2],
+    [travel, right]: [[f64; 2]; 2],
+    length: f64,
+    [mut from, mut to]: [f64; 2],
+    paths: &[[[f64; 2]; 2]],
+) -> Option<[f64; 2]> {
+    let dot = |a: [f64; 2], b: [f64; 2]| a[0] * b[0] + a[1] * b[1];
+    for &[a, b] in paths {
+        let local = |p: [f64; 2]| {
+            let off = [p[0] - base[0], p[1] - base[1]];
+            [dot(off, travel), dot(off, right)]
+        };
+        let ([u0, v0], [u1, v1]) = (local(a), local(b));
+        // A path across the road is a crossing, not a lane along it.
+        if (u1 - u0).abs() <= (v1 - v0).abs() {
+            continue;
+        }
+        // How far across the road the part of the step beside the arrow reaches.
+        let [s, t] = [0.0, length].map(|u| ((u - u0) / (u1 - u0)).clamp(0.0, 1.0));
+        #[allow(clippy::float_cmp, reason = "both held to one end of the step")]
+        if s == t {
+            continue;
+        }
+        let [p, q] = [s, t].map(|share| v0 + (v1 - v0) * share);
+        let (low, high) = (p.min(q) - BIKE_HALF, p.max(q) + BIKE_HALF);
+        if low >= to || high <= from {
+            continue;
+        }
+        if low - from > to - high {
+            to = low;
+        } else {
+            from = high;
+        }
+    }
+    (to - from >= NARROWEST).then_some([from, to])
 }
 
 /// The stretches of a road between its junctions, as distances along it. A stretch ends at the
@@ -1069,12 +1116,30 @@ pub fn way_markings(
             layout.forward
         };
         let left = lookups.drives_left(coordinates[0]);
+        let middle = [
+            point[0] + travel[0] * arrow_length / 2.0,
+            point[1] + travel[1] * arrow_length / 2.0,
+        ];
+        let paths: Vec<[[f64; 2]; 2]> = lookups
+            .bike_paths(projection.from(middle))
+            .iter()
+            .map(|step| step.map(|at| projection.to(at)))
+            .collect();
         for (index, value) in turns.iter().enumerate() {
             let parts = lane_arrow(value);
             if parts.is_empty() {
                 continue;
             }
-            let offset = lane_centre(&layout, others, index, left) * width / 2.0;
+            let centre = lane_centre(&layout, others, index, left) * width / 2.0;
+            let lane = [centre - lane_width / 2.0, centre + lane_width / 2.0];
+            // The arrow keeps to its own lane, in what a bike path there leaves of it.
+            let Some([from, to]) =
+                clear_of_paths(point, [travel, right], arrow_length, lane, &paths)
+            else {
+                continue;
+            };
+            let offset = (from + to) / 2.0;
+            let lane_width = to - from;
             let place = |[x, y]: [f64; 2]| {
                 projection.from([
                     point[0]
@@ -1136,9 +1201,39 @@ struct Table {
     arms: HashMap<i64, u8>,
     crossing: HashSet<i64>,
     sides: HashMap<(i64, i64), bool>,
+    /// The steps of the bike paths, by each square of [`SQUARE`] degrees that they reach.
+    bike_paths: HashMap<(i64, i64), Vec<[[f64; 2]; 2]>>,
+}
+
+/// The side of the squares that bike paths are filed in, in degrees,
+const SQUARE: f64 = 0.001;
+/// and how far outside its own a step is filed too, which is further than half a road.
+const AROUND: f64 = 0.0003;
+
+#[allow(clippy::cast_possible_truncation, reason = "thousandths of a degree")]
+fn square(degrees: f64) -> i64 {
+    (degrees / SQUARE).floor() as i64
+}
+
+impl Table {
+    fn add_bike_path(&mut self, line: &[[f64; 2]]) {
+        for step in line.windows(2) {
+            let (a, b) = (step[0], step[1]);
+            for x in square(a[0].min(b[0]) - AROUND)..=square(a[0].max(b[0]) + AROUND) {
+                for y in square(a[1].min(b[1]) - AROUND)..=square(a[1].max(b[1]) + AROUND) {
+                    self.bike_paths.entry((x, y)).or_default().push([a, b]);
+                }
+            }
+        }
+    }
 }
 
 impl Lookups for Table {
+    fn bike_paths(&self, [lon, lat]: [f64; 2]) -> &[[[f64; 2]; 2]] {
+        self.bike_paths
+            .get(&(square(lon), square(lat)))
+            .map_or(&[], Vec::as_slice)
+    }
     fn junction(&self, id: i64) -> bool {
         self.arms.get(&id).is_some_and(|arms| *arms >= 3)
     }
@@ -1166,7 +1261,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        15
+        16
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

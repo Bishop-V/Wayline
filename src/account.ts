@@ -65,6 +65,8 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
   /** The open section of the settings. Without one, a narrow screen lists them and a wide one shows the first. */
   let section: AccountSection | undefined;
   let settingsPage: typeof import('./account-settings').settingsPage | undefined;
+  /** The settings' code didn't arrive, so there is a Try again button in their place. */
+  let settingsFailed = false;
 
   const setStatus = (text = '') => {
     status.textContent = text;
@@ -190,6 +192,7 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
 
   function showSettings(next?: AccountSection) {
     const opening = view !== 'settings' || !dialog.open;
+    if (opening) settingsFailed = false;
     const previous = section;
     view = 'settings';
     section = next;
@@ -206,11 +209,27 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
 
   /** The settings page. Its code loads the first time it's opened. */
   function settings(current: WaylineAccount): HTMLElement[] {
+    if (settingsFailed) {
+      return [button('Try again', () => {
+        settingsFailed = false;
+        // Also asks again for a stylesheet that didn't arrive (stale-build.ts).
+        window.dispatchEvent(new Event('wayline:retry'));
+        setStatus('');
+        render();
+      })];
+    }
     if (!settingsPage) {
-      import('./account-settings').then((loaded) => {
+      // Not `import().then(…)` in one: a build tucks that inside what loads the stylesheet, so a stylesheet that didn't
+      // arrive would never reach the failure here, and "Loading…" would stay.
+      const code = () => import('./account-settings');
+      code().then((loaded) => {
         settingsPage = loaded.settingsPage;
         if (dialog.open && view === 'settings') showSettings(section);
-      }, () => setStatus('Account settings didn’t load. Check your connection and try again.'));
+      }, () => {
+        settingsFailed = true;
+        if (dialog.open && view === 'settings') render();
+        setStatus('Account settings didn’t load. Check your connection and try again.');
+      });
       return [element('p', 'muted', 'Loading…')];
     }
     return settingsPage({
