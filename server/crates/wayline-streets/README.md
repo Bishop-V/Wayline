@@ -20,7 +20,7 @@ Around those:
 - **Where crossings meet,** bike crossings that come to a corner are one band with a square turn, which goes on to a path past the corner. A band that turns comes with its two edges as lines of their own (`edge`), as a dashed line set off from it would smear at the turn. Two crosswalks whose paint would touch at a corner step apart. Two diagonals that cross, with no pattern said for their paint, are painted as the four triangles between them. A crossing that the basemap has where the markings already do is drawn once, in the paint the markings give it.
 - **A sidewalk goes on to its crosswalk.** Where a mapped one ends at a crossing and the curb there has none, the curb carries it on for up to 14 metres, and the kerb is lowered at both ends.
 
-A tile's shapes depend only on the streets within 60 metres of it, never on what someone is looking at.
+A tile's shapes depend only on the streets within 60 metres of it, never on what someone is looking at. A mapped outline that runs on further than that is taken for a bridge's, or not, by the part that was read, so the tiles along it agree.
 
 ### Worked out when asked for
 

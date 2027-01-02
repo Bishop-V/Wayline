@@ -729,6 +729,23 @@ fn a_square_under_a_bridge_is_no_bridge() {
 }
 
 #[test]
+fn a_long_outline_is_a_bridges_by_the_part_of_it_that_was_read() {
+    // A tile near one end of a long bridge has read nothing of what is on the rest of it.
+    let drawn = shapes(&Ways {
+        reach: 100.0,
+        decks: vec![bridge(&[[-100.0, 0.0], [100.0, 0.0]], 3)],
+        areas: vec![area_of(&[
+            [-100.0, -8.0],
+            [900.0, -8.0],
+            [900.0, 8.0],
+            [-100.0, 8.0],
+        ])],
+        ..Ways::default()
+    });
+    assert!(!drawn.span.is_empty());
+}
+
+#[test]
 fn bridges_that_share_a_point_are_one() {
     let ways = Ways {
         decks: vec![

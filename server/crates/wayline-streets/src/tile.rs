@@ -127,6 +127,7 @@ impl Frame {
 /// Adds the streets of one unpacked basemap tile to what is around `frame`.
 pub fn read(ways: &mut Ways, frame: Frame, tile: &[u8], x: u32, y: u32) -> anyhow::Result<()> {
     ways.latitude = frame.latitude();
+    ways.reach = frame.size / 2.0 + MARGIN;
     let across = f64::from(1_u32 << BASEMAP_ZOOM);
     for layer in layers(tile)? {
         if layer.name == b"pois" {
