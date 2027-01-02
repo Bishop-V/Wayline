@@ -23,10 +23,13 @@ async function onScreen(page: Page, locator: Locator) {
 
 /**
  * Counts the pixels of one colour that the map canvas draws, with everything else on the page hidden, in the whole
- * window or in one element's box. `slack` is how far off each channel may be. They are the page's own pixels, or with
+ * window or in `within`. `slack` is how far off each channel may be. They are the page's own pixels, or with
  * `scale: 'device'` the screen's, which a thin line needs: shrinking the picture blends it into what is around it.
  */
-async function mapPixels(page: Page, colour: string, within?: Locator, slack = 2, scale: 'css' | 'device' = 'css') {
+async function mapPixels(
+  page: Page, colour: string,
+  { within, slack = 2, scale = 'css' }: { within?: Locator; slack?: number; scale?: 'css' | 'device' } = {},
+) {
   const box = await within?.boundingBox();
   if (within && !box) return 0;
   const shot = await page.screenshot({
@@ -60,7 +63,7 @@ test('main roads between towns show on the zoomed-out map', async ({ page }) => 
   for (const zoom of [5, 6, 7]) {
     await openTown(page, `${zoom}/0.3/0`);
     // The line is so thin here that its edges blend into the land, hence the wider match.
-    await expect.poll(() => mapPixels(page, mapPalette('light').highway, undefined, 24, 'device'), { message: `a highway at zoom ${zoom}` })
+    await expect.poll(() => mapPixels(page, mapPalette('light').highway, { slack: 24, scale: 'device' }), { message: `a highway at zoom ${zoom}` })
       .toBeGreaterThan(150);
   }
 });
@@ -82,7 +85,7 @@ test('streets keep their sidewalks when the server can’t work them out', async
 test('place pins show once the page has loaded, without moving the map', async ({ page }) => {
   await openTown(page);
   const cafePin = pin(page, 'Harbour Light Cafe');
-  await expect.poll(() => mapPixels(page, poiSymbol('cafe').color, cafePin)).toBeGreaterThan(20);
+  await expect.poll(() => mapPixels(page, poiSymbol('cafe').color, { within: cafePin })).toBeGreaterThan(20);
 });
 
 test('pins reach every corner of a crowded district', async ({ page }) => {
@@ -105,7 +108,7 @@ test('searching a category puts its places on the map', async ({ page }) => {
   const cafePin = pin(page, 'Harbour Light Cafe');
   await expect(cafePin).toHaveCount(0);
   await page.locator('button[data-category="coffee"]').click();
-  await expect.poll(() => mapPixels(page, poiSymbol('cafe').color, cafePin), { message: 'the café’s pin' })
+  await expect.poll(() => mapPixels(page, poiSymbol('cafe').color, { within: cafePin }), { message: 'the café’s pin' })
     .toBeGreaterThan(20);
 });
 
@@ -493,7 +496,7 @@ test('a new search takes the last selected place off the map', async ({ page }) 
   await openTown(page, `17/${cafe.lat}/${cafe.lon}`);
   await openCafe(page);
   // The red of the pin that the selected place has.
-  const selectedPin = () => mapPixels(page, '#ea4335', undefined, 8);
+  const selectedPin = () => mapPixels(page, '#ea4335', { slack: 8 });
   await expect.poll(selectedPin).toBeGreaterThan(20);
   await page.locator('#search-input').fill('nothing by this name');
   await page.locator('#search-input').press('Enter');
