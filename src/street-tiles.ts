@@ -182,7 +182,7 @@ export function streetCycleSplitLayer(id: string, palette: Palette, on: 'split' 
 /** The bike symbol painted along a path, with an arrow where it is ridden one way. */
 export function streetCycleMarkLayer(): LayerSpecification {
   return {
-    id: 'street_cycle_marks', type: 'symbol', source: streetTilesSource, 'source-layer': 'path', minzoom: 18,
+    id: 'street_cycle_marks', type: 'symbol', source: streetTilesSource, 'source-layer': 'path_paint', minzoom: 18,
     // Not on a split path: the map doesn't say which side is for bikes.
     filter: ['all', ['==', ['get', 'style'], 'cycle'], ['!', ['has', 'split']]],
     layout: {
