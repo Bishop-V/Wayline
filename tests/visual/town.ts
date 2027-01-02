@@ -36,18 +36,7 @@ export async function openTown(page: Page, view = `17/${cafe.lat}/${cafe.lon}`, 
 export async function openCafe(page: Page) {
   await page.locator('#search-input').fill('Harbour Light');
   const suggestion = page.locator('#live-search-matches li', { hasText: 'Harbour Light Cafe' }).first();
-  page.on('console', (message) => { if (message.text().startsWith('DIAG')) console.log(message.text()); });
-  await page.evaluate(() => {
-    const say = (text: string) => console.log('DIAG', text, Math.round(performance.now()));
-    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'focusin', 'input']) {
-      document.addEventListener(type, (event) => say(type + ' ' + (event.target as Element).nodeName + '#' + (event.target as Element).id + ' ' + ((event.target as Element).closest('button')?.textContent?.slice(0, 24) ?? '') + ' ' + (event.target as Element).isConnected), true);
-    }
-    new MutationObserver((records) => say('list ' + records.map((r) => '+' + r.addedNodes.length + '-' + r.removedNodes.length).join(' ')))
-      .observe(document.getElementById('live-search-matches')!, { childList: true });
-  });
   await suggestion.click();
-  await page.waitForTimeout(1500);
-  console.log('DIAG after', await page.locator('#place-detail').isVisible(), await page.locator('#live-search-matches').isVisible(), await page.locator('#search-input').inputValue());
   const detail = page.locator('#place-detail');
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
   return detail;
