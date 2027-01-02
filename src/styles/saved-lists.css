@@ -15,9 +15,8 @@
 .save-picker {
   position: fixed;
   z-index: 40;
-  display: grid;
-  /* One column that can't grow past the popover, so the new list row and Done always fit inside it. */
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 0.35rem;
   width: min(20rem, calc(100vw - 16px));
   max-height: min(28rem, calc(100dvh - 16px));
@@ -31,7 +30,9 @@
   box-shadow: var(--popover-shadow);
 }
 .save-picker-title { margin: 0 1rem 0.2rem; font-size: 0.9375rem; }
-.save-picker-lists { list-style: none; margin: 0; padding: 0; }
+/* The lists scroll, so the new list row and Done stay in view. In a very short window the whole picker scrolls. */
+.save-picker > * { flex: none; }
+.save-picker > .save-picker-lists { flex-shrink: 1; min-height: 6rem; list-style: none; margin: 0; padding: 0; overflow-y: auto; }
 .save-picker-row { display: flex; align-items: center; gap: 0.65rem; min-height: 2.75rem; padding: 0.3rem 1rem; cursor: pointer; }
 .save-picker-row:hover { background: var(--soft); }
 .save-picker-row input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); }
@@ -50,7 +51,7 @@
 }
 .save-picker-status { margin: 0 1rem; font-size: 0.8125rem; }
 .save-picker-status:empty { display: none; }
-.save-picker-done { justify-self: end; margin-inline-end: 0.6rem; }
+.save-picker-done { align-self: flex-end; margin-inline-end: 0.6rem; }
 .save-picker-new > button { flex: none; white-space: nowrap; }
 .saved-lists, .saved-places { list-style: none; padding: 0; margin: 0.35rem 0 0.6rem; }
 .saved-list-row, .saved-place-row { display: flex; align-items: center; gap: 0.25rem; }
@@ -102,4 +103,3 @@
   .save-picker-row { min-height: 3rem; }
   .saved-list-tools > button:not(.icon-button) { min-height: 2.75rem; }
 }
-.saved-sync-note { font-size: 0.8125rem; }
