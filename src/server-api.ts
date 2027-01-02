@@ -256,6 +256,10 @@ export const serverPlacePhotos = (server: string | URL, id: string, options?: Op
 export const serverNavigationRoutes = (server: string | URL, body: RouteRequestBody, options?: Options) =>
   postJson(server, '/api/wayline/v1/routes/navigation', body, options);
 
+/** The quickest order to visit a route's stops in, from `/routes/order`. */
+export const serverRouteOrder = (server: string | URL, body: RouteRequestBody, options?: Options) =>
+  postJson(server, '/api/wayline/v1/routes/order', body, options);
+
 /** Travel time areas as a GeoJSON feature collection, from `/isochrones`. */
 export const serverIsochrones = (server: string | URL, body: IsochroneRequestBody, options?: Options) =>
   postJson(server, '/api/wayline/v1/isochrones', body, options);

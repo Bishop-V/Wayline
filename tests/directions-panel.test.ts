@@ -64,6 +64,8 @@ function setup(options: {
   routeView?: boolean;
   planRoute?: (places: Place[], travelMode: Mode, signal: AbortSignal) => Promise<Journey[]>;
   coverageProblem?: () => Error | undefined;
+  /** Gives the form two stops and the quickest order button, answered by this. */
+  order?: () => Promise<number[]>;
 } = {}) {
   win.document.body.innerHTML = `<div id="panel-content">
     <section id="view-route">
@@ -84,6 +86,12 @@ function setup(options: {
       <div id="route-details" hidden></div>
     </section>
   </div>`;
+  if (options.order) {
+    win.document.getElementById('route-form')!.insertAdjacentHTML('beforeend', `<input id="route-stop-1"><input id="route-stop-2">
+      <div id="route-order" hidden><button id="route-order-button" type="button"></button><span id="route-order-status"></span><button id="route-order-undo" type="button" hidden></button></div>`);
+  }
+  const sides: Endpoint[] = options.order ? ['from', 'stop-1', 'stop-2', 'to'] : ['from', 'to'];
+  const reorders: number[][] = [];
 
   const scrollContainer = win.document.getElementById('panel-content') as unknown as HTMLElement;
   const panel = win.document.getElementById('view-route') as unknown as HTMLElement;
@@ -91,6 +99,9 @@ function setup(options: {
     from: win.document.getElementById('route-from') as unknown as HTMLInputElement,
     to: win.document.getElementById('route-to') as unknown as HTMLInputElement,
   };
+  for (const side of options.order ? ['stop-1', 'stop-2'] as const : []) {
+    inputs[side] = win.document.getElementById('route-' + side) as unknown as HTMLInputElement;
+  }
   const endpoints: Partial<Record<Endpoint, Place>> = {};
   let active: Journey | undefined;
   let routeView = options.routeView ?? true;
@@ -108,7 +119,14 @@ function setup(options: {
     best: () => options.best ?? false,
     inputs,
     endpoints,
-    sides: () => ['from', 'to'],
+    sides: () => sides,
+    reorderStops: (order) => { reorders.push([...order]); },
+    stopOrder: options.order && {
+      available: async () => true,
+      order: options.order,
+      // Shorter once the stops have been moved.
+      measure: async ({ points }) => ({ duration: points[1][0] === 1 ? 600 : 1200 }),
+    },
     destination: () => 'to',
     waypointName: (side) => side === 'from' ? 'starting point' : 'destination',
     updateStops: () => { calls.push('updateStops'); },
@@ -155,6 +173,7 @@ function setup(options: {
     plannedModes,
     nearSearches,
     mapCleared,
+    reorders,
     active: () => active,
     setRouteView: (value: boolean) => { routeView = value; },
     setMode: (next: Mode) => { currentMode = next; },
@@ -319,4 +338,65 @@ test('planSelectedEndpoints only runs when in route view and every endpoint is c
   setRouteView(true);
   assert.equal(directions.planSelectedEndpoints(), true);
   directions.reset();
+});
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function tripWithStops(order: () => Promise<number[]>, { best = false, startable = false } = {}) {
+  const panel = setup({
+    order, best,
+    planRoute: async (places, travelMode) => [{
+      ...journey(travelMode === 'CAR' ? 600 : 1200, places.at(-1)!.name, travelMode),
+      // Enough for Start to be offered; guidance itself is stopped before it loads.
+      ...(startable ? { navigation: {} as Journey['navigation'] } : {}),
+    }],
+  });
+  ['from', 'stop-1', 'stop-2', 'to'].forEach((side, index) => {
+    panel.endpoints[side as Endpoint] = place(side, [0, 2, 1, 3][index], 0);
+    win.document.getElementById('route-' + side)!.setAttribute('value', side);
+  });
+  await panel.directions.run();
+  // The button's code is fetched once there are stops to order.
+  for (let waited = 0; panel.hidden('route-order') && waited < 500; waited++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(panel.hidden('route-order'), false);
+  const click = async (selector: string) => {
+    (win.document.querySelector(selector) as unknown as HTMLElement).click();
+    await tick();
+  };
+  return { ...panel, click };
+}
+
+test('a quickest order that arrives after Details or Start were pressed moves nothing', async () => {
+  // Start is offered where the browser can say where it is.
+  Object.defineProperty(globalThis, 'location', { value: win.location, configurable: true });
+  Object.defineProperty(globalThis.navigator, 'geolocation', { value: {}, configurable: true });
+  try {
+    for (const control of ['.journey-preview .journey-action:last-child', '.journey-preview .journey-start']) {
+      let answer!: (order: number[]) => void;
+      const trip = await tripWithStops(() => new Promise((resolve) => { answer = resolve; }), { startable: true });
+      await trip.click('#route-order-button');
+      assert.equal(trip.text('route-order-status'), 'Finding the quickest order…');
+      (win.document.querySelector(control) as unknown as HTMLButtonElement).click();
+      // Drops the guidance Start asked for, which there's no map to run on.
+      if (control.endsWith('start')) trip.directions.reset();
+      answer([0, 2, 1, 3]);
+      await tick();
+      assert.deepEqual(trip.reorders, [], control);
+      assert.equal(trip.text('route-order-status'), '', control);
+    }
+  } finally {
+    delete (globalThis.navigator as { geolocation?: unknown }).geolocation;
+    delete (globalThis as { location?: unknown }).location;
+  }
+});
+
+test('picking a trip of another mode under Best takes the old mode out of the message', async () => {
+  const trip = await tripWithStops(async () => [0, 2, 1, 3], { best: true });
+  await trip.click('#route-order-button');
+  assert.equal(trip.text('route-order-status'), 'Stops reordered. Driving is 10 min quicker.');
+  const walk = [...win.document.querySelectorAll('.journeys button')]
+    .find((button) => /Walk/.test(button.textContent ?? '')) as unknown as HTMLButtonElement;
+  walk.click();
+  assert.equal(trip.text('route-order-status'), 'Stops reordered.');
+  trip.directions.reset();
 });

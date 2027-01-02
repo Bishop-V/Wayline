@@ -153,6 +153,29 @@ pub(crate) fn route_body(
     Ok(body)
 }
 
+/// Checks a route request as [`route_body`] does, and builds Valhalla's `/optimized_route` body
+/// for it: the same positions and costing, with no line, instructions or alternatives.
+pub(crate) fn order_body(
+    request: &RouteRequest,
+    coverage: &[Vec<[f64; 2]>],
+    default_language: &str,
+) -> Result<Value, ApiProblem> {
+    let mut body = route_body(request, coverage, default_language)?;
+    if let Some(body) = body.as_object_mut() {
+        for key in [
+            "format",
+            "shape_format",
+            "banner_instructions",
+            "voice_instructions",
+            "alternates",
+        ] {
+            body.remove(key);
+        }
+        body.insert("directions_type".to_owned(), json!("none"));
+    }
+    Ok(body)
+}
+
 /// Asks for the speed limit along a driving route too, which guidance shows. Lanes come with the
 /// banner instructions.
 pub(crate) fn add_speed_limits(request: &RouteRequest, body: &mut Value) {

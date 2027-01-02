@@ -45,6 +45,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `POST /api/wayline/v1/routes/order` answers the quickest order to visit a route's stops in, keeping the start and the destination, for the web app's **Find quickest order**. It takes the same request as `/routes` and needs no new setting or data.
 - The `wayline` CLI now shows live progress indicators (spinners with elapsed timers, stage `[i/N]` counters, and download progress bars with bytes, speed, and ETA) and cohesive terminal styling across `check`, `version --check`, `data sync`, `data export`, `update`, `doctor`, `data areas`, and `init`, while keeping piped, JSON, and `version` stdout formats unchanged. Respects `NO_COLOR`, `CLICOLOR`, and `CLICOLOR_FORCE`.
 - `street-markings` now includes on-street bike lanes from `cycleway=*` / `cycleway:left=*` / `cycleway:right=*` / `cycleway:both=*` tags and bike crossings from `cycleway=crossing`, so the web map draws dedicated green-tinted bike lane bands flush inside the road edge and green crossrides with white dashed edges close in, and highlights on-street bike lanes when the Biking layer is enabled.
 - `micro-details` now includes speed bumps (`traffic_calming=*`) with style and road-bearing properties so the web map draws matching pavement-aligned graphics and ground shapes for mapped speed tables and calming strips.

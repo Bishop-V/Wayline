@@ -13,6 +13,7 @@ import type { RenderTime } from './trip-clock';
 import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, routeNames, transitCredit } from './route-presentation';
 import type { Endpoint } from './route-stops';
 import { savedTurnsButton } from './saved-turns';
+import type { StopOrder, StopOrderServices } from './stop-order';
 import { action, element, message } from './ui';
 import { valhallaServes as defaultValhallaServes } from './valhalla';
 
@@ -86,6 +87,10 @@ export type DirectionsPanelHost = {
   saveJourney: (journey: Journey, currentMode: Mode) => void;
   /** Lists places of a kind around a place, leaving the directions as they are. */
   searchNear?: (place: Place, search: BrowseQuery) => void;
+  /** Moves the fields so that the one at `order[i]` comes to position `i`, and plans the route again. */
+  reorderStops?: (order: readonly number[]) => void;
+  /** Finds and measures orders of stops; defaults to this site's server. */
+  stopOrder?: StopOrderServices;
   /** Opens the share dialog for the current directions. */
   share: (button: HTMLButtonElement) => void;
   /** A link to the trip being looked at, with every stop as a spot, so that it reads the same later. */
@@ -98,6 +103,8 @@ export type DirectionsPanel = {
   readonly cyclingElevation: boolean;
   choose(journey: Journey, details?: boolean): void;
   returnToList(): void;
+  /** Gives up a quickest order still being looked for. */
+  cancelStopOrder(): void;
   reset(): void;
   planSelectedEndpoints(): boolean;
   run(): Promise<void>;
@@ -142,6 +149,43 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     };
   }
 
+  const orderBox = panel.querySelector<HTMLElement>('#route-order');
+  let stopOrder: StopOrder | undefined;
+  let stopOrderAsked = false;
+
+  async function loadStopOrder(box: HTMLElement, reorder: (order: readonly number[]) => void) {
+    const { createStopOrder, siteStopOrders } = await import('./stop-order');
+    stopOrder = createStopOrder(box, {
+      ...(host.stopOrder ?? siteStopOrders),
+      points: () => host.sides().map((side) => host.endpoints[side]?.point),
+      settings: () => JSON.stringify([
+        form.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value,
+        chosenAvoid(), new FormData(form).get('route-preference'),
+      ]),
+      mode: host.mode,
+      options: (travelMode) => routeOptionsFor(travelMode,
+        (new FormData(form).get('route-preference') ?? 'recommended') as RouteOptions['preference']),
+      reorder,
+      open: () => host.isRouteView() && !form.hidden,
+      reveal: (shown) => {
+        // From the top, so the stops are read by name in their new order, and no further down than the text needs.
+        host.scrollContainer.scrollTop = 0;
+        shown.scrollIntoView?.({ block: 'nearest' });
+      },
+    });
+    stopOrder.refresh();
+  }
+
+  /** The quickest order button, whose code is only fetched once a trip has two stops before its last one. */
+  function refreshStopOrder() {
+    if (stopOrder) return stopOrder.refresh();
+    if (stopOrderAsked || host.sides().length < 4) return;
+    if (!orderBox || !host.reorderStops) return;
+    stopOrderAsked = true;
+    // Left to be asked for again if the connection dropped.
+    void loadStopOrder(orderBox, host.reorderStops).catch(() => { stopOrderAsked = false; });
+  }
+
   /** Identifies the trip on the mode tabs: its stops, its time and the options every mode shares. */
   function tripKey() {
     const points = host.sides().map((side) => host.endpoints[side]?.point);
@@ -171,6 +215,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   }
 
   function beginNavigation(journey: Journey) {
+    stopOrder?.cancel();
     startNavigation(journey, {
       map: host.map,
       time: host.time,
@@ -271,6 +316,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
 
   function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean, best = false) {
     results.replaceChildren();
+    refreshStopOrder();
     if (!journeys.length) {
       status.textContent = currentMode === 'TRANSIT'
         ? 'No scheduled trips found. Try a different date, time, or service.'
@@ -309,6 +355,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     const showDetails = (journey: Journey) => {
       if (detail.hidden) resultsScroll = host.scrollContainer.scrollTop;
       host.closeSuggestions();
+      stopOrder?.cancel();
       form.hidden = results.hidden = along.hidden = true;
       detail.hidden = false;
       renderJourneyDetail(detail, journey, {
@@ -351,13 +398,17 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     journeys.forEach((journey, index) => {
       const { card, button, preview } = createJourneyCard(journey, {
         currentMode: modeOf(journey), best, name: names[index], scheduled, number: index + 1, routeTime: host.routeTime,
-        choose: (showDetails) => chooseJourney?.(journey, showDetails),
+        choose: (showDetails) => {
+          stopOrder?.chose(modeOf(journey));
+          chooseJourney?.(journey, showDetails);
+        },
         start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
       });
       cards.set(journey, { card, button, preview });
       list.append(card);
     });
     chooseJourney(journeys[0], false);
+    stopOrder?.planned();
   }
 
   function reset() {
@@ -376,6 +427,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     detail.hidden = true;
     detail.replaceChildren();
     results.replaceChildren();
+    refreshStopOrder();
   }
 
   async function run() {
@@ -457,7 +509,12 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     get planning() { return Boolean(currentRoute); },
     get alternatives() { return routeAlternatives; },
     get cyclingElevation() { return cyclingElevation; },
-    choose: (journey, details) => chooseJourney?.(journey, details),
+    choose: (journey, details) => {
+      // A route picked on the map.
+      stopOrder?.chose(host.best?.() ? journeyMode(journey) : host.mode());
+      chooseJourney?.(journey, details);
+    },
+    cancelStopOrder: () => stopOrder?.cancel(),
     returnToList: () => returnToJourneys?.(),
     reset,
     planSelectedEndpoints,

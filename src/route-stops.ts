@@ -51,6 +51,8 @@ export type RouteStops = {
   insert(place: Place, insertAt: number): void;
   setCount(count: number): void;
   reverse(): void;
+  /** Moves the fields so that the one at `order[i]` comes to position `i`. */
+  reorder(order: readonly number[]): void;
   canAdd(): boolean;
 };
 
@@ -259,12 +261,17 @@ export function createRouteStops(form: HTMLFormElement, host: RouteStopsHost): R
     while (stops.length < Math.min(count, maxDestinations)) append();
   }
 
-  function reverse() {
+  function reorder(order: readonly number[]) {
     const allSides = sides();
-    const values = allSides.map(fieldValue).reverse();
-    allSides.forEach((side, index) => writeField(side, values[index]));
+    if (order.length !== allSides.length) return;
+    const values = allSides.map(fieldValue);
+    allSides.forEach((side, index) => writeField(side, values[order[index]]));
     edit();
     host.planSelectedEndpoints();
+  }
+
+  function reverse() {
+    reorder(sides().map((_, index, all) => all.length - 1 - index));
   }
 
   bind('from');
@@ -288,6 +295,7 @@ export function createRouteStops(form: HTMLFormElement, host: RouteStopsHost): R
     insert,
     setCount,
     reverse,
+    reorder,
     canAdd,
   };
 }

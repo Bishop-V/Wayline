@@ -2537,6 +2537,68 @@
         }
       }
     },
+    "/api/wayline/v1/routes/order": {
+      "post": {
+        "tags": [
+          "routing"
+        ],
+        "summary": "Find the quickest order for stops",
+        "description": "The same request as `POST /routes`, answered with the order to visit its stops in, keeping the\nstart and the destination where they are. Plan the route in that order to see what it saves:\nthe engine estimates the order from travel times between each pair of places, so it isn't\npromised to be quicker than the one asked with. `heading` and `alternatives` don't change it.",
+        "operationId": "order",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stops in the order to visit them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A request outside the limits",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A place outside this server's area (`outside-coverage`), or no route between the places (`no-route`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The routing engine didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/search": {
       "get": {
         "tags": [
@@ -6109,6 +6171,37 @@
           "summary": {
             "type": "string",
             "description": "The main roads the leg follows, for telling routes apart: `A2, IC19`. Empty when the\nengine gave none."
+          }
+        }
+      },
+      "RouteOrder": {
+        "type": "object",
+        "description": "The answer to `POST /api/wayline/v1/routes/order`: the quickest order to visit the stops in.",
+        "required": [
+          "source",
+          "providers",
+          "order"
+        ],
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "The request's positions in `stops`, counted from 0, in the order to visit them. It starts\nwith 0 and ends with the last one, as the start and the destination stay where they are."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Who worked out the order, and the map data it follows."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
           }
         }
       },

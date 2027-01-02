@@ -153,6 +153,13 @@
 .route-add-stop:disabled { cursor: default; }
 /* The icon sits under the stops' own, and the words under what's typed in them. */
 .route-add-stop .lucide { width: 32px; height: 20px; margin-inline-end: 0.7rem; }
+.route-order .route-add-stop { margin-top: 0; }
+.route-order .route-add-stop[aria-disabled="true"] { cursor: progress; }
+/* Under the button's words. */
+.route-order-note { margin: 0; padding-inline-start: calc(32px + 0.7rem); color: var(--muted); font-size: 0.8125rem; text-wrap: balance; }
+/* Room for the button's focus ring. */
+.route-order-note:has(> #route-order-status:not(:empty)) { margin-top: 0.4rem; }
+.route-order-note .text-button { padding-block: 0.25rem; font-size: inherit; }
 .route-stop-hint { margin-top: 0.25rem; font-size: 0.8125rem; }
 .route-field input::placeholder { color: var(--muted); font-size: 0.8125rem; opacity: 1; }
 .route-field input:placeholder-shown { text-overflow: ellipsis; }
@@ -163,7 +170,7 @@
   padding-block: 0.35rem;
   border-top: 1px solid var(--border);
 }
-#view-route:has(.route-suggestions:not([hidden])) :is(.route-add-stop, .route-tools, .route-stop-hint, #route-date-field, #route-options, #route-results, #route-along) { display: none; }
+#view-route:has(.route-suggestions:not([hidden])) :is(.route-add-stop, .route-order, .route-tools, .route-stop-hint, #route-date-field, #route-options, #route-results, #route-along) { display: none; }
 .route-suggestions:has(#route-location[hidden]):has(#route-place-list:empty):has(#route-suggestion-status:empty) { display: none; }
 #route-suggestion-status { padding-inline: 0.65rem; }
 #route-suggestion-status:empty { display: none; }

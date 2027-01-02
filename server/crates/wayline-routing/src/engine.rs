@@ -15,6 +15,11 @@ pub trait RoutingEngine: Send + Sync + 'static {
     /// Routes for a request body built by this module, in the OSRM shape.
     fn routes(&self, body: &Value) -> impl Future<Output = Result<Osrm, ApiProblem>> + Send;
 
+    /// The quickest order to visit the positions of a request body built by this module in,
+    /// keeping the first and the last where they are: each entry is a position's index in the
+    /// request.
+    fn order(&self, body: &Value) -> impl Future<Output = Result<Vec<u32>, ApiProblem>> + Send;
+
     /// The ways a route follows, from its line with precision 6 and the kind of travel it was
     /// found for, as the engine names it.
     fn ways(
@@ -163,7 +168,7 @@ fn engine_error(value: &Value) -> ApiProblem {
             ProblemKind::NoRoute,
             "One of the places is too far from any road or path to route from.",
         ),
-        (Some(170 | 442 | 443), _) | (_, Some("NoRoute")) => {
+        (Some(170 | 441 | 442 | 443), _) | (_, Some("NoRoute")) => {
             problem(ProblemKind::NoRoute, "No route connects these places.")
         }
         (Some(150..=158), _) => problem(
@@ -182,6 +187,30 @@ impl RoutingEngine for Valhalla {
             return Err(engine_error(&value));
         }
         Ok(answer)
+    }
+
+    async fn order(&self, body: &Value) -> Result<Vec<u32>, ApiProblem> {
+        #[derive(Deserialize)]
+        struct Answer {
+            trip: Trip,
+        }
+        #[derive(Deserialize)]
+        struct Trip {
+            /// In the order to visit them.
+            locations: Vec<Location>,
+        }
+        #[derive(Deserialize)]
+        struct Location {
+            original_index: u32,
+        }
+        let value = self.post("/optimized_route", body).await?;
+        let answer = Answer::deserialize(value).map_err(|_| UpstreamError::Decode)?;
+        Ok(answer
+            .trip
+            .locations
+            .into_iter()
+            .map(|location| location.original_index)
+            .collect())
     }
 
     async fn ways(&self, shape: &str, costing: &str) -> Result<Vec<Way>, ApiProblem> {
@@ -264,6 +293,11 @@ mod tests {
         let cases = [
             (
                 json!({ "error_code": 442, "error": "No path could be found for input" }),
+                ProblemKind::NoRoute,
+            ),
+            // `/optimized_route`'s, when a place can't be reached from the others.
+            (
+                json!({ "error_code": 441, "error": "Location is unreachable at index 1" }),
                 ProblemKind::NoRoute,
             ),
             (

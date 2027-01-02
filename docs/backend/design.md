@@ -155,7 +155,7 @@ pub trait Module: Send + Sync + 'static {
 | --- | --- | --- | --- | --- |
 | `search` | `/search`, `/search/suggest`, `/search/categories`, `/reverse` | `Geocoder` fallbacks (Photon) | Nothing | Present |
 | `places` | `/places/{id}`, `/places/{id}/photos`, `/places/{id}/reviews`, `/areas/{id}` | `ReverseLookup` (from search), upstream clients for OpenStreetMap, Wikidata, Wikipedia, Commons, Panoramax, Mangrove | A small cache file | Present |
-| `routing` | `/routes`, `/routes/navigation`, `/isochrones` | `RoutingEngine` (Valhalla) | Nothing | Present |
+| `routing` | `/routes`, `/routes/navigation`, `/routes/order`, `/isochrones` | `RoutingEngine` (Valhalla) | Nothing | Present |
 | `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | Nothing (in-memory daily/hourly counters) | Present |
 | `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | GTFS-Realtime feeds; `BoardSource` (from transit). Gives transit its alerts as `AlertSource` | Nothing (memory only) | Present |
 | `packs` | `/coverage`, `/packs`, `/packs/{id}/manifest`, `/packs/files/{file}` | The data release | Nothing | Present |

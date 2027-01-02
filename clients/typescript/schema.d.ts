@@ -818,6 +818,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/routes/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find the quickest order for stops
+         * @description The same request as `POST /routes`, answered with the order to visit its stops in, keeping the
+         *     start and the destination where they are. Plan the route in that order to see what it saves:
+         *     the engine estimates the order from travel times between each pair of places, so it isn't
+         *     promised to be quicker than the one asked with. `heading` and `alternatives` don't change it.
+         */
+        post: operations["order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/search": {
         parameters: {
             query?: never;
@@ -2221,6 +2244,18 @@ export interface components {
              *     engine gave none.
              */
             summary?: string;
+        };
+        /** @description The answer to `POST /api/wayline/v1/routes/order`: the quickest order to visit the stops in. */
+        RouteOrder: {
+            /**
+             * @description The request's positions in `stops`, counted from 0, in the order to visit them. It starts
+             *     with 0 and ends with the last one, as the start and the destination stay where they are.
+             */
+            order: number[];
+            /** @description Who worked out the order, and the map data it follows. */
+            providers: components["schemas"]["Provider"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
         };
         /**
          * @description What a route favours over the default, which is the quickest reasonable route.
@@ -5023,6 +5058,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NavigationRoutes"];
+                };
+            };
+            /** @description A request outside the limits */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A place outside this server's area (`outside-coverage`), or no route between the places (`no-route`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The routing engine didn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteRequest"];
+            };
+        };
+        responses: {
+            /** @description The stops in the order to visit them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteOrder"];
                 };
             };
             /** @description A request outside the limits */

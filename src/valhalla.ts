@@ -61,7 +61,7 @@ export type RouteRequest = {
   alternates?: boolean;
 };
 
-function serverRouteRequest({ points, mode, options, heading, alternates }: RouteRequest): RouteRequestBody {
+export function serverRouteRequest({ points, mode, options, heading, alternates }: RouteRequest): RouteRequestBody {
   const preference = options?.preference;
   const serverPreference =
     mode === 'CAR' && preference === 'shortest' ? 'shortest'
