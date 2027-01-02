@@ -511,6 +511,59 @@ fn clip_cycle(line: &Line, streets: &[Street], street_near: &Near) -> Vec<Line> 
     run_on(parts.into_iter())
 }
 
+/// The longest stretch that two paths may share where they only cross.
+const CROSSING: f64 = 2.0;
+
+/// The bike paths with each stretch once, for what is painted along them. Two tiles of the basemap
+/// both carry what lies near the edge between them, which would be painted twice.
+pub(crate) fn once(paths: &[Path]) -> Vec<Path> {
+    let mut bikes: Vec<&Path> = paths
+        .iter()
+        .filter(|p| p.footing == Footing::Cycle)
+        .collect();
+    // The longest are most likely whole.
+    bikes.sort_by(|a, b| line_length(&b.line).total_cmp(&line_length(&a.line)));
+    let mut out: Vec<Path> = Vec::new();
+    let mut taken: Vec<Shape> = Vec::new();
+    for path in bikes {
+        let cutter = Cutter::new(&union(&taken));
+        let shared = cutter.clip(&path.line, true);
+        let parts = if shared.iter().map(|part| line_length(part)).sum::<f64>() < CROSSING {
+            vec![path.line.clone()]
+        } else {
+            cutter.clip(&path.line, false)
+        };
+        for line in parts.into_iter().filter(|line| line_length(line) > 0.5) {
+            taken.extend(stroke(&line, 1.0));
+            out.push(Path {
+                line,
+                ..path.clone()
+            });
+        }
+    }
+    joined(out)
+}
+
+/// Paths that go on from each other the same way, as one, so the painting stays evenly spaced.
+fn joined(mut paths: Vec<Path>) -> Vec<Path> {
+    let alike = |a: &Path, b: &Path| (a.oneway, &a.paint) == (b.oneway, &b.paint);
+    let mut at = 0;
+    while at < paths.len() {
+        let end = paths[at].line[paths[at].line.len() - 1];
+        let next = (0..paths.len()).find(|&other| {
+            other != at && alike(&paths[at], &paths[other]) && same(paths[other].line[0], end)
+        });
+        if let Some(next) = next {
+            let more = paths.remove(next).line;
+            at -= usize::from(next < at);
+            paths[at].line.extend(more.into_iter().skip(1));
+        } else {
+            at += 1;
+        }
+    }
+    paths
+}
+
 /// The paths outside the roadbed and off the paved squares.
 fn footpaths(
     ways: &Ways,
