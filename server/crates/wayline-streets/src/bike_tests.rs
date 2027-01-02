@@ -201,3 +201,17 @@ fn a_footbridge_over_a_split_path_does_not_take_its_line() {
     assert_eq!(drawn.walkway[0].paint, None);
     assert!(drawn.splits[1].is_empty());
 }
+
+#[test]
+fn a_bike_path_that_crosses_several_others_stays_whole() {
+    let painted = crate::once(&[
+        bike(&[[-60.0, -10.0], [60.0, -10.0]], None),
+        bike(&[[-60.0, 0.0], [60.0, 0.0]], None),
+        bike(&[[-60.0, 10.0], [60.0, 10.0]], None),
+        bike(&[[0.0, -20.0], [0.0, 20.0]], None),
+    ]);
+    let mut lengths: Vec<f64> = painted.iter().map(|p| line_length(&p.line)).collect();
+    lengths.sort_by(f64::total_cmp);
+    assert_eq!(lengths.len(), 4, "{lengths:?}");
+    assert!((lengths[0] - 40.0).abs() < 0.1, "{lengths:?}");
+}

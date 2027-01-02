@@ -527,13 +527,11 @@ pub(crate) fn once(paths: &[Path]) -> Vec<Path> {
     let mut taken: Vec<Shape> = Vec::new();
     for path in bikes {
         let cutter = Cutter::new(&union(&taken));
+        // What it shares for a short way it only crosses: it keeps that, and is whole again below.
         let shared = cutter.clip(&path.line, true);
-        let parts = if shared.iter().map(|part| line_length(part)).sum::<f64>() < CROSSING {
-            vec![path.line.clone()]
-        } else {
-            cutter.clip(&path.line, false)
-        };
-        for line in parts.into_iter().filter(|line| line_length(line) > 0.5) {
+        let crossings = shared.into_iter().filter(|p| line_length(p) < CROSSING);
+        let own = cutter.clip(&path.line, false);
+        for line in own.into_iter().chain(crossings) {
             taken.extend(stroke(&line, 1.0));
             out.push(Path {
                 line,
@@ -541,7 +539,9 @@ pub(crate) fn once(paths: &[Path]) -> Vec<Path> {
             });
         }
     }
-    joined(out)
+    let mut out = joined(out);
+    out.retain(|path| line_length(&path.line) > 0.5);
+    out
 }
 
 /// Paths that go on from each other the same way, as one, so the painting stays evenly spaced.
