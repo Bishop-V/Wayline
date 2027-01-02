@@ -31,8 +31,8 @@ after(async () => {
   await win?.happyDOM.close();
 });
 
-function setup(legacy: Place[] = []) {
-  document.body.innerHTML = '<div id="status"></div><div id="lists"></div><p id="notice"></p>';
+function setup(legacy: Place[] = [], syncMode?: () => 'server' | 'private' | 'locked' | 'off') {
+  document.body.innerHTML = '<p id="note"></p><div id="status"></div><div id="lists"></div><p id="notice"></p>';
   let kept: unknown = null;
   let changes = 0;
   const opened: Place[] = [];
@@ -41,6 +41,8 @@ function setup(legacy: Place[] = []) {
     store: (state) => { kept = JSON.parse(JSON.stringify(state)); return true; },
     panel: document.getElementById('lists')!,
     status: document.getElementById('status')!,
+    note: document.getElementById('note')!,
+    syncMode,
     open: (item) => opened.push(item),
     changed: () => { changes++; },
   });
@@ -98,6 +100,30 @@ test('the Saved panel lists every list and opens one to its places', () => {
   assert.deepEqual(view.panelPlaces().map((item) => item.name), ['Java House', 'Café A Brasileira']);
   document.querySelector<HTMLButtonElement>('.saved-shown-toggle')!.click();
   assert.equal(view.state.lists[3].shown, false);
+});
+
+test('the Saved panel says where the lists are and who can read them, however they sync', () => {
+  let mode: 'server' | 'private' | 'locked' | 'off' = 'off';
+  const { view } = setup([], () => mode);
+  const note = () => document.getElementById('note')!.textContent!;
+  view.render();
+  assert.equal(note(), 'Your lists are kept in this browser and aren’t syncing.');
+  // Signed in, the line changes as soon as syncing does.
+  mode = 'server';
+  view.refresh();
+  assert.match(note(), /kept in this browser and sync to your account\. Whoever runs this Wayline server could read them\./);
+  mode = 'private';
+  view.refresh();
+  assert.match(note(), /sync to your account, .*only your devices hold, so this server can’t read them/);
+  mode = 'locked';
+  view.refresh();
+  assert.match(note(), /aren’t syncing\. To sync them, unlock it with your passkey/);
+  // A list's own page doesn't say the lists are only here either.
+  mode = 'off';
+  view.refresh();
+  document.querySelector<HTMLButtonElement>('.saved-lists .result-row')!.click();
+  assert.match(document.getElementById('lists')!.textContent!, /Private · 0 places · not syncing/);
+  assert.doesNotMatch(document.body.textContent!, /only/);
 });
 
 test('lists arriving from another device leave what is being typed alone', () => {

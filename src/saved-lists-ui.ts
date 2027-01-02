@@ -20,6 +20,8 @@ type Options = {
   /** The Saved panel's own parts. */
   panel: HTMLElement;
   status: HTMLElement;
+  /** The line under the panel's heading that says where the lists are kept. */
+  note: HTMLElement;
   open(place: Place): void;
   /** Called after any change, to redraw pins and the place page. */
   changed(): void;
@@ -30,6 +32,18 @@ type Options = {
 };
 
 export type SavedListsView = ReturnType<typeof savedListsView>;
+
+/** Where the lists are and who can read them, for each way they sync. */
+const notes = {
+  off: 'Your lists are kept in this browser and aren’t syncing.',
+  server: 'Your lists are kept in this browser and sync to your account. Whoever runs this Wayline server could read them. '
+    + 'Private sync, in your account settings, stops that.',
+  private: 'Your lists are kept in this browser and sync to your account, encrypted with a key only your devices hold, '
+    + 'so this server can’t read them.',
+  locked: 'Private sync is on, so your lists in this browser aren’t syncing. To sync them, unlock it with your passkey '
+    + 'in your account settings.',
+};
+const syncMode = (options: Options) => options.syncMode?.() ?? 'off';
 
 const placeCount = (count: number) => count === 1 ? '1 place' : count + ' places';
 const privateCount = (list: SavedList) => 'Private · ' + placeCount(list.entries.length);
@@ -67,7 +81,11 @@ export function savedListsView(options: Options) {
     options.edited?.();
     return true;
   }
+  function describe() {
+    options.note.textContent = notes[syncMode(options)];
+  }
   function refresh() {
+    describe();
     // Place pages are rebuilt often; buttons no longer on the page are let go.
     for (const button of [...saveButtons]) {
       if (button.connected()) button.update();
@@ -144,6 +162,8 @@ export function savedListsView(options: Options) {
         return row;
       }));
       if (focused >= 0) rows.querySelectorAll('input')[focused]?.focus();
+      // A new row or a message makes the picker taller; keep it, and Done, inside the window.
+      if (dialog.isConnected) position();
     }
     renderRows();
     const create = element('form', 'save-picker-new');
@@ -160,6 +180,7 @@ export function savedListsView(options: Options) {
       const made = createList(state, nameInput.value);
       if (!made.list) {
         status.textContent = 'Give the list a name.';
+        position();
         nameInput.focus();
         return;
       }
@@ -167,6 +188,8 @@ export function savedListsView(options: Options) {
       status.textContent = 'Saved to ' + made.list.name + '.';
       nameInput.value = '';
       renderRows();
+      // The new list is at the end, which may be out of sight.
+      rows.scrollTop = rows.scrollHeight;
     });
     const done = action('Done', 'check', () => close(true), 'text-button save-picker-done');
     dialog.append(title, rows, create, status, done);
@@ -232,6 +255,7 @@ export function savedListsView(options: Options) {
       openList = undefined;
       editing = false;
     }
+    describe();
     options.status.textContent = '';
     options.panel.replaceChildren(importing ? importPreview(importing) : list ? (editing ? listEditor(list) : listPage(list)) : overview());
   }
@@ -390,14 +414,9 @@ export function savedListsView(options: Options) {
     const title = element('h2', 'saved-list-title', list.name);
     title.tabIndex = -1;
     heading.append(listBadge(list), title);
-    const sync = options.syncMode?.() ?? 'off';
     const meta = element('p', 'muted', privateCount(list) + {
-      server: ' · synced to your account', private: ' · synced privately', locked: ' · not syncing on this device', off: ' · only on this device',
-    }[sync]);
-    const syncNote = {
-      server: 'Whoever runs this Wayline server could read your synced lists. Private sync, in your account settings, stops that.',
-      locked: 'Private sync is on for your account. Unlock it in your account settings to sync your lists on this device.',
-    }[sync as 'server' | 'locked'];
+      server: ' · synced to your account', private: ' · synced privately', locked: ' · not syncing', off: ' · not syncing',
+    }[syncMode(options)]);
     const tools = element('div', 'saved-list-tools');
     tools.append(
       action('Edit', 'pencil', () => { editing = true; render(); options.panel.querySelector<HTMLElement>('input')?.focus(); }),
@@ -415,7 +434,6 @@ export function savedListsView(options: Options) {
     page.append(back, heading);
     if (list.description) page.append(element('p', 'saved-list-description', list.description));
     page.append(meta);
-    if (syncNote) page.append(element('p', 'muted saved-sync-note', syncNote));
     page.append(tools);
     if (!list.entries.length) {
       page.append(element('p', 'muted', 'Use Save on a place to add it here.'));
