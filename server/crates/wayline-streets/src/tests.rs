@@ -729,6 +729,28 @@ fn a_square_under_a_bridge_is_no_bridge() {
 }
 
 #[test]
+fn a_long_bridge_has_no_street_edges_on_its_outline_where_the_rest_of_it_is_unknown() {
+    // A tile far along a bridge knows the outline of only the part near it.
+    let drawn = shapes(&Ways {
+        decks: vec![bridge(&[[-300.0, 0.0], [100.0, 0.0]], 3)],
+        areas: vec![area_of(&[
+            [-60.0, -8.0],
+            [100.0, -8.0],
+            [100.0, 8.0],
+            [-60.0, 8.0],
+        ])],
+        ..Ways::default()
+    });
+    let on_the_outline = drawn.bridge[0]
+        .edge
+        .iter()
+        .flat_map(|edge| &edge.line)
+        .any(|p| p[0] > -50.0);
+    assert!(!on_the_outline, "{:?}", drawn.bridge[0].edge);
+    assert!(!drawn.bridge[0].edge.is_empty());
+}
+
+#[test]
 fn bridges_that_share_a_point_are_one() {
     let ways = Ways {
         decks: vec![

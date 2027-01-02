@@ -562,6 +562,27 @@ fn path_ends(shape: &Shape, ways: &Ways) -> Vec<Shape> {
     .collect()
 }
 
+/// The parts of an edge off a whole bridge, which has edges of its own. An end that is still the
+/// edge's own keeps its fade.
+fn outside(edge: &Edge, carried: &Cutter) -> Vec<Edge> {
+    let own = ends(&edge.line);
+    let fade = |end: usize, p: Point| {
+        if length(sub(p, own[end])) < 0.1 {
+            edge.fades[end]
+        } else {
+            0.0
+        }
+    };
+    let parts = carried.clip(&edge.line, false).into_iter();
+    parts
+        .filter(|line| line_length(line) > 1.0)
+        .map(|line| Edge {
+            fades: [fade(0, line[0]), fade(1, line[line.len() - 1])],
+            line,
+        })
+        .collect()
+}
+
 /// How much of `line` is inside.
 pub(crate) fn share(line: &Line, inside: &Cutter) -> f64 {
     let on: f64 = inside
@@ -890,8 +911,17 @@ pub(crate) fn bridges(ways: &Ways, road: &[Shape]) -> Bridges {
             .flat_map(|side| edges(side, &landings))
             .collect();
         // A whole bridge has the edges, not the streets on it, but for one that passes over another.
-        if under[at].is_empty() && share(&deck.street.line, &carried) > CARRIED {
-            edge.clear();
+        // Only part of a long bridge's outline may be around this tile, so one that is mostly off
+        // it loses the edges on it one by one, and every tile draws the same.
+        if under[at].is_empty() {
+            if share(&deck.street.line, &carried) > CARRIED {
+                edge.clear();
+            } else {
+                edge = edge
+                    .into_iter()
+                    .flat_map(|e| outside(&e, &carried))
+                    .collect();
+            }
         }
         // No seam shows where its street goes on along the ground.
         let foot = down
