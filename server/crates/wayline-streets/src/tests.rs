@@ -1426,3 +1426,37 @@ fn a_bike_path_crossing_a_street_draws_a_bike_crossing_beside_a_crosswalk() {
         .collect();
     assert_eq!(styles, ["none"]);
 }
+
+#[test]
+fn lanes_that_meet_at_the_sidewalk_share_one_opening() {
+    // A lane that turns just behind the curb on its way out, and one that comes to meet it there.
+    let node = [30.0, WIDTH / 2.0 + 0.5];
+    let drawn = |joining: bool| {
+        let mut ways = crossroads(0.0);
+        ways.lanes.push(Street {
+            line: vec![[30.0, 0.0], node, [50.0, 30.0]],
+            width: 5.0,
+        });
+        if joining {
+            ways.lanes.push(Street {
+                line: vec![node, [20.0, 14.0]],
+                width: 5.0,
+            });
+        }
+        shapes(&ways)
+    };
+    let (alone, shared) = (drawn(false), drawn(true));
+    let across = |shapes: &Shapes| {
+        let at = shapes.kerb.iter().flatten().flatten().map(|p| p[0]);
+        at.fold((f64::MAX, f64::MIN), |(low, high), x| {
+            (low.min(x), high.max(x))
+        })
+    };
+    let (alone_span, shared_span) = (across(&alone), across(&shared));
+    assert!(
+        shared_span.0 < alone_span.0 - 2.0,
+        "{alone_span:?} {shared_span:?}"
+    );
+    assert_eq!(shared.kerb.len(), 1);
+    assert_eq!(shared.slope.len(), 2);
+}
