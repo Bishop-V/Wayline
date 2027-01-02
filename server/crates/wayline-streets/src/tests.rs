@@ -1381,6 +1381,29 @@ fn a_whole_bridge_ends_where_its_street_comes_down() {
 }
 
 #[test]
+fn a_tunnel_that_starts_between_two_streets_leaves_no_bare_ground_in_the_road() {
+    // A street that goes underground halfway between two others, beside an island that the
+    // ground between them makes.
+    let streets = vec![
+        street(&[[-20.0, 0.0], [20.0, 0.0]]),
+        street(&[[-20.0, 20.0], [20.0, 20.0]]),
+        street(&[[-20.0, 0.0], [-20.0, 20.0]]),
+        street(&[[20.0, 0.0], [20.0, 20.0]]),
+        street(&[[20.0, 10.0], [4.0, 10.0]]),
+    ];
+    let drawn = shapes(&Ways {
+        streets,
+        tunnels: vec![street(&[[4.0, 10.0], [-40.0, 10.0]])],
+        ..Ways::default()
+    });
+    assert!(
+        Cutter::new(&drawn.road).holds([2.0, 10.0]),
+        "{:?}",
+        drawn.road
+    );
+}
+
+#[test]
 fn a_bike_path_crossing_a_street_draws_a_bike_crossing_beside_a_crosswalk() {
     let cycle = || crate::Path {
         line: vec![[0.0, -25.0], [0.0, 25.0]],

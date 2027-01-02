@@ -277,6 +277,24 @@ pub(crate) fn corners(whole: &Vec<Shape>, radius: f64, most: f64, step: f64) -> 
         .collect()
 }
 
+/// The shapes that reach open land. One with nothing but road, islands and medians round it is the
+/// way down into a tunnel: taking it out would leave a block of bare ground in the middle of a street.
+fn open_to_land(shapes: Vec<Shape>, solid: &[Shape]) -> Vec<Shape> {
+    let filled: Vec<Shape> = solid
+        .iter()
+        .map(|shape| {
+            let land = |(at, ring): &(usize, &Line)| *at == 0 || ring_area(ring).abs() >= MEDIAN;
+            let rings = shape.iter().enumerate().filter(land);
+            rings.map(|(_, ring)| ring.clone()).collect()
+        })
+        .collect();
+    let reaches = |shape: &Shape| {
+        let past = difference(&grow(&vec![shape.clone()], 0.5), &filled);
+        past.iter().map(area).sum::<f64>() > 0.5
+    };
+    shapes.into_iter().filter(reaches).collect()
+}
+
 /// Rounds every inner corner. Growing and shrinking back would also fill the median of a divided
 /// road, so only the small pieces that adds are kept.
 fn rounded(mut whole: Vec<Shape>) -> Vec<Shape> {
@@ -330,7 +348,10 @@ pub(crate) fn roadbed(ways: &Ways) -> Roadbed {
         above.extend(bays.iter().cloned());
         above.extend(tapers(ways.streets.iter()));
         let added = difference(&solid, &rounded(union(&above)));
-        intersection(&added, &grow(&union(&drawn(tunnels.iter())), 1.0))
+        open_to_land(
+            intersection(&added, &grow(&union(&drawn(tunnels.iter())), 1.0)),
+            &solid,
+        )
     };
     let road = difference(&difference(&solid, &islands), &under);
 
