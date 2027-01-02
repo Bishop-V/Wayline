@@ -17,6 +17,7 @@ Around those:
 - **No slivers.** Ground narrower than 2 metres between roads or lanes side by side is road, and the ends of medians are round.
 - **Lanes have a shape too,** outside the roadbed and the sidewalks. The web app draws the basemap's road lines narrower from zoom 17, so their corners stay inside the curves.
 - **A mapped crosswalk keeps its mapped line and pieces,** lengthened or cut short along it until it reaches a curb. It moves up to 3 metres sideways only where an end would lie just inside a street running beside it, and a crossing that map tiles cut in two is made one again. At a corner the curb stays one smooth curve; elsewhere the curb comes to paint that can't reach it, rounded and as wide as the crosswalk. An island between pieces is drawn as a refuge, longer along the street than across it, except where all it parts off is a bike track: the crosswalk then runs over it. A bike path's own crossing stays where it is mapped. Two crosswalks that would run into each other at a corner step apart. A crosswalk is guessed only where none is mapped near that corner.
+- **Where crossings meet,** bike crossings that come to a corner are one band with a square turn, which goes on to a path past the corner. A band that turns comes with its two edges as lines of their own (`edge`), as a dashed line set off from it would smear at the turn. Two crosswalks whose paint would touch at a corner step apart. Two diagonals that cross, with no pattern said for their paint, are painted as the four triangles between them. A crossing that the basemap has where the markings already do is drawn once, in the paint the markings give it.
 - **A sidewalk goes on to its crosswalk.** Where a mapped one ends at a crossing and the curb there has none, the curb carries it on for up to 14 metres, and the kerb is lowered at both ends.
 
 A tile's shapes depend only on the streets within 60 metres of it, never on what someone is looking at.
@@ -37,7 +38,7 @@ What the data leaves uneven on a bridge is mended (`mend.rs`): jogs where two ti
 
 ### Paved squares
 
-Paths across a paved square are for routing only, so none is drawn on it: they are cut at its edge, with any piece shorter than 1.5 m left beside it. A footpath that the markings say is made of something else than the square is written in `square_path`, and drawn over it. Each path's name is written only along what is drawn, from the `path_name` layer. A footpath or trail that the markings say is made of something says so in `surface` on its own line in `path`, which is cut where that changes; the map colours that shape, and draws no second line. Below zoom 17 the paths come from the basemap, which is not cut: the squares are filled over its paths, but the dashes of a bike path still cross them, as they lie over the roads.
+Paths across a paved square are for routing only, so none is drawn on it: they are cut at its edge, with any piece shorter than 1.5 m left beside it. A footpath that the markings say is made of something else than the square is written in `square_path`, and drawn over it. Each path's name is written only along what is drawn, from the `path_name` layer. A footpath or trail that the markings say is made of something says so in `surface` on its own line in `path`, which is cut where that changes; the map colours that shape, and draws no second line. Below zoom 17 the paths come from the basemap, which is not cut: the squares are filled over its paths, but the dashes of a bike path still cross them, as they lie over the roads. A bike path says `lane` only where it is a lane of a street: beside one, not split or shared with people on foot, of asphalt or of nothing said, and with no name of its own. The map draws the rest as paths by their `surface`. The `cycle` layer holds the dashed middle lines and, as `split`, `split_bridge` and `split_low`, the one line down each split path.
 
 ### Entrances to parking garages
 
@@ -61,6 +62,7 @@ The map marks a way through a building as a tunnel. A tunnel of at most 60 metre
 - `curb.rs`: which stretches of curb have a sidewalk
 - `slab.rs`: the lines between slabs
 - `kerb.rs`: kerbs lowered for lanes, and for people where that is mapped
+- `junction.rs`: what is painted where crossings meet
 - `crossing.rs`: crosswalks
 - `deck.rs`: bridges
 - `mend.rs`: what the data leaves uneven on bridges

@@ -101,14 +101,12 @@ fn surfaced<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> Option<(&'static str, 
     (!hidden && !(path == "sidewalk" && look == DEFAULT_SIDEWALK)).then_some((path, look))
 }
 
-/// What is painted on a bike path of its own: the line that splits it, and its colour. Nothing is
-/// kept for a plain one, which the basemap already draws.
-fn painted<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> Option<(bool, Option<&'static str>)> {
-    let bikes = match tag("highway")? {
-        "cycleway" => true,
-        "path" | "footway" => tag("bicycle") == Some("designated"),
-        _ => false,
-    };
+/// What a bike path of its own says about how it looks. Nothing is kept for one that says nothing,
+/// which the basemap already draws.
+fn painted<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> Option<BikeLook> {
+    let cycleway = tag("highway")? == "cycleway";
+    let bikes = cycleway
+        || (matches!(tag("highway")?, "path" | "footway") && tag("bicycle") == Some("designated"));
     let hidden = ["tunnel", "covered", "area", "indoor"]
         .into_iter()
         .any(|key| tag(key).is_some_and(|value| value != "no"));
@@ -116,16 +114,40 @@ fn painted<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> Option<(bool, Option<&'
     if !bikes || hidden || crossing {
         return None;
     }
-    let segregated = tag("segregated") == Some("yes");
-    let colour = tag("surface:colour").and_then(paint_colour);
-    (segregated || colour.is_some()).then_some((segregated, colour))
+    // Only a `cycleway` says more than its paint: on another path these would make it a bike path.
+    let look = BikeLook {
+        segregated: tag("segregated") == Some("yes"),
+        colour: tag("surface:colour").and_then(paint_colour),
+        shared: cycleway && matches!(tag("foot"), Some("designated" | "yes")),
+        surface: tag("surface").filter(|_| cycleway).and_then(surface_look),
+        lines: cycleway && tag("lane_markings") == Some("yes"),
+    };
+    (look != BikeLook::default()).then_some(look)
 }
 
-/// A bike path with something painted on it.
-struct PaintedPath {
-    nodes: Vec<i64>,
+/// Whether the way is a bike path of its own, on the ground.
+fn on_the_ground_for_bikes<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
+    tag("highway") == Some("cycleway")
+        && tag("cycleway") != Some("crossing")
+        && !["bridge", "tunnel", "covered", "area", "indoor"]
+            .into_iter()
+            .any(|key| tag(key).is_some_and(|value| value != "no"))
+}
+
+/// How a bike path of its own looks, as far as the map says.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct BikeLook {
     segregated: bool,
     colour: Option<&'static str>,
+    shared: bool,
+    surface: Option<&'static str>,
+    lines: bool,
+}
+
+/// A bike path with something said about how it looks.
+struct PaintedPath {
+    nodes: Vec<i64>,
+    look: BikeLook,
 }
 
 /// How a node that slows traffic is drawn, from its `traffic_calming`.
@@ -154,6 +176,8 @@ struct Mapped {
     points: HashMap<i64, Style>,
     paths: Vec<SurfacedPath>,
     painted: Vec<PaintedPath>,
+    /// The nodes of each bike path of its own on the ground, which may run inside a road.
+    bike_paths: Vec<Vec<i64>>,
     /// Explicitly mapped lowered or flush pedestrian kerbs: `(node_id, kerb, tactile)`.
     kerbs: Vec<(i64, &'static str, bool)>,
     /// Nodes that slow traffic: `(node_id, style)`.
@@ -236,11 +260,13 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
                         cycle: tag("cycleway") == Some("crossing"),
                     });
                 }
-                if let Some((segregated, colour)) = painted(tag) {
+                if on_the_ground_for_bikes(tag) {
+                    mapped.bike_paths.push(way.refs().collect());
+                }
+                if let Some(look) = painted(tag) {
                     mapped.painted.push(PaintedPath {
                         nodes: way.refs().collect(),
-                        segregated,
-                        colour,
+                        look,
                     });
                 }
                 if let Some((path, surface)) = surfaced(tag) {
@@ -506,6 +532,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
                     .flat_map(|plaza| plaza.nodes.iter().copied()),
             )
             .chain(mapped.bays.iter().flatten().copied())
+            .chain(mapped.bike_paths.iter().flatten().copied())
             .chain(garages.wanted())
             .chain(
                 mapped
@@ -534,11 +561,19 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         .context("reading the extract's node positions")?;
 
     // Lane lines stop at a crosswalk, whichever way it is mapped.
-    let table = Table {
+    let mut table = Table {
         arms,
         crossing: crossed,
         sides: HashMap::new(),
+        bike_paths: HashMap::new(),
     };
+    for line in mapped
+        .bike_paths
+        .iter()
+        .filter_map(|nodes| line_of(nodes, &positions))
+    {
+        table.add_bike_path(&line);
+    }
     let crosswalks = crosswalks(&mapped, &passing, &positions);
     let junctions = junction_nodes
         .iter()
@@ -547,8 +582,11 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         .collect();
     let painted = mapped.painted.iter().filter_map(|path| {
         Some(Marking::BikePath {
-            segregated: path.segregated,
-            colour: path.colour,
+            segregated: path.look.segregated,
+            colour: path.look.colour,
+            shared: path.look.shared,
+            surface: path.look.surface,
+            lines: path.look.lines,
             line: line_of(&path.nodes, &positions)?,
         })
     });

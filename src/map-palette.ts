@@ -51,6 +51,8 @@ const day = {
   bikeCurb: '#e9ecf1',
   // A lane or path that the map says is painted this colour all along.
   bikePaint: { green: '#93d5b2', red: '#dba49b', blue: '#9cb8e2' },
+  // A bike path that is no lane of a street: paler than any road, by what it is made of.
+  bikePath: { concrete: '#cbd4e0', asphalt: '#bfcad8' },
   crossing: '#82a08f',
   // Close in, every street and lane is one flat blue-grey with white names, as on Google Maps.
   streetClose: '#aab9c9',
@@ -176,6 +178,7 @@ const night = {
   bikeLaneCrossing: '#2f6b4c',
   bikeCurb: '#6d798c',
   bikePaint: { green: '#2f6b4c', red: '#6e4541', blue: '#3b5379' },
+  bikePath: { concrete: '#404a5a', asphalt: '#394252' },
   crossing: '#5e7567',
   streetClose: '#434e5e',
   speedBump: '#566274',

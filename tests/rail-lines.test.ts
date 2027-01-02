@@ -1,4 +1,4 @@
-import { createExpression } from '@maplibre/maplibre-gl-style-spec';
+import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
@@ -143,3 +143,14 @@ test('railLineCoverage builds separate padded boxes per metro network', () => {
   assert.equal(coverage?.geometry.coordinates.length, 2);
   assert.equal(railLayout.railLineCoverage({ type: 'FeatureCollection', features: [] }), undefined);
 });
+
+for (const dark of [false, true]) {
+  test(`the ${dark ? 'dark' : 'light'} rail line layer is one MapLibre accepts`, () => {
+    const style = {
+      version: 8 as const,
+      sources: { 'rail-lines': { type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } } },
+      layers: [railLayout.railLineLayer(dark)],
+    };
+    assert.deepEqual(validateStyleMin(style).map(({ message }) => message), []);
+  });
+}
