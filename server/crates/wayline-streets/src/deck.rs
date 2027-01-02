@@ -613,8 +613,14 @@ fn outlines(ways: &Ways, decks: &[Deck]) -> [Vec<Shape>; 3] {
         shape: union(&vec![shape.clone()]),
         tile: *tile,
     });
+    // A long outline runs on past what was read, where nothing can be seen on it. Only the part
+    // that was read says what it is, so the tiles along it agree.
+    let half = [-ways.reach, ways.reach];
+    let read = (ways.reach > 0.0).then(|| vec![boxed([0.0, 0.0], [1.0, 0.0], half, half)]);
     let part = |piece: &Piece, of: &Vec<Shape>| {
-        total(&intersection(&piece.shape, of)) / total(&piece.shape).max(0.01)
+        let seen = read.as_ref().map(|read| intersection(&piece.shape, read));
+        let seen = seen.as_ref().unwrap_or(&piece.shape);
+        total(&intersection(seen, of)) / total(seen).max(0.01)
     };
     let (carried, open): (Vec<Piece>, Vec<Piece>) =
         areas.partition(|piece| part(piece, &near) > COVERED);

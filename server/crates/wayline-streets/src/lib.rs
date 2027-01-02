@@ -193,6 +193,8 @@ pub struct Garage {
 pub struct Ways {
     /// Where the place is, in degrees north.
     pub latitude: f64,
+    /// How far from the place, east and north, every line was read; nothing where all of it was.
+    pub reach: f64,
     /// Streets on the ground, without service roads.
     pub streets: Vec<Street>,
     /// Lanes, driveways and other service roads on the ground.
