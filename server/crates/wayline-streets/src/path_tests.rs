@@ -541,3 +541,24 @@ fn a_bike_path_that_came_twice_is_painted_once_and_one_that_is_crossed_stays_who
     assert!((lengths[0] - 40.0).abs() < 0.1, "{lengths:?}");
     assert!((lengths[1] - 90.0).abs() < 0.6, "{lengths:?}");
 }
+
+#[test]
+fn a_bike_path_that_crosses_several_others_stays_whole() {
+    let path = |line: &[Point]| Path {
+        line: line.to_vec(),
+        footing: Footing::Cycle,
+        surface: None,
+        oneway: false,
+        paint: None,
+    };
+    let painted = crate::once(&[
+        path(&[[-60.0, -10.0], [60.0, -10.0]]),
+        path(&[[-60.0, 0.0], [60.0, 0.0]]),
+        path(&[[-60.0, 10.0], [60.0, 10.0]]),
+        path(&[[0.0, -20.0], [0.0, 20.0]]),
+    ]);
+    let mut lengths: Vec<f64> = painted.iter().map(|p| line_length(&p.line)).collect();
+    lengths.sort_by(f64::total_cmp);
+    assert_eq!(lengths.len(), 4, "{lengths:?}");
+    assert!((lengths[0] - 40.0).abs() < 0.1, "{lengths:?}");
+}
