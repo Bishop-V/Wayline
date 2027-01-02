@@ -411,6 +411,21 @@ fn a_lane_mapped_a_little_past_the_one_it_meets_ends_there() {
 }
 
 #[test]
+fn a_lane_at_the_closing_side_of_a_building_stays_square() {
+    let (_, rounds) = super::ended(&Ways {
+        lanes: vec![Street {
+            line: vec![[-20.0, 0.0], [0.0, 0.0]],
+            width: 4.0,
+        }],
+        // The side the lane comes to is the one from the last point back to the first.
+        buildings: vec![vec![[1.0, 8.0], [9.0, 8.0], [9.0, -8.0], [1.0, -8.0]]],
+        ..Ways::default()
+    });
+    // Only the far end, out in the open, is round.
+    assert_eq!(rounds.len(), 1);
+}
+
+#[test]
 fn a_dead_end_does_not_get_a_sidewalk_round_its_end() {
     let ways = Ways {
         streets: vec![street(&[[0.0, 0.0], [50.0, 0.0]])],
