@@ -2143,6 +2143,16 @@ export interface components {
             /** @description Keys the account used before, kept so their reviews can still be edited or deleted. */
             old?: components["schemas"]["ReviewKey"][];
         };
+        /** @description A short quote from a review of a place that matched words of the search query. */
+        ReviewSnippet: {
+            /**
+             * Format: int32
+             * @description Number of indexed reviews for this place that mention the matched term(s).
+             */
+            mentions: number;
+            /** @description Excerpt from a matching review, trimmed at word boundaries with `…` when shortened. */
+            text: string;
+        };
         /**
          * @description A reviewer whose reviews show a picture: a Wayline account on this server, writing with its
          *     current review key or with a key linked to the same Mangrove identity.
@@ -2370,6 +2380,7 @@ export interface components {
             lon: number;
             /** @description The name to show. */
             name: string;
+            review_snippet?: components["schemas"]["ReviewSnippet"] | null;
             /** @description What it stands for. */
             type: components["schemas"]["ResultType"];
         };

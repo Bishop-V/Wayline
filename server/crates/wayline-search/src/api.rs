@@ -63,6 +63,14 @@ fn photon_provider() -> Provider {
     }
 }
 
+fn mangrove_provider() -> Provider {
+    Provider {
+        name: "Mangrove".to_owned(),
+        url: "https://mangrove.reviews".to_owned(),
+        licence: "CC-BY-4.0".to_owned(),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct SearchQuery {
     q: Option<String>,
@@ -145,6 +153,7 @@ fn from_index(hit: Hit) -> SearchResult {
         lon: hit.point[0],
         areas: hit.areas,
         couriers: hit.couriers,
+        review_snippet: hit.review_snippet,
         found_in: FoundIn::Index,
     }
 }
@@ -351,6 +360,9 @@ pub(crate) async fn search(
             Err(_) if !results.is_empty() => max_age = NOTHING_FOUND_MAX_AGE,
             Err(response) => return Ok(response),
         }
+    }
+    if results.iter().any(|result| result.review_snippet.is_some()) {
+        attribution.push(mangrove_provider());
     }
     let answer = SearchResults {
         source: search.source.clone(),
@@ -653,10 +665,14 @@ pub(crate) async fn suggest(
         let found = map::search(&search, &text, &[], near, limit, map::SUGGEST_TILES, true).await;
         results = map::beside(results, found, near, limit);
     }
+    let mut attribution = vec![openstreetmap()];
+    if results.iter().any(|result| result.review_snippet.is_some()) {
+        attribution.push(mangrove_provider());
+    }
     let answer = SearchResults {
         source: search.source.clone(),
         results,
-        attribution: vec![openstreetmap()],
+        attribution,
         area: None,
     };
     Ok(cached(INDEX_MAX_AGE, Json(answer)))

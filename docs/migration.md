@@ -595,3 +595,10 @@ The `street-markings` stage keeps each lane arrow in its own lane and clear of a
 
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The `street-markings` stage version bumped to `16` and reruns automatically.
 2. **Check:** reload the site and zoom in to zoom 17+ on a street with `turn:lanes` and a protected bike lane beside them.
+
+## Finding places from their reviews
+
+The `search-index` stage now indexes positive and unrated Mangrove review text (rating 60/100 or higher, or unrated) so search can match terms reviewers mention and return a short `review_snippet` on results. The `place-reviews` stage runs before `search-index` during `wayline data sync`, and the `search-index` stage version bumped to `7`.
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). Existing indexes without the new fields still open cleanly until the sync finishes.
+2. **Check:** search for a word mentioned only in a place's Mangrove reviews and confirm the result includes `review_snippet` and credits Mangrove in `attribution`.

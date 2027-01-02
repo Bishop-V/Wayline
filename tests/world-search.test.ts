@@ -252,3 +252,25 @@ test('a search refused for coming too soon is asked again after the pause, not r
     Date.now = clock;
   }
 });
+
+test('a server result with a review snippet keeps it, ranks below name matches, and bolds matched words', async () => {
+  const [lon, lat] = near(inRegion, 0.01);
+  const byReview = world.serverResultPlace(serverResult({
+    id: 'osm:node:50', name: 'North Bean', kind: 'cafe', found_in: 'index', lat, lon,
+    areas: ['Riverton'], review_snippet: { text: 'Sunny backyard patio with great coffee.', mentions: 2 },
+  }) as never)!;
+  assert.deepEqual(byReview.reviewSnippet, { text: 'Sunny backyard patio with great coffee.', mentions: 2 });
+
+  const byName = place('osm:node/51', 'Patio Bistro', near(inRegion, 0.02), { kind: 'restaurant' });
+  const ranked = await search.searchPlaces('patio', inRegion, [byReview, byName], 5);
+  assert.deepEqual(ranked.map(({ id }) => id), ['osm:node/51', 'osm:node/50']);
+
+  const note = results.reviewSnippetNote(byReview.reviewSnippet!, 'patio');
+  assert.equal(note.tagName.toLowerCase(), 'small');
+  assert.equal(note.className, 'result-note');
+  assert.equal(note.innerHTML.replaceAll(' class=""', ''), '“Sunny backyard <b>patio</b> with great coffee.” · 2 reviews');
+
+  const single = results.reviewSnippetNote({ text: 'Quiet corner.', mentions: 1 }, 'quiet', 'browse-meta browse-review-snippet', 'span');
+  assert.equal(single.tagName.toLowerCase(), 'span');
+  assert.equal(single.innerHTML.replaceAll(' class=""', ''), '“<b>Quiet</b> corner.”');
+});

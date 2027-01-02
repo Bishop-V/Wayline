@@ -160,9 +160,9 @@ pub(crate) fn coverage_from_areas(settings: &mut Settings) {
     }
 }
 
-/// The stages named in the settings, in the build's order, or every stage. The stages that
-/// download, `place-reviews` (Mangrove reviews of the places) and `map-assets` (the map's fonts
-/// and icons), come after the stages that read the extract, and the
+/// The stages named in the settings, in the build's order, or every stage. `place-reviews`
+/// (Mangrove reviews of the places) runs before `search-index` so positive reviews are indexed.
+/// `map-assets` (the map's fonts and icons) comes after the stages that read the extract, and the
 /// `basemap` stage after them when `[data.basemap]` names a source. The `packs` stage is last,
 /// because it cuts what the others made, when `[data.packs]` names areas.
 #[cfg(test)]
@@ -173,6 +173,11 @@ fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stage>, String>
 /// Every stage these settings could run, in the build's order.
 fn every_stage(data: &DataSettings) -> Vec<&'static dyn Stage> {
     let mut all = stages::all();
+    if let Some(position) = all.iter().position(|stage| stage.name() == "search-index") {
+        all.insert(position, &PlaceReviews::MANGROVE);
+    } else {
+        all.push(&PlaceReviews::MANGROVE);
+    }
     if !data.main_roads.source.is_empty()
         && let Some(slot) = all.iter_mut().find(|stage| stage.name() == "main-roads")
     {
@@ -197,7 +202,6 @@ fn every_stage(data: &DataSettings) -> Vec<&'static dyn Stage> {
             source: data.transit.source.clone(),
         }))));
     }
-    all.push(&PlaceReviews::MANGROVE);
     all.push(&PlaceOverviews::WIKIMEDIA);
     all.push(&MapAssets::PROTOMAPS);
     if !data.basemap.source.is_empty() {

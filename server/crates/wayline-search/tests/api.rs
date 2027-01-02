@@ -133,6 +133,7 @@ fn entry(id: &str, record: Record, name: &str, point: [f64; 2]) -> Entry {
         areas: vec!["Riverton".to_owned(), "Exampleland".to_owned()],
         other_words: Vec::new(),
         couriers: Vec::new(),
+        reviews: Vec::new(),
         importance: 0.1,
     }
 }
@@ -725,4 +726,52 @@ async fn a_station_mapped_without_the_word_is_found_with_it() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(names(&answer), ["Mill", "Mill Station Bay 1"]);
     assert_eq!(taken(&asked).len(), 1);
+}
+
+#[tokio::test]
+async fn search_returns_review_snippets_and_mangrove_attribution() {
+    let folder =
+        std::env::temp_dir().join(format!("wayline-search-api-reviews-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut writer = IndexWriter::create(&folder).expect("a new index");
+    writer
+        .add(&Entry {
+            kind: Some("cafe".to_owned()),
+            reviews: vec!["Quiet corner tables and great oat milk lattes.".to_owned()],
+            ..entry("osm:node:77", Record::Place, "Lantern Cafe", [10.0, 50.0])
+        })
+        .expect("an entry");
+    writer.finish().expect("a finished index");
+    let app = app(Some(folder), None).await;
+
+    // Matching by name has no snippet and no Mangrove attribution.
+    let (status, _, answer) = get_json(&app, "/search?q=lantern%20cafe").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(answer["results"][0]["review_snippet"].is_null());
+    let providers: Vec<&str> = answer["attribution"]
+        .as_array()
+        .expect("attribution")
+        .iter()
+        .filter_map(|p| p["name"].as_str())
+        .collect();
+    assert!(!providers.contains(&"Mangrove"));
+
+    // Matching a review keyword returns the snippet and credits Mangrove.
+    let (status, _, answer) = get_json(&app, "/search?q=oat%20milk").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ids(&answer), ["osm:node:77"]);
+    assert_eq!(answer["results"][0]["review_snippet"]["mentions"], 1);
+    assert!(
+        answer["results"][0]["review_snippet"]["text"]
+            .as_str()
+            .expect("snippet text")
+            .contains("oat milk")
+    );
+    let providers: Vec<&str> = answer["attribution"]
+        .as_array()
+        .expect("attribution")
+        .iter()
+        .filter_map(|p| p["name"].as_str())
+        .collect();
+    assert!(providers.contains(&"Mangrove"));
 }

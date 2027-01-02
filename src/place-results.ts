@@ -50,7 +50,15 @@ export function typedInBold(name: string, typed: string): (Node | string)[] {
   return [...parts, letters.slice(end).join('')];
 }
 
-export function resultRow(glyph: Element, title: string, subtitle: string | undefined, choose: () => void, note?: string, typed = '') {
+/** A short quote from a matching review with the searched words in bold. */
+export function reviewSnippetNote(snippet: { text: string; mentions: number }, typed: string, className = 'result-note', tag: 'small' | 'span' = 'small') {
+  const note = element(tag, className);
+  note.append('“', ...typedInBold(snippet.text, typed), '”');
+  if (snippet.mentions > 1) note.append(` · ${snippet.mentions} reviews`);
+  return note;
+}
+
+export function resultRow(glyph: Element, title: string, subtitle: string | undefined, choose: () => void, note?: string | HTMLElement, typed = '') {
   const button = element('button', 'result-row');
   button.type = 'button';
   const visual = element('span', 'result-icon');
@@ -60,14 +68,14 @@ export function resultRow(glyph: Element, title: string, subtitle: string | unde
   name.append(...typedInBold(title, typed));
   label.append(name);
   if (subtitle) label.append(element('small', '', subtitle));
-  if (note) label.append(element('small', 'result-note', note));
+  if (note) label.append(typeof note === 'string' ? element('small', 'result-note', note) : note);
   button.append(visual, label);
   button.addEventListener('click', choose);
   return button;
 }
 
 export function renderRows(list: HTMLElement, places: Place[], choose: (place: Place) => void,
-  subtitle = (place: Place) => place.area || kindLabel(place), note?: (place: Place) => string | undefined, typed = '') {
+  subtitle = (place: Place) => place.area || kindLabel(place), note?: (place: Place) => string | HTMLElement | undefined, typed = '') {
   const focused = document.activeElement;
   const restoreKey = focused instanceof HTMLButtonElement && list.contains(focused) ? focused.dataset.placeKey : undefined;
   let restoreFocus: HTMLButtonElement | undefined;

@@ -16,6 +16,7 @@ fn entry(id: &str, record: Record, name: &str, kind: &str, point: [f64; 2]) -> E
         areas: Vec::new(),
         other_words: Vec::new(),
         couriers: Vec::new(),
+        reviews: Vec::new(),
         importance: 0.1,
     }
 }
@@ -560,5 +561,72 @@ fn a_numbered_street_is_found_however_its_number_is_written() {
             );
         }
     }
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn finds_a_place_by_its_reviews_and_extracts_snippets() {
+    let folder = tempfolder("reviews");
+    let mut writer = IndexWriter::create(&folder).expect("a new index");
+    let point = [10.0, 50.0];
+    let patio_cafe = Entry {
+        reviews: vec![
+            "Sunny backyard patio with great pour-over coffee and fast wifi.".to_owned(),
+            "The quiet patio in the back is lovely on summer mornings.".to_owned(),
+        ],
+        ..entry("osm:node:1", Record::Place, "North Bean", "cafe", point)
+    };
+    let named_patio = Entry {
+        reviews: vec!["Good espresso.".to_owned()],
+        ..entry(
+            "osm:node:2",
+            Record::Place,
+            "Patio Bistro",
+            "restaurant",
+            point,
+        )
+    };
+    let long_review_place = Entry {
+        reviews: vec![
+            "We stopped by on a rainy afternoon after walking through the entire botanical \
+             garden and the nearby market. They had the most wonderful handmade sourdough toast \
+             with avocado and herbs served warm at the counter."
+                .to_owned(),
+        ],
+        ..entry("osm:node:3", Record::Place, "Oven House", "bakery", point)
+    };
+    for e in [patio_cafe, named_patio, long_review_place] {
+        writer.add(&e).expect("an entry");
+    }
+    writer.finish().expect("a finished index");
+    let index = SearchIndex::open(&folder).expect("opening the index");
+
+    // Name match outranks review-only match, and name match carries no review_snippet.
+    let found = search(&index, "patio", false, None);
+    assert_eq!(ids(&found), ["osm:node:2", "osm:node:1"]);
+    assert_eq!(found[0].review_snippet, None);
+    let snippet = found[1].review_snippet.as_ref().expect("review snippet");
+    assert_eq!(snippet.mentions, 2);
+    assert!(snippet.text.contains("patio"));
+
+    // Combining kind + review word finds the cafe and reports the snippet.
+    let found = search(&index, "quiet cafe", false, None);
+    assert_eq!(ids(&found), ["osm:node:1"]);
+    let snippet = found[0].review_snippet.as_ref().expect("review snippet");
+    assert_eq!(snippet.mentions, 1);
+    assert!(snippet.text.contains("quiet patio"));
+
+    // Searching by the place's own name returns no review snippet.
+    let found = search(&index, "north bean", false, None);
+    assert_eq!(found[0].review_snippet, None);
+
+    // Long reviews are trimmed cleanly with ellipses around the matched term.
+    let found = search(&index, "sourdough", false, None);
+    assert_eq!(ids(&found), ["osm:node:3"]);
+    let snippet = found[0].review_snippet.as_ref().expect("review snippet");
+    assert!(snippet.text.contains("sourdough"));
+    assert!(snippet.text.starts_with('…') || snippet.text.ends_with('…'));
+    assert!(snippet.text.chars().count() <= 125);
+
     let _ = fs::remove_dir_all(&folder);
 }

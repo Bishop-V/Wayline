@@ -260,6 +260,7 @@ function mergeDuplicates(a: Place, b: Place) {
     houseNumber: preferred.houseNumber ?? other.houseNumber,
     address: preferred.address ?? other.address,
     area: preferred.area ?? other.area,
+    reviewSnippet: preferred.reviewSnippet ?? other.reviewSnippet,
     aliases: [...new Set([...(preferred.aliases ?? []), ...(other.aliases ?? [])])],
     stopIds: [...new Set([...(preferred.stopIds ?? []), ...(other.stopIds ?? [])])],
   };
@@ -303,6 +304,8 @@ function rankMatches(input: string, center: Point, places: Place[]) {
     // Ranked with the places that have the word in their name, as though twice as far off as it is.
     const byCourier = !Number.isFinite(tier) && courierMatch(query, place);
     if (byCourier) tier = 1;
+    // Review-matched server results stay below name/courier matches (tiers 0-3) and above loose worldwide matches (5).
+    if (!Number.isFinite(tier) && !byCourier && place.reviewSnippet) tier = 4;
     if (!Number.isFinite(tier)) continue;
     const reach = Number(fromIndex && place.source === 'world');
     const intentPenalty = addressQuery ? Number(place.kind !== 'address') : Number(Boolean(intent && !matchesIntent));

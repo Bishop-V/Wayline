@@ -2,13 +2,14 @@
 //! administrative area, address and street, each knowing the names of the areas it's in.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{BufRead as _, BufReader},
     path::{Path, PathBuf},
 };
 
 use anyhow::Context as _;
+use serde::Deserialize;
 use wayline_places::tags::{couriers, street_names};
 use wayline_search::{Entry, IndexWriter, Record, is_street};
 
@@ -16,6 +17,7 @@ use super::{
     addresses::ADDRESSES_FILE,
     admin_areas::AREAS_FILE,
     area_set::Areas,
+    place_reviews::PLACE_REVIEWS_FILE,
     places::PLACES_FILE,
     streets::{STREETS_FILE, Street},
 };
@@ -45,14 +47,20 @@ impl Stage for SearchIndex {
         // 4: names with an apostrophe are also found written without it.
         // 5: addresses found by every name of their street.
         // 6: with the streets.
-        6_000 + wayline_search::INDEX_SCHEMA_VERSION
+        // 7: places found by positive Mangrove review text.
+        7_000 + wayline_search::INDEX_SCHEMA_VERSION
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
-        [PLACES_FILE, AREAS_FILE, ADDRESSES_FILE, STREETS_FILE]
+        let mut inputs: Vec<PathBuf> = [PLACES_FILE, AREAS_FILE, ADDRESSES_FILE, STREETS_FILE]
             .into_iter()
             .map(|file| context.work_file(file))
-            .collect()
+            .collect();
+        let reviews = context.work_file(PLACE_REVIEWS_FILE);
+        if reviews.exists() {
+            inputs.push(reviews);
+        }
+        inputs
     }
 
     fn outputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -65,6 +73,12 @@ impl Stage for SearchIndex {
 
     fn run(&self, context: &Context) -> anyhow::Result<()> {
         let areas = Areas::read(&context.work_file(AREAS_FILE))?;
+        let reviews = context.work_file(PLACE_REVIEWS_FILE);
+        let review_texts = if reviews.exists() {
+            read_review_texts(&reviews)?
+        } else {
+            HashMap::new()
+        };
         replace_folder(&context.work_file(SEARCH_INDEX_FOLDER), |folder| {
             write_index(
                 folder,
@@ -72,6 +86,7 @@ impl Stage for SearchIndex {
                 &context.work_file(PLACES_FILE),
                 &context.work_file(ADDRESSES_FILE),
                 &context.work_file(STREETS_FILE),
+                &review_texts,
             )
         })
     }
@@ -83,6 +98,7 @@ fn write_index(
     places: &Path,
     addresses: &Path,
     streets: &Path,
+    review_texts: &HashMap<String, Vec<String>>,
 ) -> anyhow::Result<()> {
     let mut writer = IndexWriter::create(folder)?;
     let area_names = |point| -> Vec<String> {
@@ -117,6 +133,7 @@ fn write_index(
                 .collect(),
             other_words: Vec::new(),
             couriers: Vec::new(),
+            reviews: Vec::new(),
             importance: area_importance(area.level, area.wikidata.is_some()),
         })?;
     }
@@ -132,6 +149,12 @@ fn write_index(
             return Ok(());
         }
         let other_words = street_names(&place.tags).map(str::to_owned).collect();
+        let reviews = place
+            .id
+            .strip_prefix("osm:")
+            .map(|osm| osm.replacen(':', "/", 1))
+            .and_then(|key| review_texts.get(&key).cloned())
+            .unwrap_or_default();
         writer.add(&Entry {
             id: place.id.clone(),
             record: Record::Place,
@@ -143,6 +166,7 @@ fn write_index(
             areas: area_names(place.point),
             other_words,
             couriers: couriers(&place.tags),
+            reviews,
         })
     })?;
 
@@ -173,6 +197,7 @@ fn write_index(
             areas: area_names(address.point),
             other_words,
             couriers: Vec::new(),
+            reviews: Vec::new(),
             importance: 0.0,
         })
     })?;
@@ -192,6 +217,7 @@ fn write_index(
             point: street.point,
             other_words: Vec::new(),
             couriers: Vec::new(),
+            reviews: Vec::new(),
         })
     })?;
 
@@ -199,9 +225,59 @@ fn write_index(
     tracing::info!(
         entries = count,
         places_left_to_their_areas = skipped,
+        reviewed_places = review_texts.len(),
         "search index written"
     );
     Ok(())
+}
+
+/// The most reviews kept per place in the search index.
+const MAX_REVIEWS_PER_PLACE: usize = 20;
+
+/// Minimum rating (on Mangrove's 0–100 scale) for a rated review to be indexed.
+const MIN_INDEXED_RATING: u64 = 60;
+
+#[derive(Debug, Deserialize)]
+struct ReviewRecord {
+    opinion: Option<String>,
+    rating: Option<u64>,
+    issued: Option<i64>,
+}
+
+fn read_review_texts(path: &Path) -> anyhow::Result<HashMap<String, Vec<String>>> {
+    let raw: HashMap<String, Vec<ReviewRecord>> =
+        serde_json::from_reader(BufReader::new(File::open(path)?))
+            .with_context(|| format!("reading {}", path.display()))?;
+    Ok(select_review_texts(raw))
+}
+
+fn select_review_texts(raw: HashMap<String, Vec<ReviewRecord>>) -> HashMap<String, Vec<String>> {
+    let mut selected = HashMap::new();
+    for (osm, reviews) in raw {
+        let mut kept: Vec<(u64, i64, String)> = reviews
+            .into_iter()
+            .filter(|review| {
+                review
+                    .rating
+                    .is_none_or(|rating| rating >= MIN_INDEXED_RATING)
+            })
+            .filter_map(|review| {
+                let text = review.opinion?.trim().to_owned();
+                (!text.is_empty()).then_some((
+                    review.rating.unwrap_or(80),
+                    review.issued.unwrap_or(0),
+                    text,
+                ))
+            })
+            .collect();
+        if kept.is_empty() {
+            continue;
+        }
+        kept.sort_by_key(|b| std::cmp::Reverse((b.0, b.1)));
+        kept.truncate(MAX_REVIEWS_PER_PLACE);
+        selected.insert(osm, kept.into_iter().map(|(_, _, text)| text).collect());
+    }
+    selected
 }
 
 /// A street's name without the part of town it starts or ends with, as people say it: "17 Avenue"
@@ -325,5 +401,55 @@ mod tests {
         assert!(area_importance(2, false) > area_importance(4, false));
         assert!(area_importance(8, true) > area_importance(8, false));
         assert!(area_importance(2, true) <= 1.0);
+    }
+
+    #[test]
+    fn selects_positive_and_unrated_reviews_best_first() {
+        let mut raw = HashMap::new();
+        raw.insert(
+            "node/1".to_owned(),
+            vec![
+                ReviewRecord {
+                    opinion: Some("Terrible espresso.".to_owned()),
+                    rating: Some(20),
+                    issued: Some(1_700_000_000),
+                },
+                ReviewRecord {
+                    opinion: Some("Older great patio.".to_owned()),
+                    rating: Some(100),
+                    issued: Some(1_600_000_000),
+                },
+                ReviewRecord {
+                    opinion: Some("Newer great patio.".to_owned()),
+                    rating: Some(100),
+                    issued: Some(1_700_000_000),
+                },
+                ReviewRecord {
+                    opinion: Some("Unrated note about wifi.".to_owned()),
+                    rating: None,
+                    issued: Some(1_650_000_000),
+                },
+                ReviewRecord {
+                    opinion: Some("   ".to_owned()),
+                    rating: Some(100),
+                    issued: Some(1_750_000_000),
+                },
+                ReviewRecord {
+                    opinion: Some("Okay coffee.".to_owned()),
+                    rating: Some(60),
+                    issued: Some(1_700_000_000),
+                },
+            ],
+        );
+        let selected = select_review_texts(raw);
+        assert_eq!(
+            selected.get("node/1").expect("reviews for node/1"),
+            &[
+                "Newer great patio.",
+                "Older great patio.",
+                "Unrated note about wifi.",
+                "Okay coffee.",
+            ]
+        );
     }
 }

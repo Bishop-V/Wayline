@@ -28,14 +28,15 @@ use tantivy::{
     },
 };
 
-use wayline_model::Courier;
+use wayline_model::{Courier, ReviewSnippet};
 
 use crate::{
     abbreviations::also_written,
     near::NearPoint,
     read_only::ReadOnlyDirectory,
     words::{
-        analyzer, can_be_misspelt, normalise, other_readings, whole_name, without_apostrophes,
+        analyzer, can_be_misspelt, normalise, one_mistake, other_readings, whole_name,
+        without_apostrophes,
     },
 };
 
@@ -137,6 +138,9 @@ pub struct Entry {
     /// The couriers and posts it handles parcels or letters for. They find it as
     /// `other_words` do, and a result carries them, since its name doesn't.
     pub couriers: Vec<Courier>,
+    /// Positive or unrated review texts, ordered best-first (highest rating then newest).
+    /// Searched with a lower weight than name, kind and area.
+    pub reviews: Vec<String>,
     /// From 0 to 1: how much to favour it over others that match as well.
     pub importance: f64,
 }
@@ -175,6 +179,8 @@ pub struct Hit {
     pub areas: Vec<String>,
     /// The couriers and posts it handles parcels or letters for.
     pub couriers: Vec<Courier>,
+    /// A short quote from a matching review when query words weren't all in the place's own text.
+    pub review_snippet: Option<ReviewSnippet>,
     /// How well it matched. Only the order means anything.
     pub score: f32,
 }
@@ -191,6 +197,10 @@ struct Fields {
     area_words: Field,
     /// Missing from an index built before it, which still opens.
     couriers: Option<Field>,
+    /// Missing from an index built before review search, which still opens.
+    review_words: Option<Field>,
+    /// Stored review texts for snippet extraction; missing from older indexes.
+    reviews: Option<Field>,
     lon: Field,
     lat: Field,
     importance: Field,
@@ -214,8 +224,10 @@ impl Fields {
             kind: builder.add_text_field("kind", STRING | STORED),
             kind_words: builder.add_text_field("kind_words", words.clone()),
             areas: builder.add_text_field("areas", STORED),
-            area_words: builder.add_text_field("area_words", words),
+            area_words: builder.add_text_field("area_words", words.clone()),
             couriers: Some(builder.add_text_field("couriers", STORED)),
+            review_words: Some(builder.add_text_field("review_words", words)),
+            reviews: Some(builder.add_text_field("reviews", STORED)),
             lon: builder.add_f64_field("lon", FAST | STORED),
             lat: builder.add_f64_field("lat", FAST | STORED),
             importance: builder.add_f64_field("importance", FAST),
@@ -239,6 +251,8 @@ impl Fields {
             areas: field("areas")?,
             area_words: field("area_words")?,
             couriers: schema.get_field("couriers").ok(),
+            review_words: schema.get_field("review_words").ok(),
+            reviews: schema.get_field("reviews").ok(),
             lon: field("lon")?,
             lat: field("lat")?,
             importance: field("importance")?,
@@ -314,6 +328,19 @@ impl IndexWriter {
             document.add_text(fields.area_words, &courier.name);
             if let Some(field) = fields.couriers {
                 document.add_text(field, serde_json::to_string(courier)?);
+            }
+        }
+        for review in entry.reviews.iter().take(MAX_REVIEWS) {
+            let trimmed = review.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let capped = cap_chars(trimmed, MAX_REVIEW_CHARS);
+            if let Some(field) = fields.review_words {
+                add_words(&mut document, field, capped);
+            }
+            if let Some(field) = fields.reviews {
+                document.add_text(field, capped);
             }
         }
         document.add_f64(fields.lon, entry.point[0]);
@@ -559,7 +586,10 @@ impl SearchIndex {
             .into_iter()
             .map(|((_, score, words), address)| {
                 let document: TantivyDocument = searcher.doc(address)?;
-                let hit = self.hit(&document, score)?;
+                let mut hit = self.hit(&document, score)?;
+                if !typed.is_empty() {
+                    hit.review_snippet = self.review_snippet(&document, &hit, typed, prefix);
+                }
                 let mistakes = document
                     .get_all(self.fields.names)
                     .filter_map(|name| name.as_str())
@@ -715,22 +745,25 @@ impl SearchIndex {
         Ok(nearest)
     }
 
-    /// Every word must match a name, a kind or an area. A short form such as "rd" also matches
-    /// the word written out, the last word may also be the start of a word, and longer words
-    /// may have one letter wrong.
+    /// Every word must match a name, a kind, an area or a review. A short form such as "rd" also
+    /// matches the word written out, the last word may also be the start of a word, and longer
+    /// words may have one letter wrong.
     fn text_query(&self, words: &[String], prefix: bool) -> BooleanQuery {
         let fields = self.fields;
-        let weighted = [
+        let mut weighted = vec![
             (fields.names, 3.0),
             (fields.kind_words, 1.5),
             (fields.area_words, 1.0),
         ];
+        if let Some(review_words) = fields.review_words {
+            weighted.push((review_words, 0.4));
+        }
         let mut all = Vec::with_capacity(words.len());
         for (position, word) in words.iter().enumerate() {
             let last = position + 1 == words.len();
             let mut any: Vec<(Occur, Box<dyn TantivyQuery>)> =
                 Vec::with_capacity(weighted.len() * 3);
-            for (field, weight) in weighted {
+            for &(field, weight) in &weighted {
                 let term = Term::from_field_text(field, word);
                 any.push((
                     Occur::Should,
@@ -776,6 +809,83 @@ impl SearchIndex {
         BooleanQuery::new(all)
     }
 
+    fn review_snippet(
+        &self,
+        document: &TantivyDocument,
+        hit: &Hit,
+        typed: &[String],
+        prefix: bool,
+    ) -> Option<ReviewSnippet> {
+        let reviews_field = self.fields.reviews?;
+        let reviews: Vec<&str> = document
+            .get_all(reviews_field)
+            .filter_map(|value| value.as_str())
+            .collect();
+        if reviews.is_empty() {
+            return None;
+        }
+        // Collect normalized words from the place's own non-review text.
+        let mut own_words: Vec<String> = Vec::new();
+        own_words.extend(normalise(&hit.name));
+        for name in document
+            .get_all(self.fields.names)
+            .filter_map(|value| value.as_str())
+        {
+            own_words.extend(normalise(name));
+        }
+        if let Some(kind) = hit.kind.as_deref().filter(|kind| !is_street(kind)) {
+            own_words.extend(normalise(&kind.replace('_', " ")));
+        }
+        for area in &hit.areas {
+            own_words.extend(normalise(area));
+        }
+        for courier in &hit.couriers {
+            own_words.extend(normalise(&courier.name));
+        }
+
+        let last_index = typed.len().saturating_sub(1);
+        let review_only: Vec<(usize, &str)> = typed
+            .iter()
+            .enumerate()
+            .filter(|(index, word)| {
+                let allow_prefix = prefix && *index == last_index;
+                !own_words
+                    .iter()
+                    .any(|token| token_matches(token, word, allow_prefix))
+            })
+            .map(|(index, word)| (index, word.as_str()))
+            .collect();
+
+        if review_only.is_empty() {
+            return None;
+        }
+
+        let mut mentions = 0_u32;
+        let mut best: Option<(usize, &str)> = None;
+        for review in reviews {
+            let tokens = normalise(review);
+            let matched_count = review_only
+                .iter()
+                .filter(|&&(index, word)| {
+                    let allow_prefix = prefix && index == last_index;
+                    tokens
+                        .iter()
+                        .any(|token| token_matches(token, word, allow_prefix))
+                })
+                .count();
+            if matched_count == 0 {
+                continue;
+            }
+            mentions += 1;
+            if best.is_none_or(|(best_count, _)| matched_count > best_count) {
+                best = Some((matched_count, review));
+            }
+        }
+        let (_, chosen) = best?;
+        let text = excerpt_around(chosen, &review_only, last_index, prefix, SNIPPET_CHARS);
+        Some(ReviewSnippet { text, mentions })
+    }
+
     fn hit(&self, document: &TantivyDocument, score: Score) -> anyhow::Result<Hit> {
         let fields = self.fields;
         let text = |field: Field| {
@@ -810,6 +920,7 @@ impl SearchIndex {
                     .filter_map(|value| serde_json::from_str(value.as_str()?).ok())
                     .collect()
             }),
+            review_snippet: None,
             score,
         })
     }
@@ -818,6 +929,104 @@ impl SearchIndex {
     pub fn tantivy(&self) -> &tantivy::Index {
         &self.index
     }
+}
+
+/// The most reviews indexed and stored for a single place.
+const MAX_REVIEWS: usize = 20;
+
+/// Maximum length in characters of each stored review text.
+const MAX_REVIEW_CHARS: usize = 500;
+
+/// Target maximum length in characters of a returned review snippet.
+const SNIPPET_CHARS: usize = 120;
+
+/// Truncates `text` to at most `max_chars` Unicode scalar values on a char boundary.
+fn cap_chars(text: &str, max_chars: usize) -> &str {
+    match text.char_indices().nth(max_chars) {
+        Some((byte_index, _)) => &text[..byte_index],
+        None => text,
+    }
+}
+
+fn token_matches(token: &str, query_word: &str, allow_prefix: bool) -> bool {
+    if token == query_word {
+        return true;
+    }
+    if allow_prefix && token.starts_with(query_word) {
+        return true;
+    }
+    if can_be_misspelt(query_word) && one_mistake(query_word, token) {
+        return true;
+    }
+    also_written(query_word)
+        .iter()
+        .any(|long| token == long.as_str())
+}
+
+/// Extracts a concise excerpt around the first matched word in `review`, trimmed cleanly to word
+/// boundaries with `…` when shortened.
+fn excerpt_around(
+    review: &str,
+    query_words: &[(usize, &str)],
+    last_index: usize,
+    prefix: bool,
+    max_chars: usize,
+) -> String {
+    let flat: String = review.split_whitespace().collect::<Vec<_>>().join(" ");
+    let total_chars = flat.chars().count();
+    if total_chars <= max_chars {
+        return flat;
+    }
+    // Find the character index of the first word matching any query term.
+    let mut char_pos = 0_usize;
+    let mut match_char = 0_usize;
+    for part in flat.split(' ') {
+        let matched = normalise(part).iter().any(|token| {
+            query_words.iter().any(|&(index, word)| {
+                let allow_prefix = prefix && index == last_index;
+                token_matches(token, word, allow_prefix)
+            })
+        });
+        if matched {
+            match_char = char_pos;
+            break;
+        }
+        char_pos += part.chars().count() + 1;
+    }
+    let chars: Vec<char> = flat.chars().collect();
+    let half = max_chars / 2;
+    let mut start = match_char.saturating_sub(half);
+    if start + max_chars > total_chars {
+        start = total_chars.saturating_sub(max_chars);
+    }
+    let mut end = (start + max_chars).min(total_chars);
+    // Trim cleanly to word boundaries.
+    if start > 0 {
+        while start < match_char && !chars[start].is_whitespace() {
+            start += 1;
+        }
+        while start < end && chars[start].is_whitespace() {
+            start += 1;
+        }
+    }
+    if end < total_chars {
+        while end > start && !chars[end - 1].is_whitespace() {
+            end -= 1;
+        }
+        while end > start && chars[end - 1].is_whitespace() {
+            end -= 1;
+        }
+    }
+    let slice: String = chars[start..end].iter().collect();
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    out.push_str(slice.trim());
+    if end < total_chars {
+        out.push('…');
+    }
+    out
 }
 
 /// How many more results than asked for are compared by their whole names.
