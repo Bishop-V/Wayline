@@ -87,5 +87,9 @@
   { "name": "vancouver-english-bay-bike-lane", "map": "19/49.28620/-123.14250" },
   { "name": "vancouver-coopers-park-greenway", "map": "18/49.27250/-123.11620" },
   { "name": "vancouver-dunsmuir-cambie", "map": "18.8/49.28095/-123.11205" },
-  { "name": "vancouver-marinaside-cres", "map": "19.0/49.27245/-123.12055" }
+  { "name": "vancouver-marinaside-cres", "map": "19.0/49.27245/-123.12055" },
+  { "name": "vancouver-beatty-smithe", "map": "19.4/49.27652/-123.11559" },
+  { "name": "vancouver-cambie-smithe", "map": "19.4/49.27715/-123.11655" },
+  { "name": "vancouver-granville-robson", "map": "19.6/49.28136/-123.11985" },
+  { "name": "vancouver-granville-robson-dark", "map": "19.6/49.28136/-123.11985", "dark": true }
 ]

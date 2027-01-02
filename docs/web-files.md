@@ -6,14 +6,14 @@ Most files start with a comment that says what they do. Tests are in [tests/](..
 
 | Working on | Files | Read first |
 | --- | --- | --- |
-| The page as a whole: what is open, and how the parts are joined | `main` (long: go in by function name), `address-bar` (history and links), `keyboard-shortcuts`, `ui` (buttons and icons), `tooltips`, `scroll-arrows` | [architecture](architecture.md), [keyboard](google-maps/accessibility-and-keyboard.md) |
+| The page as a whole: what is open, and how the parts are joined | `main` (long: go in by function name), `address-bar` (history and links), `load-failures` and `stale-build` (a part of the app that doesn’t arrive, such as after an update), `keyboard-shortcuts`, `ui` (buttons and icons), `tooltips`, `scroll-arrows` | [architecture](architecture.md), [keyboard](google-maps/accessibility-and-keyboard.md) |
 | Settings of a region and of a visitor | `region`, `region-time` (time zones), `language`, `distance-units`, `start-view` | [architecture](architecture.md) |
 | Search box and results | `search-panel`, `recent-searches`, `place-results` (rows), `cuisine-filter`, `address`, `map-links` (links to other maps pasted into a search box) | [search](google-maps/search.md) |
 | Finding and ranking places | `place-search`, `world-search`, `places` (the place list, and what a place is), `place-index-fields` (text and address matching), `server-geocode` | [search](google-maps/search.md) |
 | Asking the server | `server-api`, `server-area`, `live-connection` (a stream of vehicles), `time-limit` | [API](backend/api.md) |
 | Place pages | `place-detail` (builds the page), `place-tabs`, `place-cover`, `place-description`, `place-rows`, `place-hours`, `browse-hours`, `good-to-know`, `place-presentation`, `place-sheet` (phones), `place-refresh`, `osm-details` | [place pages](google-maps/place-pages.md) |
 | Countries, cities and neighbourhoods | `areas`, `admin-areas`, `locality-details`, `weather`, `area-weather` | [place pages](google-maps/place-pages.md) |
-| Photos | `place-media`, `place-photos`, `photo-viewer`, `photo-zoom`, `photo-map`, `preview-gallery`, `commons-file`, `commons-live`, `commons-upload`, `wikimedia-auth`, `panoramax` | [photos](commons-photos.md) |
+| Photos | `place-media`, `place-photos`, `photo-viewer`, `photo-zoom`, `photo-map`, `preview-gallery`, `commons-file`, `commons-live`, `commons-upload`, `uploaded-photos`, `wikimedia-auth`, `panoramax` | [photos](commons-photos.md) |
 | Reviews | `place-reviews`, `reviews`, `review-item`, `review-key`, `mangrove`, `mangrove-link` | [place pages](google-maps/place-pages.md) |
 | Suggesting edits and adding places | `contribute`, `place-editor`, `place-types`, `type-questions`, `hours-editor`, `phone`, `osm-api`, `osm-login`, `osm-logo`, `client-ids`, `report-turn` (the form for a wrong turn), `turn-reports` (what its note says, and the turns saved for later), `saved-turns` (the line that opens them) | [contributions](contributions.md) |
 | The full map editor | `editor/editor`, `editor/editor-map`, `editor/editor-layers`, `editor/editor-fields`, `editor/presets`, `editor/actions`, `editor/osm-graph`, `editor/osm-change`, `editor/loaded-tiles`, `editor/geometry`, `editor/validate` | [contributions](contributions.md) |

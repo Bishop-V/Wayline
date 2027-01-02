@@ -54,6 +54,12 @@ impl Frame {
             size: CIRCUMFERENCE * cos / across,
         }
     }
+    /// The latitude of the middle of the tile, in degrees.
+    pub fn latitude(self) -> f64 {
+        let across = f64::from(1_u32 << ZOOM);
+        let north = std::f64::consts::PI * (1.0 - 2.0 * (f64::from(self.y) + 0.5) / across);
+        north.sinh().atan().to_degrees()
+    }
     /// Metres from the middle of the tile, for a place in fractions of the world.
     pub fn metres(self, [x, y]: Point) -> Point {
         let across = f64::from(1_u32 << ZOOM);
@@ -119,6 +125,7 @@ impl Frame {
 
 /// Adds the streets of one unpacked basemap tile to what is around `frame`.
 pub fn read(ways: &mut Ways, frame: Frame, tile: &[u8], x: u32, y: u32) -> anyhow::Result<()> {
+    ways.latitude = frame.latitude();
     let across = f64::from(1_u32 << BASEMAP_ZOOM);
     for layer in layers(tile)? {
         if layer.name == b"pois" {
