@@ -107,6 +107,45 @@ fn footprint(width: f64, (curb, back): (Point, Point), curbs: &Curbs) -> Option<
     Some(vec![ring])
 }
 
+/// Every quarter metre of the first few metres of each lane that ends beside `curb` to `back`,
+/// counted from that end, with the way the lane runs there and how wide it is.
+fn ending_beside((curb, back): (Point, Point), lanes: &[Street]) -> Vec<(Point, Point, f64)> {
+    let mut out = Vec::new();
+    for lane in lanes {
+        for end in [false, true] {
+            let mut from_end: Line = lane.line.clone();
+            if end {
+                from_end.reverse();
+            }
+            let tip = from_end.first();
+            if tip.is_some_and(|&tip| nearest(tip, curb, back).1 <= JOINS) {
+                walk_in(&from_end, lane.width, &mut out);
+            }
+        }
+    }
+    out
+}
+
+/// Adds every quarter metre of the first three sidewalk widths of `line` to `out`.
+fn walk_in(line: &Line, width: f64, out: &mut Vec<(Point, Point, f64)>) {
+    let mut left = SIDEWALK * 3.0;
+    for s in line.windows(2) {
+        let span = sub(s[1], s[0]);
+        let Some(toward) = unit(span) else {
+            continue;
+        };
+        let mut gone = 0.0;
+        while gone <= length(span).min(left) {
+            out.push((along(s[0], toward, gone), toward, width));
+            gone += 0.25;
+        }
+        left -= length(span);
+        if left <= 0.0 {
+            break;
+        }
+    }
+}
+
 /// The stretch of curb taken by the lanes that end beside a lane crossing the sidewalk from
 /// `curb` to `back`, with that lane's own: along the curb from `curb`. Nothing where they need no
 /// more than it does.
@@ -122,41 +161,13 @@ fn shared(
     let half = |width: f64, toward: Point| width / 2.0 / cross(way, toward).abs().max(0.6);
     let own = half(width, unit(sub(back, curb))?);
     let mut stretch = [-own, own];
-    for lane in lanes {
-        let line = &lane.line;
-        for end in [false, true] {
-            let mut from_end: Line = line.clone();
-            if end {
-                from_end.reverse();
-            }
-            let Some(&tip) = from_end.first() else {
-                continue;
-            };
-            if nearest(tip, curb, back).1 > JOINS {
-                continue;
-            }
-            let mut left = SIDEWALK * 3.0;
-            for s in from_end.windows(2) {
-                let span = sub(s[1], s[0]);
-                let Some(toward) = unit(span) else {
-                    continue;
-                };
-                let mut gone = 0.0;
-                while gone <= length(span).min(left) {
-                    let from = sub(along(s[0], toward, gone), curb);
-                    // Only what of it lies over the sidewalk, or just behind.
-                    if (0.0..=deep + 0.3).contains(&dot(from, land)) {
-                        let reach = half(lane.width, toward);
-                        stretch[0] = stretch[0].min(dot(from, way) - reach);
-                        stretch[1] = stretch[1].max(dot(from, way) + reach);
-                    }
-                    gone += 0.25;
-                }
-                left -= length(span);
-                if left <= 0.0 {
-                    break;
-                }
-            }
+    for (at, toward, width) in ending_beside((curb, back), lanes) {
+        let from = sub(at, curb);
+        // Only what of it lies over the sidewalk, or just behind.
+        if (0.0..=deep + 0.3).contains(&dot(from, land)) {
+            let reach = half(width, toward);
+            stretch[0] = stretch[0].min(dot(from, way) - reach);
+            stretch[1] = stretch[1].max(dot(from, way) + reach);
         }
     }
     (stretch[0] < -own - WIDER || stretch[1] > own + WIDER).then_some(stretch)
