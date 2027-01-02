@@ -1,4 +1,6 @@
 import './style.css';
+// Watches for parts of the app that don't arrive.
+import './load-failures';
 import { setupScrollArrows } from './scroll-arrows';
 
 import region from '../config/region.json';
@@ -307,6 +309,7 @@ const savedLists = savedListsView({
   syncMode: () => listsSynced,
   panel: byId('saved-lists'),
   status: savedStatus,
+  note: byId('saved-note'),
   open: (place) => void selectPlace(place, true, undefined, true, savedPlaceDetails),
   changed() {
     pushSavedPins();

@@ -3,6 +3,7 @@
 
 use crate::{
     Crossing, Footing, Line, Point, SIDEWALK, Shape, Street, Ways,
+    junction::{once, same_course},
     plane::{
         Cutter, Measured, Near, along, area, boxed, cross, crossing_at, difference, dot, grow,
         intersection, length, line_length, nearest, start, stroke, sub, union, unit,
@@ -768,6 +769,10 @@ fn join(mut pieces: Vec<Piece>, road: &Cutter) -> Vec<Piece> {
 
 /// Ends of two crosswalks closer than this make their paint run into each other at a corner.
 const APART: f64 = 3.6;
+/// Paint touches when each line is this near to meeting the other, a little over half its width,
+/// or up to so far past it.
+const TOUCH: f64 = 1.3;
+const PAST: f64 = 2.0;
 /// A crossing this close along a bike path is the path's own.
 const BESIDE: f64 = 2.5;
 
@@ -815,6 +820,54 @@ fn step_aside(line: &mut Line, step: Point) {
     }
 }
 
+/// Whether the paint of two crosswalks crosses near an end of both.
+fn collide(a: &Line, b: &Line) -> bool {
+    let ends = |line: &Line| {
+        let n = line.len();
+        [(0, 1), (n - 1, n - 2)]
+            .map(|(end, before)| Some((line[end], unit(sub(line[end], line[before]))?)))
+    };
+    ends(a).into_iter().flatten().any(|(p, d)| {
+        ends(b).into_iter().flatten().any(|(q, e)| {
+            let turn = cross(d, e);
+            // How far on from each end the other is.
+            let on = cross(sub(q, p), e) / turn;
+            let over = cross(sub(q, p), d) / turn;
+            let near = |gap: f64| (-PAST..TOUCH).contains(&gap);
+            turn.abs() > 0.8 && near(on) && near(over)
+        })
+    })
+}
+
+/// Steps apart the crosswalks whose paint would cross at a corner. Their mapped ends can be well
+/// apart, and still meet once each is drawn out to the curb.
+fn part_painted(pieces: &mut [Piece], road: &Cutter) {
+    let drawn: Vec<Option<Line>> = pieces
+        .iter()
+        .map(|piece| {
+            let walked = piece.walked && piece.line.len() >= 2;
+            let parts = walked.then(|| painted(&piece.line, piece.kerbs, [false; 2], road))?;
+            parts.into_iter().find(|part| part.len() >= 2)
+        })
+        .collect();
+    let mut steps = vec![[0.0, 0.0]; pieces.len()];
+    for (one, a) in drawn.iter().enumerate() {
+        for (other, b) in drawn.iter().enumerate() {
+            let (Some(a), Some(b)) = (a, b) else { continue };
+            if one != other
+                && collide(a, b)
+                && let Some(step) = aside(a, b)
+                && length(step) > length(steps[one])
+            {
+                steps[one] = step;
+            }
+        }
+    }
+    for (piece, step) in pieces.iter_mut().zip(steps) {
+        step_aside(&mut piece.line, step);
+    }
+}
+
 /// The mapped crosswalks, and one wherever a path or sidewalk goes over a street with none mapped
 /// near.
 pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Crossing> {
@@ -836,13 +889,17 @@ pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Cros
         } else {
             &mut taken
         };
-        let twice = filed.nearest(middle, TWICE).is_some();
+        // One that only crosses it there is another, as the diagonals of a junction are.
+        let twice = filed
+            .around(middle, TWICE)
+            .any(|(a, b, _)| same_course(&piece.line, &vec![*a, *b], TWICE));
         if !twice {
             filed.add_line(&piece.line, 0);
         }
         !twice
     });
-    let pieces = join(pieces, road);
+    let mut pieces = join(pieces, road);
+    part_painted(&mut pieces, road);
     let goes_on = |piece: &Piece, end: Point| {
         let others = pieces.iter().filter(|other| other.line != piece.line);
         others
@@ -862,6 +919,7 @@ pub(crate) fn crossings(ways: &Ways, mapped: &Mapped, road: &Cutter) -> Vec<Cros
             });
         }
     }
+    let mut out = once(out);
     let sidewalks = ways.sidewalks.iter().map(|walk| &walk.line);
     let on_foot = ways.paths.iter().filter(|path| {
         // Bike paths go over streets with their own line.

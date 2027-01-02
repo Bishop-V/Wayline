@@ -6,7 +6,7 @@ Most files start with a comment that says what they do. Tests are in [tests/](..
 
 | Working on | Files | Read first |
 | --- | --- | --- |
-| The page as a whole: what is open, and how the parts are joined | `main` (long: go in by function name), `address-bar` (history and links), `keyboard-shortcuts`, `ui` (buttons and icons), `tooltips`, `scroll-arrows` | [architecture](architecture.md), [keyboard](google-maps/accessibility-and-keyboard.md) |
+| The page as a whole: what is open, and how the parts are joined | `main` (long: go in by function name), `address-bar` (history and links), `load-failures` and `stale-build` (a part of the app that doesn’t arrive, such as after an update), `keyboard-shortcuts`, `ui` (buttons and icons), `tooltips`, `scroll-arrows` | [architecture](architecture.md), [keyboard](google-maps/accessibility-and-keyboard.md) |
 | Settings of a region and of a visitor | `region`, `region-time` (time zones), `language`, `distance-units`, `start-view` | [architecture](architecture.md) |
 | Search box and results | `search-panel`, `recent-searches`, `place-results` (rows), `cuisine-filter`, `address`, `map-links` (links to other maps pasted into a search box) | [search](google-maps/search.md) |
 | Finding and ranking places | `place-search`, `world-search`, `places` (the place list, and what a place is), `place-index-fields` (text and address matching), `server-geocode` | [search](google-maps/search.md) |
