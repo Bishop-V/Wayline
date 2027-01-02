@@ -14,6 +14,9 @@ export type MapMenuActions = {
   whatsHere(point: Point, place?: Place): void;
   searchNearby(spot: Place): void;
   print(): void;
+  /** Whether "Where I parked" has a pin already, which saving moves. */
+  parkingSet?: boolean;
+  saveParking(point: Point): void;
   addPlace(point: Point): void;
   editMap?(point: Point): void;
   reportProblem(point: Point, place?: Place): void;
@@ -34,6 +37,7 @@ export function mapMenuItems(point: Point, coordinates: string, spot: Place, pla
     { label: 'Directions to here', run: () => actions.directionsTo(spot) },
     { label: 'What’s here?', run: () => actions.whatsHere(point, place) },
     { label: 'Search nearby', run: () => actions.searchNearby(spot) },
+    { label: actions.parkingSet ? 'Move parking here' : 'Save parking here', run: () => actions.saveParking(point) },
     { label: 'Print', run: () => actions.print() },
     { label: 'Add a missing place', run: () => actions.addPlace(point) },
     ...(actions.editMap ? [{ label: 'Edit the map here', run: () => actions.editMap!(point) }] : []),

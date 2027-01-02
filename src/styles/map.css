@@ -86,6 +86,7 @@
 .dropped-pin-actions .dropped-pin-directions { background: color-mix(in srgb, var(--detail-icon) 18%, var(--panel)); color: var(--detail-icon); }
 .dropped-pin-actions .lucide, .dropped-pin-close .lucide { width: 16px; height: 16px; }
 .dropped-pin-close { margin-inline-start: -0.35rem; }
+#parking-since { font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) {
   .dropped-pin { bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 5.75rem + var(--travel-time-room, 0px)); }
 }

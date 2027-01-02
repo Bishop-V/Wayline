@@ -227,6 +227,8 @@
   color: var(--ink);
   font-weight: 500;
 }
+.nav-arrival-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-inline: auto 0; }
+.nav-arrival-info[hidden] + .nav-arrival-actions { margin-inline: auto; }
 .nav-walk-button {
   display: inline-flex;
   align-items: center;
@@ -240,6 +242,7 @@
   font-weight: 600;
 }
 .nav-walk-button .lucide { width: 16px; height: 16px; color: inherit; }
+.nav-park-button { border: 1px solid var(--border); background: var(--panel); color: var(--ink); }
 
 .arrival-entrance-marker {
   display: block;

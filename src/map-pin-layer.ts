@@ -602,6 +602,7 @@ export function mapPinLayer(
     setResults: placement.setResults,
     select: placement.select,
     setSaved: placement.setSaved,
+    setReserved: placement.setReserved,
     setTransit(on: boolean) {
       if (transit === on) return;
       transit = on;

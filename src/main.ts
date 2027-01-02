@@ -30,7 +30,7 @@ import { createSharing, formatPoint, placeLink } from './share';
 import { formatCoordinates } from './map-measure';
 import { createMeasureTool } from './measure-tool';
 import { createDroppedPin } from './dropped-pin';
-import { saveJourney } from './route-gpx';
+import { hasParking, isParkedPlace, startParking } from './parking-start';
 import { createTripClock } from './trip-clock';
 import type { TimeZones } from './trip-clock';
 import { setupPlaceSheet } from './place-sheet';
@@ -279,6 +279,26 @@ let nearbySearchArea: NearbySearchArea | undefined;
 let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: string } | undefined;
 let routeAlongPins: Place[] = [];
 let mapView: MapView | undefined;
+// "Where I parked" (parking.ts): set only by hand, and kept in this browser.
+const parking = startParking(byId('parking-card'), byId('open-parking'), {
+  map: () => mapView,
+  focusMap: () => focusMap(),
+  use24h: () => clock24h,
+  opening() {
+    clearForMapCard();
+    mapView?.clearMark();
+  },
+  walkThere(place) {
+    setMode('WALK');
+    void openDirections(place);
+    // The card's button is gone. Unless directions took the focus to ask for a start, it goes to the Walk choice.
+    if (!routeForm.contains(document.activeElement)) routeForm.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.focus();
+  },
+  navigating: () => document.documentElement.classList.contains('navigating'),
+  pointing: () => measure.active || document.documentElement.classList.contains('picking') || contextMenu.swallowsClick(),
+  status: (text) => showMapStatus(text, { dismissible: true, autoHideMs: 4000 }),
+});
+byId('open-parking').addEventListener('click', () => closeMapMenu(parking.show));
 const whereabouts = createDeviceLocation({ map: () => mapView });
 /** How the lists are kept in step with the signed-in account's home server. */
 let listsSynced: SyncMode = 'off';
@@ -491,7 +511,7 @@ function syncResultPins() {
 function switchView(next: View, openPanel = true) {
   if (draftingSearch) updateBrowse();
   closeNearbyChooser();
-  droppedPin.dismiss();
+  dismissMapCards();
   const changed = next !== view;
   if (changed) {
     if (view === 'trip') vehicleTrips.stop();
@@ -675,7 +695,7 @@ function placeEditorHooks(): EditorHooks {
     },
     beforeStart: () => {
       if (mapMenu.open) closeMapMenu();
-      droppedPin.dismiss();
+      dismissMapCards();
     },
   };
 }
@@ -699,17 +719,28 @@ onMovePlace((place, feature) => {
     { feature, name: place.name, point: place.point }));
 });
 
-function showDroppedPin(place: Place, fly: boolean) {
+/** Closes the cards over the map: the dropped pin's and the parked car's. */
+function dismissMapCards() {
+  droppedPin.dismiss();
+  parking.dismiss();
+}
+
+/** Sets the side panel and the other cards aside, to make room for a card over the map. */
+function clearForMapCard() {
   measure.stop();
   cancelPlaceSelection();
   clearAreaTrail();
-  droppedPin.dismiss();
+  dismissMapCards();
   if (view !== 'explore') switchView('explore', !isPanelCollapsed());
   selected = undefined;
   byId('place-detail').hidden = true;
   searchPanel.syncSelection();
   if (!hasFullResults() && !isPanelCollapsed()) closeSearchPanel();
   else syncSearchPanelToggle();
+}
+
+function showDroppedPin(place: Place, fly: boolean) {
+  clearForMapCard();
   droppedPin.show(place, fly);
 }
 
@@ -719,7 +750,7 @@ const contextMenu = createContextMenu(byId('map').parentElement!, (restoreFocus)
 const coarsePointer = matchMedia('(pointer: coarse)');
 const measure = createMeasureTool(byId('measure-panel'), {
   map: () => mapView,
-  beforeStart: () => droppedPin.dismiss(),
+  beforeStart: () => dismissMapCards(),
   focusMap: () => focusMap(),
   touch: () => coarsePointer.matches,
 });
@@ -829,7 +860,7 @@ function directionsToHere(place: Place) {
 
 /** Google's "Search nearby": the search box searches around this spot, with categories to pick from. */
 function searchNearbySpot(place: Place) {
-  droppedPin.dismiss();
+  dismissMapCards();
   if (view !== 'explore') switchView('explore');
   if (isPanelCollapsed()) setPanelOpen(true);
   closeNearbyChooser();
@@ -923,6 +954,8 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
     addPlace: addMissingPlaceAt,
     ...(fullEditorEnabled ? { editMap: (at: Point) => openMapEditor(at) } : {}),
     reportProblem,
+    parkingSet: hasParking(),
+    saveParking: parking.save,
     measure: measure.active
       ? { extend: (at: Point) => measure.extend(at), clear: () => measure.stop(true) }
       : { start: (at: Point) => measure.start(at) },
@@ -1051,7 +1084,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
       if (quick) photos = quick;
       else latePhotos = live;
     }
-    droppedPin.dismiss();
+    dismissMapCards();
     if (view === 'explore' && hasFullResults() && (hasSeparatePlacePane() || !visiblePlaceDetail())) {
       resultsScrollBeforeDetail = resultsList.scrollTop;
     }
@@ -1131,7 +1164,7 @@ async function openSharedPlace(fly = true) {
 /** The panel on screen now, as the address describes it. */
 function currentPanel(): AddressPanel {
   if (view === 'route') {
-    const link = directionsLink();
+    const link = routeStops.sides().some((side) => isParkedPlace(endpoints[side])) ? undefined : directionsLink();
     return link ? { kind: 'directions', route: new URL(link).hash.slice(1) } : { kind: 'directions' };
   }
   // A collapsed side panel still has its place or list open, as in Google Maps, so the address keeps it.
@@ -1160,7 +1193,7 @@ async function showAddressPanel(panel: AddressPanel, fly: boolean) {
       openView(panel.list);
       return;
     case 'search': {
-      droppedPin.dismiss();
+      dismissMapCards();
       if (view !== 'explore') switchView('explore');
       const showing = hasFullResults() ? submittedSearch ?? browseText(activeBrowse) : '';
       if (showing && panelKey({ kind: 'search', query: showing }) === panelKey(panel)) {
@@ -1172,7 +1205,7 @@ async function showAddressPanel(panel: AddressPanel, fly: boolean) {
       return;
     }
     default:
-      droppedPin.dismiss();
+      dismissMapCards();
       if (view === 'explore' && !hasFullResults() && visiblePlaceDetail()) closePlaceDetail(false);
       else clearSearchAndClosePanel();
   }
@@ -1663,7 +1696,10 @@ const directions = createDirectionsPanel(byId('view-route'), {
   geocode: (query, center, signal) => geocodeEverywhere(query, center, signal).all,
   coverageProblem,
   planRoute,
-  saveJourney: (journey, currentMode) => saveJourney(journey, currentMode, transitCredit),
+  // The GPX writer loads with the first download, so it isn't part of starting up.
+  saveJourney: (journey, currentMode) => void import('./route-gpx').then(
+    ({ saveJourney }) => saveJourney(journey, currentMode, transitCredit),
+    () => showMapStatus('Couldn’t save the route. Check your connection.', { dismissible: true, autoHideMs: 6000 })),
   searchNear: (place, search) => searchNearPlace(place, search, destinationReach),
   share: (button) => void shareDirections(button),
   tripLink: () => directionsLink(true),
@@ -2131,7 +2167,7 @@ byId('search-form').addEventListener('submit', (event) => {
   dismissSearchExtras();
   liveSearchMatches.replaceChildren();
   searchBeforePlace = undefined;
-  droppedPin.dismiss();
+  dismissMapCards();
   clearAreaTrail();
   const inPlace = link && linkQuery(link);
   if (inPlace) searchInput.value = inPlace;
@@ -2198,7 +2234,7 @@ addPlaceButton.hidden = !addPlacesEnabled;
 addPlaceButton.addEventListener('click', () => addMissingPlace());
 byId('reset-map').addEventListener('click', () => {
   closeMapMenu();
-  droppedPin.dismiss();
+  dismissMapCards();
   mapView?.reset();
 });
 // The transit view names its bus stops unless the person turns that off; the choice is remembered.
@@ -2334,6 +2370,10 @@ window.addEventListener('keydown', (event) => {
     if (measure.active) {
       event.preventDefault();
       measure.stop(true);
+    }
+    else if (parking.active) {
+      event.preventDefault();
+      parking.dismiss(true);
     }
     else if (droppedPin.active) {
       event.preventDefault();
@@ -2511,6 +2551,7 @@ async function startMap() {
   syncResultPins();
   syncSearchArea();
   mapView.setLocation(whereabouts.point());
+  parking.draw();
   if (view === 'route' && activeJourney) drawJourneyOnMap();
   else {
     if (selectedArea) mapView.showArea(selectedArea);

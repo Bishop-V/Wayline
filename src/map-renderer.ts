@@ -67,6 +67,8 @@ export interface MapView {
   setSearchArea(area?: Polygon): void;
   setIndoor(plan?: IndoorPlan): void;
   setLocation(point?: Point): void;
+  /** The "Where I parked" pin; without a point it goes away. A tap calls `tap`, and false makes it a tap on the map. */
+  setParking?(point: Point | undefined, tap: () => boolean): void;
   centerOn(point: Point): void;
   /**
    * Leaves the map where it is when a point is already in the part the side panels leave uncovered, and otherwise

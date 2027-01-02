@@ -18,7 +18,9 @@ import {
 import type { LonLat, NavInstruction, NavTrip, OsrmRoute } from './navigation-core';
 import { simulationSpeed } from './navigation-start';
 import { notesEnabled } from './osm-api';
+import { onParkingChange, readParking, saveParkingHere } from './parking';
 import type { Place } from './places';
+import { showMapStatus } from './region';
 import { followRoadAlerts } from './road-alerts';
 import { createRouteSearchPanel } from './route-search';
 import { nearestTurn, saveTurn, turnsAround } from './turn-reports';
@@ -103,6 +105,52 @@ function durationText(seconds: number) {
   return minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min';
 }
 
+const savedSpotWords = {
+  saved: 'Parking spot saved in this browser.',
+  unlocated: 'Couldn’t find where you are, so no parking spot was saved.',
+  unkept: 'This browser couldn’t keep your parking spot.',
+};
+
+/** Where to ask for the device's position. A simulated journey has none, so it answers with `lastSeen`. */
+function positionSource(lastSeen: () => LonLat) {
+  if (!simulationSpeed()) return navigator.geolocation;
+  return {
+    getCurrentPosition(found: PositionCallback) {
+      const [longitude, latitude] = lastSeen();
+      found({ coords: { longitude, latitude } } as GeolocationPosition);
+    },
+  };
+}
+
+/** "Save parking spot", beside "Walk from here". `dispose` stops it following the pin. */
+function parkingButton(lastSeen: () => LonLat, say: (words: string) => void) {
+  const button = element('button', 'nav-walk-button nav-park-button');
+  button.type = 'button';
+  button.hidden = true;
+  const text = element('span', '', 'Save parking spot');
+  button.append(icon('circle-parking'), text);
+  /** When this button saved the pin, to say so for as long as that pin is the one kept. */
+  let savedAt: number | undefined;
+  let locating = false;
+  function sync() {
+    button.setAttribute('aria-disabled', String(locating));
+    const kept = savedAt !== undefined && readParking()?.at === savedAt;
+    text.textContent = locating ? 'Finding you…' : kept ? 'Parking saved' : 'Save parking spot';
+  }
+  async function save() {
+    if (locating) return;
+    locating = true;
+    sync();
+    const result = await saveParkingHere(positionSource(lastSeen));
+    locating = false;
+    if (result === 'saved') savedAt = readParking()?.at;
+    sync();
+    if (result !== 'superseded') say(savedSpotWords[result]);
+  }
+  button.addEventListener('click', () => void save());
+  return { button, dispose: onParkingChange(sync) };
+}
+
 /** True when this browser can follow a route: it needs a location source and a Valhalla route. */
 export function stopNavigation() {
   active?.stop();
@@ -122,6 +170,8 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   let legOffset = 0;
   let strikes = 0;
   let currentPoint: LonLat = trip.points[0];
+  /** Where the location last was, before it was snapped to the route: where a car would be left. */
+  let fixPoint: LonLat | undefined;
   let currentHeading: number | undefined;
   let follow = true;
   let heard = readSound();
@@ -197,7 +247,12 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   walkFromHere.type = 'button';
   walkFromHere.append(icon('footprints'), element('span', '', 'Walk from here'));
   walkFromHere.hidden = true;
-  arrivalCard.append(arrivalInfo, walkFromHere);
+  const saveSpot = parkingButton(() => fixPoint ?? currentPoint,
+    // The answer can come after guidance has closed.
+    (words) => overlay.isConnected ? showNotice(words, 5) : showMapStatus(words, { dismissible: true, autoHideMs: 6000 }));
+  const arrivalActions = element('span', 'nav-arrival-actions');
+  arrivalActions.append(walkFromHere, saveSpot.button);
+  arrivalCard.append(arrivalInfo, arrivalActions);
   const footer = element('div', 'nav-footer');
   const summary = element('div', 'nav-summary');
   const arrival = element('strong', 'nav-arrival');
@@ -335,22 +390,21 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   }
 
   function syncArrivalCard(remainingMetres: number) {
-    if (!hasArrivalData(arrivalData)) {
-      arrivalCard.hidden = true;
-      walkFromHere.hidden = true;
-      return;
-    }
+    const known = hasArrivalData(arrivalData) ? arrivalData : undefined;
     const parts: string[] = [];
-    if (arrivalData.entrances.length) {
-      parts.push(arrivalData.entrances.some((entry) => entry.kind === 'main') ? 'Main entrance highlighted' : 'Entrance highlighted');
+    if (known?.entrances.length) {
+      parts.push(known.entrances.some((entry) => entry.kind === 'main') ? 'Main entrance highlighted' : 'Entrance highlighted');
     }
-    if (mode === 'CAR' && arrivalData.parking.length) {
-      const lot = arrivalData.parking[0];
+    if (mode === 'CAR' && known?.parking.length) {
+      const lot = known.parking[0];
       parts.push(lot.name ? `Parking: ${lot.name} (${formatRoundedDistance(lot.distanceMetres)})` : `Public parking ${formatRoundedDistance(lot.distanceMetres)} away`);
     }
     arrivalInfo.textContent = parts.join(' · ');
-    walkFromHere.hidden = !(mode === 'CAR' && (finished || remainingMetres <= 120));
-    arrivalCard.hidden = !parts.length && walkFromHere.hidden;
+    arrivalInfo.hidden = !parts.length;
+    walkFromHere.hidden = !(known && mode === 'CAR' && (finished || remainingMetres <= 120));
+    // Offered beside "Walk from here", and when a drive ends with nothing known about the door.
+    saveSpot.button.hidden = !(mode === 'CAR' && (finished || !walkFromHere.hidden));
+    arrivalCard.hidden = !parts.length && walkFromHere.hidden && saveSpot.button.hidden;
   }
 
   function clearArrival() {
@@ -360,6 +414,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     arrivalData = undefined;
     arrivalCard.hidden = true;
     walkFromHere.hidden = true;
+    saveSpot.button.hidden = true;
     host.map()?.setArrival?.(undefined);
   }
 
@@ -590,6 +645,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   function update(fix: Fix) {
     if (finished) return;
     lastFix = Date.now();
+    fixPoint = fix.point;
     const position = locate(trip, fix.point, along);
     const check = offRouteCheck(strikes, position.offRoute, fix.accuracy, offRouteMetres[mode]);
     strikes = check.strikes;
@@ -642,6 +698,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   function stop(notifyHost = true) {
     if (!overlay.isConnected) return;
     finished = true;
+    saveSpot.dispose();
     alongPanel.clear();
     clearArrival();
     stopWatching();

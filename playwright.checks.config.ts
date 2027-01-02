@@ -20,7 +20,7 @@ const otherEngines = [
 
 export default defineConfig({
   testDir: './tests/visual',
-  testMatch: ['checks.spec.ts', 'directions.spec.ts', 'accessibility.spec.ts', 'place-sheet.spec.ts'],
+  testMatch: ['checks.spec.ts', 'directions.spec.ts', 'accessibility.spec.ts', 'place-sheet.spec.ts', 'parking.spec.ts'],
   timeout: 30_000,
   expect: { timeout: 10_000 },
   workers: 2,

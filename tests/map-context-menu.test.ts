@@ -186,13 +186,13 @@ test('every item in the map menu acts on the spot that was clicked', () => {
   const actions = {
     copyCoordinates: record('copy'), share: record('share'), directionsFrom: record('from'), directionsTo: record('to'),
     whatsHere: record('whatsHere'), searchNearby: record('nearby'), print: record('print'), addPlace: record('add'),
-    editMap: record('edit'), reportProblem: record('report'), measure: { start: record('measure') },
+    editMap: record('edit'), saveParking: record('park'), reportProblem: record('report'), measure: { start: record('measure') },
   };
   const items = menus.mapMenuItems(point, '51.079000, -114.110000', spot, undefined, actions);
   for (const item of items) item.run();
   assert.deepEqual(calls, [
     ['copy', '51.079000, -114.110000'], ['share', spot], ['from', spot], ['to', spot], ['whatsHere', point], ['nearby', spot],
-    ['print', undefined], ['add', point], ['edit', point], ['report', point], ['measure', point],
+    ['park', point], ['print', undefined], ['add', point], ['edit', point], ['report', point], ['measure', point],
   ]);
 
   // With a measurement open, the last items add this spot to it or clear it.
