@@ -404,22 +404,39 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     });
   }
 
+  /**
+   * Puts `rows` in the list, leaving each that still says the same where it is. A press that has started on a row is
+   * lost when the row is replaced before it ends, and results arrive again while people are tapping them.
+   */
+  function updateRows(list: HTMLElement, rows: HTMLElement[]) {
+    rows.forEach((row, index) => {
+      row.dataset.shown = row.innerHTML;
+      const old = list.children[index] as HTMLElement | undefined;
+      if (!old) list.append(row);
+      else if (old.dataset.shown !== row.dataset.shown) old.replaceWith(row);
+    });
+    while (list.children.length > rows.length) list.lastElementChild!.remove();
+  }
+
   function displayLiveMatches(result: Place[], searches: string[] = []) {
     const list = host.liveSearchMatches;
     const typed = host.searchInput.value.trim();
     const focused = document.activeElement;
-    const focusedSearch = focused instanceof HTMLButtonElement && list.contains(focused) ? focused.dataset.search : undefined;
-    renderSuggestions(list, result.slice(0, liveMatchLimit - searches.length), host.selectSearchResult, host.biasPoint(), typed);
+    const held = focused instanceof HTMLButtonElement && list.contains(focused) ? focused.dataset : undefined;
+    const next = element('ul');
+    renderSuggestions(next, result.slice(0, liveMatchLimit - searches.length), host.selectSearchResult, host.biasPoint(), typed);
     // Searches come before places, as picking "coffee" is likelier than any one café with the word in its name.
-    list.prepend(...searches.map((search) => {
+    next.prepend(...searches.map((search) => {
       const row = element('li');
       const button = resultRow(icon('search'), search, undefined, () => host.searchFor(search), undefined, typed);
       button.dataset.search = search;
       row.append(button);
       return row;
     }));
-    if (focusedSearch) {
-      [...list.querySelectorAll('button')].find(({ dataset }) => dataset.search === focusedSearch)?.focus({ preventScroll: true });
+    updateRows(list, [...next.children] as HTMLElement[]);
+    if (held && !list.contains(document.activeElement)) {
+      [...list.querySelectorAll('button')]
+        .find(({ dataset }) => dataset.placeKey === held.placeKey && dataset.search === held.search)?.focus({ preventScroll: true });
     }
     host.liveSearchCredit.hidden = !result.some((place) => place.source === 'world');
     host.syncSearchExtras();
