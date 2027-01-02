@@ -23,13 +23,14 @@ async function onScreen(page: Page, locator: Locator) {
 
 /**
  * Counts the pixels of one colour that the map canvas draws, with everything else on the page hidden, in the whole
- * window or in one element's box. `slack` is how far off each channel may be.
+ * window or in one element's box. `slack` is how far off each channel may be. They are the page's own pixels, or with
+ * `scale: 'device'` the screen's, which a thin line needs: shrinking the picture blends it into what is around it.
  */
-async function mapPixels(page: Page, colour: string, within?: Locator, slack = 2) {
+async function mapPixels(page: Page, colour: string, within?: Locator, slack = 2, scale: 'css' | 'device' = 'css') {
   const box = await within?.boundingBox();
   if (within && !box) return 0;
   const shot = await page.screenshot({
-    scale: 'css', ...(box ? { clip: box } : {}),
+    scale, ...(box ? { clip: box } : {}),
     style: 'body * { visibility: hidden !important } canvas.maplibregl-canvas { visibility: visible !important }',
   });
   return page.evaluate(async ({ png, colour, slack }) => {
@@ -55,19 +56,11 @@ const scale = (page: Page) => page.locator('#map-scale').evaluate((node) =>
   `${node.textContent} ${Math.round(node.firstElementChild!.getBoundingClientRect().width)}`);
 
 test('main roads between towns show on the zoomed-out map', async ({ page }) => {
-  page.on('console', (message) => console.log('DIAG console', message.type(), message.text().slice(0, 300)));
-  page.on('pageerror', (error) => console.log('DIAG pageerror', String(error).slice(0, 300)));
-  page.on('response', (response) => { if (response.url().includes('main-roads')) console.log('DIAG response', response.status(), response.url().split('/').pop(), response.request().headers().range); });
   // The demo basemap is blank, so these can only come from the server's main roads file.
   for (const zoom of [5, 6, 7]) {
     await openTown(page, `${zoom}/0.3/0`);
-    await page.waitForTimeout(3000);
-    for (const slack of [24, 60, 100]) console.log('DIAG count', zoom, slack, await mapPixels(page, mapPalette('light').highway, undefined, slack));
-    const shot = await page.screenshot({ scale: 'css', style: 'body * { visibility: hidden !important } canvas.maplibregl-canvas { visibility: visible !important }' });
-    console.log('DIAG png', zoom, shot.toString('base64'));
-    console.log('DIAG colour', mapPalette('light').highway, await page.evaluate(() => JSON.stringify([window.devicePixelRatio, document.querySelector('canvas.maplibregl-canvas')?.getBoundingClientRect(), (document.querySelector('canvas.maplibregl-canvas') as HTMLCanvasElement).width])));
     // The line is so thin here that its edges blend into the land, hence the wider match.
-    await expect.poll(() => mapPixels(page, mapPalette('light').highway, undefined, 24), { message: `a highway at zoom ${zoom}` })
+    await expect.poll(() => mapPixels(page, mapPalette('light').highway, undefined, 24, 'device'), { message: `a highway at zoom ${zoom}` })
       .toBeGreaterThan(150);
   }
 });

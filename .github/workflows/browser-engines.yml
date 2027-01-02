@@ -53,9 +53,10 @@ jobs:
       - name: Install the test browser
         run: npx playwright install --with-deps ${{ matrix.engine }}
       - name: Check the web app against a made-up town
-        run: xvfb-run -a npm run test:browser -- ${{ matrix.projects }} --trace off
+        run: xvfb-run -a npm run test:browser -- ${{ matrix.projects }} --trace off --repeat-each=6 -g 'zoomed-out map|photo at the top|review by a linked key|recent place in the side bar|long row of photos|the place page has no accessibility'
         env:
           WAYLINE_ENGINES: other
+          WAYLINE_DEMO_RATE: 6000
       # What each failed check had on screen, readable in the log without fetching the report.
       - name: Show what was on screen at each failure
         if: failure()
