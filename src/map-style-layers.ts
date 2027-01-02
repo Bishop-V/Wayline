@@ -103,6 +103,18 @@ export function styleShieldLayer(layer: SymbolLayerSpecification): void {
   };
 }
 
+/**
+ * The basemap numbers no road below zoom 7, so at province zoom the shields come from the main roads archive, lowest
+ * numbers first. An archive built before it carried route numbers has none.
+ */
+export function provinceShieldLayer(shields: SymbolLayerSpecification, source: string): SymbolLayerSpecification {
+  return {
+    ...shields, id: 'roads_shields_province', source, 'source-layer': 'shields', minzoom: 6, maxzoom: 7,
+    filter: ['all', ['has', 'shield_text'], hasDigit],
+    layout: { ...shields.layout, 'symbol-sort-key': ['to-number', ['get', 'shield_text'], 1000] },
+  };
+}
+
 /** Places larger metro cities ahead of smaller suburban townships at regional zooms. */
 export function localitySortKey(): ExpressionSpecification {
   return ['case',

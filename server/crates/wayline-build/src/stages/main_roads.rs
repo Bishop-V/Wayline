@@ -4,12 +4,13 @@
 //!
 //! It follows the previous Node implementation: motorways and trunk roads
 //! from zoom 3, primary roads from 7, up to zoom 8, in a `roads` layer with the basemap's
-//! `kind` and `kind_detail`. Ways of one class that share an end are joined first, so a highway
+//! `kind` and `kind_detail`. The basemap numbers no road below zoom 7, so the zoom 6 tiles also
+//! hold a `shields` layer: the numbered motorways and trunk roads with their `shield_text`. Ways of one class that share an end are joined first, so a highway
 //! split into hundreds of ways simplifies as a few long lines. It reads the extract itself, so
 //! no outside program is needed.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -42,6 +43,8 @@ pub const MAIN_ROAD_CLASSES: [(&str, u8); 4] = [
     ("primary", 7),
     ("primary_street", 7),
 ];
+/// The one zoom whose tiles carry route numbers.
+const SHIELD_ZOOM: u8 = 6;
 const PRIMARY: usize = 2;
 const PRIMARY_STREET: usize = 3;
 /// The archive's zooms.
@@ -108,7 +111,7 @@ impl Stage for MainRoads {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn prepare(&self, context: &Context) -> anyhow::Result<()> {
@@ -156,7 +159,11 @@ impl Stage for MainRoads {
             copy_archive(&input, &output)?;
             return Ok(());
         }
-        let ways = read_ways(&input)?;
+        let (ways, numbered) = read_ways(&input)?;
+        let routes: Vec<(String, Vec<Vec<f64>>)> = numbered
+            .iter()
+            .map(|(number, ways)| (number.clone(), join_ways(ways)))
+            .collect();
         let mut lines = Vec::new();
         for (index, (name, _)) in MAIN_ROAD_CLASSES.iter().enumerate() {
             let joined = join_ways(&ways[index]);
@@ -168,7 +175,7 @@ impl Stage for MainRoads {
             );
             lines.push(joined);
         }
-        let (tiles, bytes) = write_main_roads(&lines, &output)?;
+        let (tiles, bytes) = write_main_roads(&lines, &routes, &output)?;
         tracing::info!(tiles, bytes, "wrote the main roads");
         Ok(())
     }
@@ -208,38 +215,51 @@ fn copy_archive(source: &Path, output: &Path) -> anyhow::Result<()> {
 /// less memory, and still within a metre or two, much finer than zoom 8 shows.
 pub type PackedLine = Vec<f32>;
 
+/// The number a highway's shield shows, from its `ref`: "2" of "2;201", "95" of "I 95".
+#[must_use]
+pub fn shield(reference: &str) -> Option<&str> {
+    let first = reference.split(';').next()?.trim();
+    let number = first.rsplit([' ', '-']).next()?;
+    (number.len() <= 4 && number.starts_with(|c: char| c.is_ascii_digit())).then_some(number)
+}
+
+/// The motorway and trunk ways of each route number.
+type Numbered = BTreeMap<String, Vec<PackedLine>>;
+
 /// The ways of each class, in `MAIN_ROAD_CLASSES` order, as the Node script's Osmium export
 /// gave them: closed ways included, `area=yes` left out, repeated points dropped, and ways with
 /// a node missing from the extract skipped.
-fn read_ways(extract: &std::path::Path) -> anyhow::Result<[Vec<PackedLine>; 4]> {
+/// Motorways and trunk roads with a route number come a second time, by that number.
+fn read_ways(extract: &std::path::Path) -> anyhow::Result<([Vec<PackedLine>; 4], Numbered)> {
     let class_of = |highway: &str| {
         MAIN_ROAD_CLASSES
             .iter()
             .position(|(name, _)| *name == highway)
     };
-    let mut ways: Vec<(usize, Vec<i64>)> = Vec::new();
+    let mut ways: Vec<(usize, Option<String>, Vec<i64>)> = Vec::new();
     ElementReader::from_path(extract)
         .with_context(|| format!("opening {}", extract.display()))?
         .for_each(|element| {
             if let Element::Way(way) = element {
                 let mut class = None;
                 let mut area = false;
-                let mut numbered = false;
+                let mut reference = None;
                 for (key, value) in way.tags() {
                     match key {
                         "highway" => class = class_of(value),
                         "area" => area = value == "yes",
-                        "ref" => numbered = !value.trim().is_empty(),
+                        "ref" => reference = Some(value).filter(|value| !value.trim().is_empty()),
                         _ => {}
                     }
                 }
-                if class == Some(PRIMARY) && !numbered {
+                if class == Some(PRIMARY) && reference.is_none() {
                     class = Some(PRIMARY_STREET);
                 }
                 if let Some(class) = class
                     && !area
                 {
-                    ways.push((class, way.refs().collect()));
+                    let number = reference.filter(|_| class < PRIMARY).and_then(shield);
+                    ways.push((class, number.map(str::to_owned), way.refs().collect()));
                 }
             }
         })
@@ -247,7 +267,7 @@ fn read_ways(extract: &std::path::Path) -> anyhow::Result<[Vec<PackedLine>; 4]> 
 
     let wanted: HashSet<i64> = ways
         .iter()
-        .flat_map(|(_, refs)| refs.iter().copied())
+        .flat_map(|(_, _, refs)| refs.iter().copied())
         .collect();
     let mut positions: HashMap<i64, (f64, f64)> = HashMap::with_capacity(wanted.len());
     ElementReader::from_path(extract)
@@ -264,8 +284,9 @@ fn read_ways(extract: &std::path::Path) -> anyhow::Result<[Vec<PackedLine>; 4]> 
         .context("reading the extract's road nodes")?;
 
     let mut classes: [Vec<PackedLine>; 4] = Default::default();
+    let mut numbered = Numbered::new();
     let mut incomplete = 0_usize;
-    'ways: for (class, refs) in ways {
+    'ways: for (class, number, refs) in ways {
         let mut line: Vec<(f64, f64)> = Vec::with_capacity(refs.len());
         for id in refs {
             let Some(&point) = positions.get(&id) else {
@@ -281,11 +302,14 @@ fn read_ways(extract: &std::path::Path) -> anyhow::Result<[Vec<PackedLine>; 4]> 
                 clippy::cast_possible_truncation,
                 reason = "single precision on purpose"
             )]
-            classes[class].push(
-                line.iter()
-                    .flat_map(|(lon, lat)| [*lon as f32, *lat as f32])
-                    .collect(),
-            );
+            let packed: PackedLine = line
+                .iter()
+                .flat_map(|(lon, lat)| [*lon as f32, *lat as f32])
+                .collect();
+            if let Some(number) = number {
+                numbered.entry(number).or_default().push(packed.clone());
+            }
+            classes[class].push(packed);
         }
     }
     if incomplete > 0 {
@@ -294,7 +318,7 @@ fn read_ways(extract: &std::path::Path) -> anyhow::Result<[Vec<PackedLine>; 4]> 
             "left out roads with nodes outside the extract"
         );
     }
-    Ok(classes)
+    Ok((classes, numbered))
 }
 
 /// Joins lines (longitude, latitude pairs) that share an end into longer lines, in either
@@ -486,10 +510,36 @@ pub fn encode_roads(classes: &[(usize, TileLines)]) -> Vec<u8> {
     encode_line_tile("roads", &["kind", "kind_detail"], &features)
 }
 
+/// Each tile's `shields` layer at `SHIELD_ZOOM`: a multi-line feature per route number.
+#[must_use]
+pub fn shield_layers(routes: &[(String, Vec<Vec<f64>>)]) -> HashMap<(u32, u32), Vec<u8>> {
+    let mut features: HashMap<(u32, u32), Vec<LineFeature>> = HashMap::new();
+    for (number, lines) in routes {
+        // As motorways, which every zoom of the archive holds.
+        for (key, classes) in tiles_at_zoom(std::slice::from_ref(lines), SHIELD_ZOOM) {
+            features
+                .entry(key)
+                .or_default()
+                .extend(classes.into_iter().map(|(_, lines)| LineFeature {
+                    values: vec![number.clone()],
+                    lines,
+                }));
+        }
+    }
+    features
+        .into_iter()
+        .map(|(key, features)| {
+            let layer = encode_line_tile("shields", &["shield_text"], &features);
+            (key, layer)
+        })
+        .collect()
+}
+
 /// Writes the archive from projected lines, one list per class. Gives the number of tiles and
 /// the archive's size.
 pub fn write_main_roads(
     lines: &[Vec<Vec<f64>>],
+    routes: &[(String, Vec<Vec<f64>>)],
     output: &std::path::Path,
 ) -> anyhow::Result<(usize, u64)> {
     let (mut west, mut east, mut north, mut south) = (1.0_f64, 0.0_f64, 1.0_f64, 0.0_f64);
@@ -502,13 +552,19 @@ pub fn write_main_roads(
         }
     }
     let mut tiles = Vec::new();
+    let mut shields = shield_layers(routes);
     for zoom in MIN_ZOOM..=MAX_ZOOM {
         for ((x, y), classes) in tiles_at_zoom(lines, zoom) {
+            let mut data = encode_roads(&classes);
+            // A vector tile is its layers one after another.
+            if zoom == SHIELD_ZOOM {
+                data.extend(shields.remove(&(x, y)).unwrap_or_default());
+            }
             tiles.push(Tile {
                 z: zoom,
                 x,
                 y,
-                data: gzip(&encode_roads(&classes))?,
+                data: gzip(&data)?,
             });
         }
     }
@@ -532,6 +588,11 @@ pub fn write_main_roads(
                     "minzoom": MIN_ZOOM,
                     "maxzoom": MAX_ZOOM,
                     "fields": { "kind": "String", "kind_detail": "String" },
+                }, {
+                    "id": "shields",
+                    "minzoom": SHIELD_ZOOM,
+                    "maxzoom": SHIELD_ZOOM,
+                    "fields": { "shield_text": "String" },
                 }],
             }),
         },
